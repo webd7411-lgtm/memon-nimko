@@ -273,6 +273,7 @@
               <th style="width:70px;">Cost Price</th>
               <th style="width:60px;">Stock</th>
               <th style="width:50px;">Def</th>
+              <th style="width:95px;">Group Code</th>
             </tr>
           </thead>
           <tbody>
@@ -345,6 +346,7 @@
               <td data-label="Stock" class="be-vh"><input type="hidden" name="variant_stock[{{ $pid }}][]" value="0"></td>
               <td data-label="Default" class="be-vh"></td>
               @endif
+              <td data-label="Group Code">@if($firstVar)<input type="text" class="be-fld be-fld-sm" name="variant_group_code[{{ $pid }}][]" value="{{ $firstVar->group_code }}" placeholder=",302,">@else<input type="hidden" name="variant_group_code[{{ $pid }}][]" value="">@endif</td>
             </tr>
             @foreach($product->variants->skip(1) as $v)
             <tr class="be-variant-row" data-pid="{{ $pid }}">
@@ -367,6 +369,7 @@
               <td data-label="Stock"><input type="number" class="be-fld be-fld-sm" step="0.01" name="variant_stock[{{ $pid }}][]" value="{{ $v->stock_qty }}"></td>
               @endif
               <td data-label="Default"><input type="radio" name="variant_default[{{ $pid }}]" value="{{ $loop->index + 1 }}" {{ $v->is_default ? 'checked' : '' }}></td>
+              <td data-label="Group Code"><input type="text" class="be-fld be-fld-sm" name="variant_group_code[{{ $pid }}][]" value="{{ $v->group_code }}" placeholder=",302,"></td>
             </tr>
             @endforeach
             @endforeach

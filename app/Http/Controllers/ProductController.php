@@ -96,6 +96,9 @@ class ProductController extends Controller
                     $q->where('item_name', 'like', "%{$search}%")
                         ->orWhere('item_code', 'like', "%{$search}%")
                         ->orWhere('barcode_path', 'like', "%{$search}%")
+                        ->orWhereHas('variants', function ($v) use ($search) {
+                            $v->where('group_code', 'like', "%{$search}%");
+                        })
                         ->orWhereHas('brand', function ($b) use ($search) {
                             $b->where('name', 'like', "%{$search}%");
                         })
@@ -284,6 +287,7 @@ class ProductController extends Controller
             $variantCosts = $request->input('variant_cost_price', []);
             $variantStocks = $request->input('variant_stock', []);
             $variantBarcodes = $request->input('variant_barcode', []);
+            $variantGroupCodes = $request->input('variant_group_code', []);
             $variantExpiries = $request->input('variant_expiry_date', []);
             $defaultVariantIndex = $request->input('variant_default', 0);
             $unitType = $request->input('unit_type');
@@ -324,6 +328,7 @@ class ProductController extends Controller
                         'product_id'      => $product->id,
                         'variant_name'    => $vName,
                         'barcode_path'    => $vBarcode,
+                        'group_code'      => ProductVariant::normalizeGroupCode($variantGroupCodes[$i] ?? null),
                         'size_label'      => $sizeLabel,
                         'size_value'      => $dbSizeValue,
                         'size_unit'       => $sizeUnit,
@@ -516,6 +521,7 @@ class ProductController extends Controller
             $variantCostPrices = $request->input('variant_cost_price', []);
             $variantStocks = $request->input('variant_stock', []);
             $variantBarcodes = $request->input('variant_barcode', []);
+            $variantGroupCodes = $request->input('variant_group_code', []);
             $variantExpiries = $request->input('variant_expiry_date', []);
             $variantDefault = $request->input('variant_default', 0);
 
@@ -567,6 +573,7 @@ class ProductController extends Controller
                         'product_id'      => $product->id,
                         'variant_name'    => $vName,
                         'barcode_path'    => $vBarcode,
+                        'group_code'      => ProductVariant::normalizeGroupCode($variantGroupCodes[$index] ?? null),
                         'size_label'      => $sizeLabel,
                         'size_value'      => $dbSizeValue,
                         'size_unit'       => $sizeUnit,
@@ -876,6 +883,9 @@ class ProductController extends Controller
                 $q->where('item_name', 'like', "%{$search}%")
                     ->orWhere('item_code', 'like', "%{$search}%")
                     ->orWhere('barcode_path', 'like', "%{$search}%")
+                    ->orWhereHas('variants', function ($v) use ($search) {
+                        $v->where('group_code', 'like', "%{$search}%");
+                    })
                     ->orWhereHas('brand', function ($b) use ($search) {
                         $b->where('name', 'like', "%{$search}%");
                     })
@@ -970,6 +980,7 @@ class ProductController extends Controller
             $variantCostPrices = $request->input('variant_cost_price', []);
             $variantStocks = $request->input('variant_stock', []);
             $variantIds = $request->input('variant_id', []);
+            $variantGroupCodes = $request->input('variant_group_code', []);
             $variantDefaults = $request->input('variant_default', []);
             $kgStocks = $request->input('kg_stock', []);
 
@@ -1027,6 +1038,7 @@ class ProductController extends Controller
                         $variantData = [
                             'product_id'      => $product->id,
                             'variant_name'    => $vName,
+                            'group_code'      => isset($variantGroupCodes[$pid][$idx]) ? ProductVariant::normalizeGroupCode($variantGroupCodes[$pid][$idx]) : null,
                             'size_label'      => $sizeLabel,
                             'size_value'      => $dbSizeValue,
                             'size_unit'       => $sizeUnit,

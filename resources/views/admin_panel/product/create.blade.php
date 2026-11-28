@@ -1531,7 +1531,7 @@ $(document).ready(function() {
             </div>
             <div class="variant-barcode-row">
                 <div class="row g-2 align-items-center">
-                    <div class="col-md-6">
+                    <div class="col-md-4">
                         <label class="pz-label small fw-bold mb-1"><i class="las la-barcode"></i> Barcode</label>
                         <div class="pz-barcode-group">
                             <input type="text" name="variant_barcode[]" class="pz-control variant-barcode-input"
@@ -1539,7 +1539,12 @@ $(document).ready(function() {
                             <button type="button" class="pz-barcode-btn variant-barcode-btn" title="Generate barcode"><i class="la la-barcode"></i></button>
                         </div>
                     </div>
-                    <div class="col-md-6">
+                    <div class="col-md-4">
+                        <label class="pz-label small fw-bold mb-1"><i class="las la-layer-group"></i> Group Code <small class="text-muted fw-normal">(e.g. ,302,501,)</small></label>
+                        <input type="text" name="variant_group_code[]" class="pz-control variant-group-code-input"
+                            placeholder="e.g. ,302, or 302, 501">
+                    </div>
+                    <div class="col-md-4">
                         <label class="pz-label small fw-bold mb-1"><i class="las la-calendar-times text-danger"></i> Expiry Date (Optional)</label>
                         <input type="date" name="variant_expiry_date[]" class="pz-control variant-expiry-input" value="">
                     </div>

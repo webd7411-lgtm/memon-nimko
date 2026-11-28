@@ -11,6 +11,59 @@ class ProductVariant extends Model
 
     protected $guarded = [];
 
+    /**
+     * Normalize comma-separated group codes into canonical ",code1,code2," format.
+     */
+    public static function normalizeGroupCode(?string $raw): ?string
+    {
+        if ($raw === null) {
+            return null;
+        }
+        $parts = array_filter(
+            array_map('trim', explode(',', $raw)),
+            fn ($v) => $v !== ''
+        );
+        if (empty($parts)) {
+            return null;
+        }
+        $unique = [];
+        $seen = [];
+        foreach ($parts as $part) {
+            $key = mb_strtolower($part);
+            if (!isset($seen[$key])) {
+                $seen[$key] = true;
+                $unique[] = $part;
+            }
+        }
+        return ',' . implode(',', $unique) . ',';
+    }
+
+    /**
+     * Query scope to match variants containing an exact group code token.
+     */
+    public function scopeWhereGroupCode($query, string $code)
+    {
+        $clean = trim($code, " ,\t\n\r\0\x0B");
+        if ($clean === '') {
+            return $query->whereRaw('1 = 0');
+        }
+        return $query->whereRaw('LOWER(group_code) LIKE ?', ['%,' . mb_strtolower($clean) . ',%']);
+    }
+
+    /**
+     * Return array of individual group codes for this variant.
+     */
+    public function getGroupCodesAttribute(): array
+    {
+        if (empty($this->group_code)) {
+            return [];
+        }
+        return array_values(array_filter(
+            array_map('trim', explode(',', (string) $this->group_code)),
+            fn ($v) => $v !== ''
+        ));
+    }
+
     protected $casts = [
         'size_value'      => 'float',
         'price'           => 'float',

@@ -727,10 +727,15 @@
                   @if($product->variants && $product->variants->count() > 0)
                   <div class="d-flex flex-column gap-1">
                     @foreach($product->variants as $variant)
-                      @if($variant->barcode_path)
+                      @if($variant->barcode_path || $variant->group_code)
                       <div>
+                        @if($variant->barcode_path)
                         <span class="pc-bc-badge" title="{{ $variant->variant_name }}"><i class="bi bi-upc-scan"></i>{{ $variant->barcode_path }}</span>
+                        @endif
                         <small style="font-size:.68rem;color:var(--pc-text-muted);">({{ $variant->variant_name }})</small>
+                        @if($variant->group_code)
+                        <span class="badge bg-info text-dark" style="font-size:.65rem;" title="Group Code">Grp: {{ $variant->group_code }}</span>
+                        @endif
                       </div>
                       @endif
                     @endforeach

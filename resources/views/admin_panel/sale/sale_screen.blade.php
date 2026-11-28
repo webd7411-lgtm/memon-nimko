@@ -1522,7 +1522,7 @@
                 <div class="ss-order-header d-flex align-items-center gap-2">
                     <div class="ss-barcode-box flex-grow-1" style="max-width: 100%;">
                         <i class="fas fa-barcode"></i>
-                        <input type="text" id="barcodeScanner" class="ss-barcode-input" placeholder="Scan Barcode (Variant / SKU)..." autocomplete="off" autofocus>
+                        <input type="text" id="barcodeScanner" class="ss-barcode-input" placeholder="Scan Barcode or Group Code (SKU / Group)..." autocomplete="off" autofocus>
                         <button type="button" id="btnClearBarcode" class="ss-btn-clear-barcode">✕</button>
                     </div>
                     <button type="button" class="ss-btn-add-row" id="btnAddGridRow" title="Add New Row (F4)" style="height: 32px; white-space: nowrap;">
@@ -1855,11 +1855,12 @@ $(document).ready(function() {
             return exactMatch;
         }
 
-        // 2. Multi-word keyword matching across name, code, barcode, brand, size
+        // 2. Multi-word keyword matching across name, code, barcode, group_code, brand, size
         return window.POS_CATALOG.filter(item => {
             const name = (item.item_name || '').toLowerCase();
             const code = (item.item_code || '').toLowerCase();
             const barcode = (item.barcode || '').toLowerCase();
+            const groupCode = (item.group_code || '').toLowerCase();
             const brand = (item.brand || '').toLowerCase();
             const size = (item.size || '').toLowerCase();
 
@@ -1867,10 +1868,32 @@ $(document).ready(function() {
                 name.includes(kw) || 
                 code.includes(kw) || 
                 barcode.includes(kw) || 
+                groupCode.includes(kw) ||
                 brand.includes(kw) ||
                 size.includes(kw)
             );
         }).slice(0, 35);
+    }
+
+    function findLocalGroupMatches(code) {
+        const clean = String(code || '').replace(/^[,\s]+|[,\s]+$/g, '').toLowerCase();
+        if (!clean || !window.POS_CATALOG || !window.POS_CATALOG.length) return [];
+
+        const seenItems = new Set();
+        const matches = [];
+        window.POS_CATALOG.forEach(p => {
+            const codes = Array.isArray(p.group_codes)
+                ? p.group_codes
+                : String(p.group_code || '').split(',').map(s => s.trim()).filter(Boolean);
+            const hasGroup = codes.some(g => String(g).trim().toLowerCase() === clean);
+            if (!hasGroup) return;
+
+            const key = String(p.product_id || p.id) + '_' + String(p.variant_id || '');
+            if (seenItems.has(key)) return;
+            seenItems.add(key);
+            matches.push(p);
+        });
+        return matches;
     }
 
     // Move floating dropdown directly to body to guarantee it breaks out of all parent containers
@@ -2443,7 +2466,7 @@ $(document).ready(function() {
         const cleanBar = String(barcode).trim();
         if (!cleanBar) return;
 
-        // ⚡ INSTANT 0ms FAST-PATH: Match barcode in local in-memory catalog first!
+        // ⚡ INSTANT 0ms FAST-PATH: Match barcode or group code in local in-memory catalog first!
         if (window.POS_CATALOG && window.POS_CATALOG.length) {
             const localMatch = window.POS_CATALOG.find(p => 
                 String(p.barcode || '').trim() === cleanBar || 
@@ -2455,6 +2478,14 @@ $(document).ready(function() {
                 $clearBarcodeBtn.hide();
                 playBeep(920, 0.14);
                 addOrIncrementItem(localMatch);
+                return;
+            }
+
+            const groupMatches = findLocalGroupMatches(cleanBar);
+            if (groupMatches.length > 0) {
+                $barcodeInput.val('').focus();
+                $clearBarcodeBtn.hide();
+                addGroupItemsToGrid(groupMatches, null, cleanBar);
                 return;
             }
         }
@@ -2469,7 +2500,13 @@ $(document).ready(function() {
                 $barcodeInput.prop('disabled', false).val('').focus();
                 $clearBarcodeBtn.hide();
 
-                if (resp.found && resp.item) {
+                if (resp.found && Array.isArray(resp.items) && resp.items.length) {
+                    resp.items.forEach(it => {
+                        const exists = window.POS_CATALOG.some(ci => ci.id == it.id && ci.variant_id == it.variant_id);
+                        if (!exists) window.POS_CATALOG.unshift(it);
+                    });
+                    addGroupItemsToGrid(resp.items, null, resp.group_code || cleanBar);
+                } else if (resp.found && resp.item) {
                     playBeep(920, 0.14);
                     window.POS_CATALOG.unshift(resp.item);
                     addOrIncrementItem(resp.item);
@@ -2498,6 +2535,59 @@ $(document).ready(function() {
                     timer: 2000
                 });
             }
+        });
+    }
+
+    function addGroupItemsToGrid(items, $startRow = null, groupLabel = '') {
+        if (!items || !items.length) return;
+
+        let $rowSlot = ($startRow && $startRow.length && !$startRow.find('.row-product-id').val()) ? $startRow : null;
+        let lastRow = null;
+
+        items.forEach(item => {
+            const prodId = String(item.product_id || item.id);
+            const varId  = String(item.variant_id || '');
+
+            let existingRow = null;
+            $('#saleGridBody tr.ss-grid-row').each(function() {
+                const rowPid = String($(this).find('.row-product-id').val());
+                const rowVid = String($(this).find('.row-variant-id').val());
+                if (rowPid && rowPid === prodId && rowVid === varId) {
+                    existingRow = $(this);
+                    return false;
+                }
+            });
+
+            if (existingRow) {
+                addOrIncrementItem(item);
+                lastRow = existingRow;
+            } else if ($rowSlot) {
+                fillRowWithItem($rowSlot, item);
+                $rowSlot.addClass('table-success');
+                const $filled = $rowSlot;
+                setTimeout(() => $filled.removeClass('table-success'), 600);
+                lastRow = $rowSlot;
+                $rowSlot = null;
+            } else {
+                addOrIncrementItem(item);
+            }
+        });
+
+        ensureMinimumBlankRows();
+        playBeep(920, 0.14);
+
+        if (lastRow && lastRow.length) {
+            scrollRowIntoTableWrap(lastRow);
+            setTimeout(() => lastRow.find('.row-qty').focus().select(), 30);
+        }
+
+        Swal.fire({
+            toast: true,
+            position: 'top-end',
+            icon: 'success',
+            title: `${items.length} items loaded${groupLabel ? ' (Group: ' + groupLabel + ')' : ''}`,
+            showConfirmButton: false,
+            timer: 1800
         });
     }
 
@@ -2829,6 +2919,29 @@ $(document).ready(function() {
 
     // KEYBOARD NAVIGATION IN FLOATING DROPDOWN
     $(document).on('keydown', '.ss-prod-search-input', function(e) {
+        if (e.key === 'Enter') {
+            const $row = $(this).closest('tr.ss-grid-row');
+            const typedVal = $(this).val().trim();
+            const isAlreadySelected = Boolean($row.find('.row-product-id').val());
+
+            if (typedVal && !isAlreadySelected) {
+                const exactSingle = (window.POS_CATALOG || []).find(p =>
+                    String(p.barcode || '').trim().toLowerCase() === typedVal.toLowerCase() ||
+                    String(p.item_code || '').trim().toLowerCase() === typedVal.toLowerCase()
+                );
+                if (!exactSingle) {
+                    const groupMatches = findLocalGroupMatches(typedVal);
+                    if (groupMatches.length > 0) {
+                        e.preventDefault();
+                        closeFloatingDropdown();
+                        $(this).val('');
+                        addGroupItemsToGrid(groupMatches, $row, typedVal);
+                        return;
+                    }
+                }
+            }
+        }
+
         if (!$floatingDropdown.is(':visible')) {
             // If dropdown is closed and user hits Enter, jump to QTY input
             if (e.key === 'Enter') {

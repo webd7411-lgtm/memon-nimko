@@ -713,39 +713,46 @@ async function handleBarcodeScan(barcode) {
         });
         const data = await response.json();
 
-        if (data.success && data.found && data.item) {
-            const item = data.item;
+        const itemsToAdd = (data.success && data.found)
+            ? ((Array.isArray(data.items) && data.items.length) ? data.items : (data.item ? [data.item] : []))
+            : [];
+
+        if (itemsToAdd.length > 0) {
             playBeep('success');
 
-            const targetVariantId = item.variant_id || null;
-            const targetLabel = item.label || item.name;
-            
-            // Find existing matching item in cart
-            const existingIdx = cart.findIndex(ci => {
-                if (targetVariantId && ci.variantId) {
-                    return ci.id == item.id && ci.variantId == targetVariantId;
+            itemsToAdd.forEach(item => {
+                const targetVariantId = item.variant_id || null;
+                const targetLabel = item.label || item.name;
+                
+                // Find existing matching item in cart
+                const existingIdx = cart.findIndex(ci => {
+                    if (targetVariantId && ci.variantId) {
+                        return ci.id == item.id && ci.variantId == targetVariantId;
+                    }
+                    return ci.id == item.id && ci.label === targetLabel;
+                });
+
+                if (existingIdx >= 0) {
+                    cart[existingIdx].qty += 1;
+                    if (item.price) cart[existingIdx].price = item.price;
+                } else {
+                    cart.push({
+                        id: item.id,
+                        name: item.name,
+                        code: item.code,
+                        price: item.price,
+                        qty: 1,
+                        disc: item.disc || 0,
+                        note: item.note || '',
+                        image: item.image || '',
+                        unitId: item.unit_id || '',
+                        label: targetLabel,
+                        variantId: targetVariantId
+                    });
                 }
-                return ci.id == item.id && ci.label === targetLabel;
             });
 
-            if (existingIdx >= 0) {
-                cart[existingIdx].qty += 1;
-                if (item.price) cart[existingIdx].price = item.price;
-            } else {
-                cart.push({
-                    id: item.id,
-                    name: item.name,
-                    code: item.code,
-                    price: item.price,
-                    qty: 1,
-                    disc: item.disc || 0,
-                    note: item.note || '',
-                    image: item.image || '',
-                    unitId: item.unit_id || '',
-                    label: targetLabel,
-                    variantId: targetVariantId
-                });
-            }
+            const firstLabel = itemsToAdd[0].label || itemsToAdd[0].name;
 
             renderCart();
             recalc();
@@ -765,7 +772,7 @@ async function handleBarcodeScan(barcode) {
                 toast: true,
                 position: 'top-end',
                 icon: 'success',
-                title: '⚡ ' + (data.message || (targetLabel + ' added!')),
+                title: '⚡ ' + (data.message || (firstLabel + ' added!')),
                 showConfirmButton: false,
                 timer: 1600
             });

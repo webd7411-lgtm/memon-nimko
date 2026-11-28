@@ -667,6 +667,8 @@ class SaleController extends Controller
                         'unit_type'        => $p->unit_type ?: 'piece',
                         'item_code'        => $p->item_code,
                         'barcode'          => $v->barcode_path ?: $p->barcode_path ?: $p->item_code,
+                        'group_code'       => $v->group_code,
+                        'group_codes'      => $v->group_codes,
                         'brand'            => $p->brand?->name,
                         'price'            => (float)($v->price ?: $p->price),
                         'original_price'   => (float)($v->price ?: $p->price),
@@ -692,6 +694,8 @@ class SaleController extends Controller
                     'unit_type'        => $p->unit_type ?: 'piece',
                     'item_code'        => $p->item_code,
                     'barcode'          => $p->barcode_path ?: $p->item_code,
+                    'group_code'       => null,
+                    'group_codes'      => [],
                     'brand'            => $p->brand?->name,
                     'price'            => $price,
                     'original_price'   => (float)$p->price,
@@ -1177,68 +1181,48 @@ class SaleController extends Controller
             ->first();
 
         if ($product) {
-            $isKg = strtolower($product->unit_type ?? '') === 'kg';
-
-            // If product has variants, pick default or first variant
             $variant = null;
             if ($product->variants && $product->variants->count() > 0) {
                 $variant = $product->variants->firstWhere('is_default', true)
                     ?? $product->variants->first();
             }
-
-            // Calculate stock consistently using unified method
-            $stock = $product->getBranchStock($variant?->id, $branchId);
-
-            $rawPrice = $variant ? (float) $variant->price : (float) $product->price;
-            $price = $rawPrice;
-            $discPercent = 0;
-            if ($product->activeDiscount) {
-                $discPercent = (float) $product->activeDiscount->discount_percentage;
-                $price = (float) ($product->activeDiscount->final_price ?? $rawPrice);
-            }
-
-            $variantTitle = $variant ? ($variant->size_label ?: $variant->variant_name) : null;
-            $displayLabel = $product->item_name;
-            if ($variantTitle) {
-                $displayLabel .= ' (' . $variantTitle . ')';
-            }
-
-            $imageUrl = null;
-            if ($product->image) {
-                $imgPath = public_path('uploads/products/' . $product->image);
-                if (is_file($imgPath)) {
-                    $imageUrl = asset('uploads/products/' . $product->image);
-                }
-            }
+            $itemPayload = $this->formatScannedProductItem($product, $variant, $branchId);
 
             return response()->json([
                 'success' => true,
                 'found'   => true,
                 'type'    => $variant ? 'variant' : 'product',
-                'item'    => [
-                    'id'               => $product->id,
-                    'variant_id'       => $variant ? $variant->id : null,
-                    'product_id'       => $product->id,
-                    'name'             => $product->item_name,
-                    'code'             => $product->item_code,
-                    'barcode'          => $variant ? $variant->barcode_path : $product->barcode_path,
-                    'label'            => $displayLabel,
-                    'variant_name'     => $variantTitle,
-                    'price'            => $price,
-                    'original_price'   => $rawPrice,
-                    'qty'              => 1,
-                    'disc'             => $discPercent,
-                    'note'             => $product->note ?? '',
-                    'image'            => $imageUrl,
-                    'unit_id'          => $product->unit_id,
-                    'unit_type'        => $product->unit_type ?? 'piece',
-                    'stock'            => $stock,
-                ],
-                'message' => "{$displayLabel} added to cart!"
+                'item'    => $itemPayload,
+                'message' => "{$itemPayload['label']} added to cart!"
             ]);
         }
 
-        // 3. Search in ProductDiscount by discount_code
+        // 3. Search in ProductVariant by Group Code (returns all matching variants together)
+        $groupVariants = ProductVariant::with(['product.brand', 'product.category_relation', 'product.activeDiscount'])
+            ->whereGroupCode($barcode)
+            ->whereHas('product')
+            ->orderBy('id')
+            ->get();
+
+        if ($groupVariants->isNotEmpty()) {
+            $items = [];
+            foreach ($groupVariants as $gv) {
+                $items[] = $this->formatScannedProductItem($gv->product, $gv, $branchId);
+            }
+
+            $cleanGroup = trim($barcode, " ,\t\n\r\0\x0B");
+            return response()->json([
+                'success'    => true,
+                'found'      => true,
+                'type'       => 'group',
+                'group_code' => $cleanGroup,
+                'item'       => $items[0],
+                'items'      => $items,
+                'message'    => count($items) . " items loaded for Group Code [{$cleanGroup}]!"
+            ]);
+        }
+
+        // 4. Search in ProductDiscount by discount_code
         $discount = \App\Models\ProductDiscount::with(['product.variants', 'product.brand'])
             ->where('discount_code', $barcode)
             ->where('status', 1)
@@ -1285,6 +1269,58 @@ class SaleController extends Controller
         ], 404);
     }
 
+    /**
+     * Format a product (with optional variant) for POS barcode/group-code scan response.
+     */
+    private function formatScannedProductItem(Product $product, ?ProductVariant $variant, int $branchId): array
+    {
+        $stock = $product->getBranchStock($variant?->id, $branchId);
+        $rawPrice = $variant ? (float) $variant->price : (float) $product->price;
+        $price = $rawPrice;
+        $discPercent = 0;
+
+        if ($product->activeDiscount) {
+            $discPercent = (float) $product->activeDiscount->discount_percentage;
+            $price = (float) ($product->activeDiscount->final_price ?? $rawPrice);
+        }
+
+        $variantTitle = $variant ? ($variant->size_label ?: $variant->variant_name) : null;
+        $displayLabel = $product->item_name . ($variantTitle ? ' (' . $variantTitle . ')' : '');
+
+        $imageUrl = null;
+        if ($product->image) {
+            $imgPath = public_path('uploads/products/' . $product->image);
+            if (is_file($imgPath)) {
+                $imageUrl = asset('uploads/products/' . $product->image);
+            }
+        }
+
+        return [
+            'id'               => $product->id,
+            'variant_id'       => $variant ? $variant->id : null,
+            'product_id'       => $product->id,
+            'name'             => $product->item_name,
+            'item_name'        => $displayLabel,
+            'code'             => $product->item_code,
+            'item_code'        => $product->item_code,
+            'barcode'          => $variant ? $variant->barcode_path : $product->barcode_path,
+            'group_code'       => $variant ? $variant->group_code : null,
+            'group_codes'      => $variant ? $variant->group_codes : [],
+            'label'            => $displayLabel,
+            'variant_name'     => $variantTitle,
+            'size'             => $variantTitle ?: '-',
+            'price'            => $price,
+            'original_price'   => $rawPrice,
+            'qty'              => 1,
+            'disc'             => $discPercent,
+            'note'             => $product->note ?? '',
+            'image'            => $imageUrl,
+            'unit_id'          => $product->unit_id,
+            'unit_type'        => $product->unit_type ?? 'piece',
+            'stock'            => $stock,
+        ];
+    }
+
     public function searchpname(Request $request)
     {
         $q = trim($request->q ?? '');
@@ -1299,12 +1335,18 @@ class SaleController extends Controller
             $pQuery->where(function($query) use ($keywords, $q) {
                 $query->where('item_name', 'like', "%{$q}%")
                       ->orWhere('item_code', 'like', "%{$q}%")
-                      ->orWhere('barcode_path', 'like', "%{$q}%");
+                      ->orWhere('barcode_path', 'like', "%{$q}%")
+                      ->orWhereHas('variants', function($vq) use ($q) {
+                          $vq->where('group_code', 'like', "%{$q}%");
+                      });
 
                 foreach ($keywords as $kw) {
                     $query->orWhere('item_name', 'like', "%{$kw}%")
                           ->orWhere('item_code', 'like', "%{$kw}%")
-                          ->orWhere('barcode_path', 'like', "%{$kw}%");
+                          ->orWhere('barcode_path', 'like', "%{$kw}%")
+                          ->orWhereHas('variants', function($vq) use ($kw) {
+                              $vq->where('group_code', 'like', "%{$kw}%");
+                          });
                 }
             });
         }
@@ -1317,6 +1359,7 @@ class SaleController extends Controller
                 ->where(function($query) use ($q) {
                     $query->where('variant_name', 'like', "%{$q}%")
                           ->orWhere('barcode_path', 'like', "%{$q}%")
+                          ->orWhere('group_code', 'like', "%{$q}%")
                           ->orWhere('size_label', 'like', "%{$q}%");
                 })
                 ->limit(30)
@@ -1390,6 +1433,8 @@ class SaleController extends Controller
                     'unit_type'        => $p->unit_type ?: 'piece',
                     'item_code'        => $p->item_code,
                     'barcode'          => $p->barcode_path ?: $p->item_code,
+                    'group_code'       => null,
+                    'group_codes'      => [],
                     'brand'            => $p->brand?->name,
                     'unit_id'          => $p->unit_id,
                     'note'             => $p->note,
@@ -3925,6 +3970,8 @@ class SaleController extends Controller
                         'unit_type'        => $p->unit_type ?: 'piece',
                         'item_code'        => $p->item_code,
                         'barcode'          => $v->barcode_path ?: $p->barcode_path ?: $p->item_code,
+                        'group_code'       => $v->group_code,
+                        'group_codes'      => $v->group_codes,
                         'brand'            => $p->brand?->name,
                         'price'            => (float)($v->price ?: $p->price),
                         'original_price'   => (float)($v->price ?: $p->price),
@@ -3950,6 +3997,8 @@ class SaleController extends Controller
                     'unit_type'        => $p->unit_type ?: 'piece',
                     'item_code'        => $p->item_code,
                     'barcode'          => $p->barcode_path ?: $p->item_code,
+                    'group_code'       => null,
+                    'group_codes'      => [],
                     'brand'            => $p->brand?->name,
                     'price'            => $price,
                     'original_price'   => (float)$p->price,
