@@ -1154,32 +1154,25 @@
                         <input type="text" id="qpSearchFilter" class="ss-input-control" placeholder="Filter items..." style="width: 160px; height: 28px; font-size: 11px;">
                     </div>
                     <div class="ss-qp-grid" id="qpGridContainer">
-                        @foreach($categories as $cat)
-                            @foreach($cat->products as $p)
-                                @php
-                                    $price = (float)($p->price ?? 0);
-                                    if ($p->variants && $p->variants->count() > 0) {
-                                        $vDef = $p->variants->firstWhere('is_default', true) ?? $p->variants->first();
-                                        if ($vDef) $price = (float)$vDef->price;
-                                    }
-                                    $stk = (float)($p->total_stock ?? 0);
-                                @endphp
-                                <div class="ss-qp-card" 
-                                     data-cat="{{ $cat->id }}" 
-                                     data-name="{{ strtolower($p->item_name) }}"
-                                     data-product-id="{{ $p->id }}"
-                                     data-item-code="{{ $p->item_code }}"
-                                     data-item-name="{{ $p->item_name }}"
-                                     data-price="{{ $price }}"
-                                     data-stock="{{ $stk }}"
-                                     data-unit="{{ $p->unit_type ?? 'piece' }}"
-                                     data-variants="{{ json_encode($p->variants) }}">
-                                     <div class="ss-qp-name">{{ $p->item_name }}</div>
-                                     <div class="ss-qp-price">Rs. {{ number_format($price, 0) }}</div>
-                                     <div class="ss-qp-stock"><i class="fas fa-boxes me-1"></i>{{ $stk }} in stock</div>
-                                </div>
-                            @endforeach
-                        @endforeach
+                        @forelse($productsCatalog as $pItem)
+                            <div class="ss-qp-card" 
+                                 data-cat="{{ $pItem['category_id'] ?? '' }}" 
+                                 data-name="{{ strtolower($pItem['item_name']) }}"
+                                 data-product-id="{{ $pItem['product_id'] }}"
+                                 data-variant-id="{{ $pItem['variant_id'] ?? '' }}"
+                                 data-item-code="{{ $pItem['item_code'] ?? '' }}"
+                                 data-item-name="{{ $pItem['item_name'] }}"
+                                 data-size="{{ $pItem['size'] ?? '-' }}"
+                                 data-price="{{ $pItem['price'] }}"
+                                 data-stock="{{ $pItem['stock'] }}"
+                                 data-unit="{{ $pItem['unit_type'] ?? 'piece' }}">
+                                 <div class="ss-qp-name">{{ $pItem['item_name'] }}</div>
+                                 <div class="ss-qp-price">Rs. {{ number_format($pItem['price'], 0) }}</div>
+                                 <div class="ss-qp-stock"><i class="fas fa-boxes me-1"></i>{{ $pItem['stock'] }} in stock</div>
+                            </div>
+                        @empty
+                            <div class="p-3 text-center text-muted small w-100">No items in your stock.</div>
+                        @endforelse
                     </div>
                 </div>
 
@@ -2118,45 +2111,17 @@ $(document).ready(function() {
             }
         }
 
-        // FALLBACK: Query server only if not in local catalog
-        $barcodeInput.prop('disabled', true);
-        $.ajax({
-            url: "{{ route('pos.scan.barcode') }}",
-            type: 'GET',
-            data: { barcode: cleanBar },
-            success: function(resp) {
-                $barcodeInput.prop('disabled', false).val('').focus();
-                $clearBarcodeBtn.hide();
-
-                if (resp.found && resp.item) {
-                    playBeep(920, 0.14);
-                    window.POS_CATALOG.unshift(resp.item);
-                    addOrIncrementItem(resp.item);
-                } else {
-                    playBeep(350, 0.25);
-                    Swal.fire({
-                        toast: true,
-                        position: 'top-end',
-                        icon: 'warning',
-                        title: resp.message || 'Product not found!',
-                        showConfirmButton: false,
-                        timer: 2000
-                    });
-                }
-            },
-            error: function() {
-                $barcodeInput.prop('disabled', false).val('').focus();
-                $clearBarcodeBtn.hide();
-                playBeep(300, 0.3);
-                Swal.fire({
-                    toast: true,
-                    position: 'top-end',
-                    icon: 'error',
-                    title: 'Barcode not found',
-                    showConfirmButton: false,
-                    timer: 2000
-                });
-            }
+        // Strictly search only distributor's own in-stock catalog (never fall back to company stock)
+        $barcodeInput.val('').focus();
+        $clearBarcodeBtn.hide();
+        playBeep(350, 0.25);
+        Swal.fire({
+            toast: true,
+            position: 'top-end',
+            icon: 'warning',
+            title: 'Product not found in your stock!',
+            showConfirmButton: false,
+            timer: 2000
         });
     }
 
@@ -2260,27 +2225,18 @@ $(document).ready(function() {
     // CLICK QUICK PRODUCT CARD
     $(document).on('click', '.ss-qp-card', function() {
         const card = $(this);
-        const variants = card.data('variants');
-
-        let variantId = '';
-        let size = '-';
-        if (variants && variants.length > 0) {
-            const defV = variants.find(v => v.is_default) || variants[0];
-            variantId = defV.id;
-            size = defV.size_label || defV.variant_name || '-';
-        }
 
         const item = {
             id: card.data('product-id'),
             product_id: card.data('product-id'),
-            variant_id: variantId,
+            variant_id: card.data('variant-id') || '',
             item_name: card.data('item-name'),
             code: card.data('item-code'),
             price: parseFloat(card.data('price')) || 0,
             original_price: parseFloat(card.data('price')) || 0,
             stock: parseFloat(card.data('stock')) || 0,
             unit_type: card.data('unit'),
-            size: size,
+            size: card.data('size') || '-',
             color: '-',
             qty: 1,
             disc_val: 0,
@@ -2417,41 +2373,9 @@ $(document).ready(function() {
 
         const cleanQ = (query || '').trim();
 
-        // ⚡ INSTANT 0-MILLISECOND LOCAL FILTER & RENDER (ZERO SPINNER, ZERO LAG)
+        // ⚡ INSTANT 0-MILLISECOND LOCAL FILTER & RENDER (STRICTLY DISTRIBUTOR'S OWN STOCK)
         const localResults = searchLocalCatalog(cleanQ);
         renderFloatingResults(localResults);
-
-        // Background server search only if user typed text and local results are sparse
-        if (cleanQ.length >= 2 && localResults.length === 0) {
-            $floatingContent.html('<div class="p-2 text-center text-muted small"><i class="fas fa-spinner fa-spin me-1"></i> Searching server...</div>');
-            clearTimeout(searchTimer);
-            searchTimer = setTimeout(function() {
-                $.ajax({
-                    url: "{{ route('search-product-name') }}",
-                    type: 'GET',
-                    data: { q: cleanQ },
-                    success: function(resp) {
-                        const serverItems = Array.isArray(resp) ? resp : (resp.data || []);
-                        if (serverItems.length) {
-                            serverItems.forEach(si => {
-                                const exists = window.POS_CATALOG.some(ci => 
-                                    ci.id == si.id && ci.variant_id == si.variant_id
-                                );
-                                if (!exists) {
-                                    window.POS_CATALOG.push(si);
-                                }
-                            });
-                            renderFloatingResults(searchLocalCatalog(cleanQ));
-                        } else {
-                            $floatingContent.html('<div class="p-3 text-center text-muted small"><i class="fas fa-search me-1"></i> No matching products found</div>');
-                        }
-                    },
-                    error: function() {
-                        $floatingContent.html('<div class="p-3 text-center text-muted small"><i class="fas fa-search me-1"></i> No matching products found</div>');
-                    }
-                });
-            }, 200);
-        }
     }
 
     // ON FOCUS OR CLICK IN PRODUCT INPUT -> SHOW LIST IMMEDIATELY
