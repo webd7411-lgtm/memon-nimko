@@ -786,11 +786,7 @@ class DistributorPortalController extends Controller
 
         // Extract categories for quick panel
         $categoryIds = $stocks->pluck('product.category_id')->filter()->unique();
-        $productIds = $stocks->pluck('product_id')->filter()->unique();
-        $categories = \App\Models\Category::with(['products' => function($q) use ($distributor, $productIds) {
-            $q->with(['brand', 'variants'])
-              ->whereIn('id', $productIds);
-        }])->whereIn('id', $categoryIds)->orderBy('name')->get();
+        $categories = \App\Models\Category::whereIn('id', $categoryIds)->orderBy('name')->get();
 
         $invoiceNo = DistributorSale::generateInvoiceNo();
         
