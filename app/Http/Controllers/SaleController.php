@@ -859,13 +859,8 @@ class SaleController extends Controller
             // ────────────────────────────────────────────────────────────────
 
             $stock    = (float) ($product->total_stock ?? 0);
-            $imageUrl = null;
-            if ($product->image) {
-                $imgPath = public_path('uploads/products/' . $product->image);
-                if (is_file($imgPath)) {
-                    $imageUrl = asset('uploads/products/' . $product->image);
-                }
-            }
+            $defVar   = $product->variants->firstWhere('is_default', true) ?? $product->variants->first();
+            $imageUrl = $this->resolveProductImageUrl($defVar?->image, $product->image);
 
             return [
                 'id'               => $product->id,
@@ -924,13 +919,8 @@ class SaleController extends Controller
                 $price = (float) ($product->activeDiscount->final_price ?? $rawPrice);
             }
             $stock    = (float) ($product->total_stock ?? 0);
-            $imageUrl = null;
-            if ($product->image) {
-                $imgPath = public_path('uploads/products/' . $product->image);
-                if (is_file($imgPath)) {
-                    $imageUrl = asset('uploads/products/' . $product->image);
-                }
-            }
+            $defVar   = $product->variants->firstWhere('is_default', true) ?? $product->variants->first();
+            $imageUrl = $this->resolveProductImageUrl($defVar?->image, $product->image);
             return [
                 'id'               => $product->id,
                 'item_name'        => $product->item_name,
@@ -1026,6 +1016,16 @@ class SaleController extends Controller
         ]);
     }
 
+    private function resolveProductImageUrl(?string $primaryImage, ?string $fallbackImage = null): ?string
+    {
+        foreach ([$primaryImage, $fallbackImage] as $img) {
+            if ($img && is_file(public_path('uploads/products/' . $img))) {
+                return asset('uploads/products/' . $img);
+            }
+        }
+        return null;
+    }
+
     public function getProductVariants($id)
     {
         $branchId = active_branch_id();
@@ -1065,6 +1065,7 @@ class SaleController extends Controller
                 'purchase_price'  => $costPrice,
                 'stock'           => $stockQty,
                 'is_default'      => $v->is_default,
+                'image'           => $this->resolveProductImageUrl($v->image, $product->image),
             ];
         });
 
@@ -1136,13 +1137,7 @@ class SaleController extends Controller
             $variantTitle = $variant->size_label ?: $variant->variant_name;
             $displayLabel = $product->item_name . ' (' . $variantTitle . ')';
 
-            $imageUrl = null;
-            if ($product->image) {
-                $imgPath = public_path('uploads/products/' . $product->image);
-                if (is_file($imgPath)) {
-                    $imageUrl = asset('uploads/products/' . $product->image);
-                }
-            }
+            $imageUrl = $this->resolveProductImageUrl($variant->image, $product->image);
 
             return response()->json([
                 'success' => true,
@@ -1287,13 +1282,7 @@ class SaleController extends Controller
         $variantTitle = $variant ? ($variant->size_label ?: $variant->variant_name) : null;
         $displayLabel = $product->item_name . ($variantTitle ? ' (' . $variantTitle . ')' : '');
 
-        $imageUrl = null;
-        if ($product->image) {
-            $imgPath = public_path('uploads/products/' . $product->image);
-            if (is_file($imgPath)) {
-                $imageUrl = asset('uploads/products/' . $product->image);
-            }
-        }
+        $imageUrl = $this->resolveProductImageUrl($variant?->image, $product->image);
 
         return [
             'id'               => $product->id,

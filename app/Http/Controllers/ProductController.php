@@ -211,6 +211,19 @@ class ProductController extends Controller
 
 
 
+    /** Upload a product or variant image to public/uploads/products */
+    private function uploadProductImage($file, string $prefix = ''): string
+    {
+        $destDir = public_path('uploads/products');
+        if (!is_dir($destDir)) {
+            mkdir($destDir, 0755, true);
+        }
+        $ext = $file->getClientOriginalExtension() ?: 'jpg';
+        $filename = time() . '_' . $prefix . uniqid() . '.' . $ext;
+        $file->move($destDir, $filename);
+        return $filename;
+    }
+
     public function store_product(Request $request)
     {
         if (!Auth::id()) {
@@ -220,11 +233,13 @@ class ProductController extends Controller
 
         // basic validation
         $request->validate([
-            'product_name'   => 'required|string|max:255|unique:products,item_name',
-            'category_id'    => 'nullable|integer',
+            'product_name'    => 'required|string|max:255|unique:products,item_name',
+            'category_id'     => 'nullable|integer',
             'barcode_path'    => 'nullable|unique:products,barcode_path',
             'sub_category_id' => 'nullable|integer',
-            'unit_type'      => 'required|string|in:kg,piece,pound',
+            'unit_type'       => 'required|string|in:kg,piece,pound',
+            'image'           => 'nullable|image|mimes:jpeg,png,jpg,webp|max:2048',
+            'variant_image.*' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:2048',
         ]);
 
         // Generate next item code
@@ -289,6 +304,7 @@ class ProductController extends Controller
             $variantBarcodes = $request->input('variant_barcode', []);
             $variantGroupCodes = $request->input('variant_group_code', []);
             $variantExpiries = $request->input('variant_expiry_date', []);
+            $variantRowKeys = $request->input('variant_row_key', []);
             $defaultVariantIndex = $request->input('variant_default', 0);
             $unitType = $request->input('unit_type');
             $recipeYield = (float)($request->input('recipe_batch_yield', 1) ?: 1);
@@ -324,9 +340,16 @@ class ProductController extends Controller
                         $vBarcode = $this->generateUniqueBarcode();
                     }
 
+                    $rowKey = $variantRowKeys[$i] ?? $i;
+                    $vImage = null;
+                    if ($request->hasFile("variant_image.$rowKey")) {
+                        $vImage = $this->uploadProductImage($request->file("variant_image.$rowKey"), 'v' . $i . '_');
+                    }
+
                     $variant = ProductVariant::create([
                         'product_id'      => $product->id,
                         'variant_name'    => $vName,
+                        'image'           => $vImage,
                         'barcode_path'    => $vBarcode,
                         'group_code'      => ProductVariant::normalizeGroupCode($variantGroupCodes[$i] ?? null),
                         'size_label'      => $sizeLabel,
@@ -468,11 +491,13 @@ class ProductController extends Controller
 
         // basic validation
         $request->validate([
-            'product_name'   => 'required|string|max:255|unique:products,item_name,' . $id,
-            'category_id'    => 'nullable|integer',
+            'product_name'    => 'required|string|max:255|unique:products,item_name,' . $id,
+            'category_id'     => 'nullable|integer',
             'barcode_path'    => 'nullable|unique:products,barcode_path,' . $id,
             'sub_category_id' => 'nullable|integer',
-            'unit_type'      => 'required|string|in:kg,piece,pound',
+            'unit_type'       => 'required|string|in:kg,piece,pound',
+            'image'           => 'nullable|image|mimes:jpeg,png,jpg,webp|max:2048',
+            'variant_image.*' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:2048',
         ]);
 
         // Image upload
@@ -523,6 +548,8 @@ class ProductController extends Controller
             $variantBarcodes = $request->input('variant_barcode', []);
             $variantGroupCodes = $request->input('variant_group_code', []);
             $variantExpiries = $request->input('variant_expiry_date', []);
+            $variantRowKeys = $request->input('variant_row_key', []);
+            $variantExistingImages = $request->input('variant_existing_image', []);
             $variantDefault = $request->input('variant_default', 0);
 
             // 1. Delete removed variants and their stocks
@@ -569,9 +596,19 @@ class ProductController extends Controller
                         }
                     }
 
+                    $rowKey = $variantRowKeys[$index] ?? $index;
+                    $vImage = $variantExistingImages[$index] ?? null;
+                    if ($vImage === '') {
+                        $vImage = null;
+                    }
+                    if ($request->hasFile("variant_image.$rowKey")) {
+                        $vImage = $this->uploadProductImage($request->file("variant_image.$rowKey"), 'v' . $index . '_');
+                    }
+
                     $variantData = [
                         'product_id'      => $product->id,
                         'variant_name'    => $vName,
+                        'image'           => $vImage,
                         'barcode_path'    => $vBarcode,
                         'group_code'      => ProductVariant::normalizeGroupCode($variantGroupCodes[$index] ?? null),
                         'size_label'      => $sizeLabel,

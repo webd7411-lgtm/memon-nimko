@@ -254,6 +254,21 @@
     .pz-img-drop .pz-img-placeholder span { font-size: .76rem; color: var(--pz-muted); font-weight: 600; }
     .pz-clear-img { position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; border-radius: 50%;
         background: rgba(0,0,0,.6); color: #fff; border: none; font-size: 14px; cursor: pointer; z-index: 5; }
+    .pz-variant-img-drop {
+        border: 1.5px dashed #d5d8e5; border-radius: 10px; padding: .4rem .6rem;
+        background: #fafaff; cursor: pointer; transition: all .2s; position: relative;
+        display: flex; align-items: center; gap: .5rem; min-height: 42px;
+    }
+    .pz-variant-img-drop:hover { border-color: var(--pz-accent); background: #f5f3ff; }
+    .pz-variant-img-drop img { width: 32px; height: 32px; object-fit: cover; border-radius: 6px; flex-shrink: 0; }
+    .pz-variant-img-drop .pz-v-img-placeholder { display: flex; align-items: center; gap: .4rem; font-size: .75rem; color: var(--pz-muted); font-weight: 600; }
+    .pz-variant-img-drop .pz-v-img-placeholder i { font-size: 1.2rem; color: #9ca3af; }
+    .pz-variant-img-drop .pz-v-img-name { font-size: .73rem; color: #374151; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 95px; }
+    .pz-variant-img-drop .pz-clear-v-img {
+        margin-left: auto; width: 22px; height: 22px; border-radius: 50%; border: none;
+        background: rgba(239,68,68,.12); color: #ef4444; font-size: 13px; line-height: 1; cursor: pointer; flex-shrink: 0;
+    }
+    .pz-variant-img-drop .pz-clear-v-img:hover { background: #ef4444; color: #fff; }
 
     /* Review panel */
     .pz-review-summary { margin-bottom: 1.2rem; }
@@ -1531,7 +1546,7 @@ $(document).ready(function() {
             </div>
             <div class="variant-barcode-row">
                 <div class="row g-2 align-items-center">
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                         <label class="pz-label small fw-bold mb-1"><i class="las la-barcode"></i> Barcode</label>
                         <div class="pz-barcode-group">
                             <input type="text" name="variant_barcode[]" class="pz-control variant-barcode-input"
@@ -1539,20 +1554,71 @@ $(document).ready(function() {
                             <button type="button" class="pz-barcode-btn variant-barcode-btn" title="Generate barcode"><i class="la la-barcode"></i></button>
                         </div>
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                         <label class="pz-label small fw-bold mb-1"><i class="las la-layer-group"></i> Group Code <small class="text-muted fw-normal">(e.g. ,302,501,)</small></label>
                         <input type="text" name="variant_group_code[]" class="pz-control variant-group-code-input"
                             placeholder="e.g. ,302, or 302, 501">
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                         <label class="pz-label small fw-bold mb-1"><i class="las la-calendar-times text-danger"></i> Expiry Date (Optional)</label>
                         <input type="date" name="variant_expiry_date[]" class="pz-control variant-expiry-input" value="">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="pz-label small fw-bold mb-1"><i class="las la-image text-primary"></i> Variant Image</label>
+                        <input type="hidden" name="variant_row_key[]" value="${idx}">
+                        <input type="file" name="variant_image[${idx}]" class="d-none variant-image-input" accept="image/*">
+                        <div class="pz-variant-img-drop" title="Click to upload variant image">
+                            <div class="pz-v-img-placeholder">
+                                <i class="las la-camera"></i>
+                                <span>Upload Image</span>
+                            </div>
+                            <img class="variant-img-preview" src="" alt="" style="display:none;">
+                            <span class="pz-v-img-name" style="display:none;"></span>
+                            <button type="button" class="pz-clear-v-img" style="display:none;" title="Remove image">&times;</button>
+                        </div>
                     </div>
                 </div>
             </div>
         `;
 
         container.appendChild(row);
+
+        const vImgDrop = row.querySelector('.pz-variant-img-drop');
+        const vImgInput = row.querySelector('.variant-image-input');
+        const vImgPreview = row.querySelector('.variant-img-preview');
+        const vImgPlaceholder = row.querySelector('.pz-v-img-placeholder');
+        const vImgName = row.querySelector('.pz-v-img-name');
+        const vImgClear = row.querySelector('.pz-clear-v-img');
+
+        vImgDrop.addEventListener('click', function() {
+            vImgInput.click();
+        });
+        vImgInput.addEventListener('change', function() {
+            const file = this.files && this.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(ev) {
+                vImgPreview.src = ev.target.result;
+                vImgPreview.style.display = 'block';
+                vImgPlaceholder.style.display = 'none';
+                vImgName.textContent = file.name;
+                vImgName.style.display = 'inline-block';
+                vImgClear.style.display = 'inline-flex';
+                vImgClear.style.alignItems = 'center';
+                vImgClear.style.justifyContent = 'center';
+            };
+            reader.readAsDataURL(file);
+        });
+        vImgClear.addEventListener('click', function(e) {
+            e.stopPropagation();
+            vImgInput.value = '';
+            vImgPreview.src = '';
+            vImgPreview.style.display = 'none';
+            vImgName.textContent = '';
+            vImgName.style.display = 'none';
+            vImgPlaceholder.style.display = 'flex';
+            vImgClear.style.display = 'none';
+        });
 
         const sizeInput = row.querySelector('.variant-size-input');
         const gramDisplay = row.querySelector('.gram-display');
