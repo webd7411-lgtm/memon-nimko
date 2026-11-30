@@ -342,13 +342,15 @@
         <table class="pc-table">
           <thead>
             <tr>
-              <th class="text-start" style="width:28%;">Product</th>
-              <th style="width:10%;">Code</th>
-              <th style="width:9%;">Unit</th>
-              <th style="width:14%;">Entered Qty (KG/Pc)</th>
-              <th style="width:11%;">Labour / Pc</th>
-              <th style="width:12%;">Total Labour</th>
-              <th style="width:16%;">Note</th>
+              <th class="text-start" style="width:22%;">Product</th>
+              <th style="width:8%;">Code</th>
+              <th style="width:7%;">Unit</th>
+              <th style="width:11%;">Entered Qty (KG/Pc)</th>
+              <th style="width:9%;">Labour / Pc</th>
+              <th style="width:10%;">Total Labour</th>
+              <th style="width:10%;">Extra Cost</th>
+              <th style="width:12%;">Extra Remark</th>
+              <th style="width:11%;">Note</th>
               <th style="width:50px;">Action</th>
             </tr>
           </thead>
@@ -405,15 +407,22 @@
                 <span class="mobile-lbl">Entered Qty</span>
                 <input type="number" step="0.001" name="qty[]" class="pc-input qty-input text-center fw-bold" required min="0.001" placeholder="0.000">
                 <small class="text-muted d-block conversion-display" style="font-size:0.75rem;"></small>
-                <input type="hidden" name="item_cost[]" class="item-cost" value="0">
               </td>
               <td>
                 <span class="mobile-lbl">Labour / Pc</span>
-                <input type="number" step="0.01" min="0" name="item_labour_per_pc[]" class="pc-input labour-per-pc-input text-center fw-bold text-success" value="0.00" placeholder="0.00">
+                <input type="number" step="0.01" min="0" name="item_labour_per_pc[]" class="pc-input labour-per-pc-input text-center fw-bold text-success" placeholder="0.00">
               </td>
               <td>
                 <span class="mobile-lbl">Total Labour</span>
-                <input type="number" step="0.01" min="0" name="item_labour_total[]" class="pc-input labour-total-input text-center fw-bold text-primary" value="0.00" placeholder="0.00">
+                <input type="number" step="0.01" min="0" name="item_labour_total[]" class="pc-input labour-total-input text-center fw-bold text-primary" placeholder="0.00">
+              </td>
+              <td>
+                <span class="mobile-lbl">Extra Cost</span>
+                <input type="number" step="0.01" min="0" name="item_cost[]" class="pc-input item-cost text-center fw-bold text-warning-emphasis" placeholder="0.00">
+              </td>
+              <td>
+                <span class="mobile-lbl">Extra Remark</span>
+                <input type="text" name="item_extra_remark[]" class="pc-input extra-remark-input" placeholder="e.g. Gas, Packing...">
               </td>
               <td>
                 <span class="mobile-lbl">Note</span>
@@ -507,6 +516,10 @@
             <div class="fw-bold fs-6 text-success" id="totalLabourCost">Rs 0.00</div>
           </div>
           <div>
+            <div class="text-muted small fw-semibold text-uppercase">Extra Cost</div>
+            <div class="fw-bold fs-6 text-warning-emphasis" id="totalExtraCost">Rs 0.00</div>
+          </div>
+          <div>
             <div class="text-muted small fw-semibold text-uppercase">Total Batch Cost</div>
             <div class="fw-bold fs-5 text-primary" id="totalProdCost">Rs 0.00</div>
           </div>
@@ -523,7 +536,7 @@
         </button>
 
         <div class="d-flex align-items-center gap-3 ms-auto">
-          <button type="submit" class="btn text-white fw-bold px-4 py-2" style="background-color:#0e8349; border-radius:6px; box-shadow: 0 4px 10px rgba(14, 131, 73, 0.2);">
+          <button type="submit" id="saveProductionBtn" class="btn text-white fw-bold px-4 py-2" style="background-color:#0e8349; border-radius:6px; box-shadow: 0 4px 10px rgba(14, 131, 73, 0.2);">
             <i class="bi bi-floppy-fill me-1"></i> Save Production Batch
           </button>
         </div>
@@ -547,14 +560,15 @@ $(document).ready(function() {
   function syncRowLabourFromRate(row) {
     var qty = parseFloat(row.find('.qty-input').val()) || 0;
     var rate = parseFloat(row.find('.labour-per-pc-input').val()) || 0;
-    row.find('.labour-total-input').val((qty * rate).toFixed(2));
+    var total = qty * rate;
+    row.find('.labour-total-input').val(total > 0 ? total.toFixed(2) : '');
   }
 
   function syncRowLabourFromTotal(row) {
     var qty = parseFloat(row.find('.qty-input').val()) || 0;
     var totalLab = parseFloat(row.find('.labour-total-input').val()) || 0;
     var rate = qty > 0 ? (totalLab / qty) : 0;
-    row.find('.labour-per-pc-input').val(rate.toFixed(2));
+    row.find('.labour-per-pc-input').val(rate > 0 ? rate.toFixed(2) : '');
   }
 
   function calcTotalCost() {
@@ -583,6 +597,7 @@ $(document).ready(function() {
     var avgUnit = totalQty > 0 ? (total / totalQty) : 0;
     $('#totalRmCost').text(formatRs(rmTotal));
     $('#totalLabourCost').text(formatRs(labourTotal));
+    $('#totalExtraCost').text(formatRs(extraItemCost));
     $('#totalProdCost').text(formatRs(total));
     $('#avgUnitCost').text(formatRs(avgUnit));
   }
@@ -669,7 +684,7 @@ $(document).ready(function() {
     row.find('.unit-display').val(opt.data('unit') || 'Pc');
     row.find('.selected-variant-id').val(opt.data('variant-id') || '');
     let defaultLab = parseFloat(opt.data('labour-cost') || 0);
-    row.find('.labour-per-pc-input').val(defaultLab.toFixed(2));
+    row.find('.labour-per-pc-input').val(defaultLab > 0 ? defaultLab.toFixed(2) : '');
     syncRowLabourFromRate(row);
     updateConversion(row);
     loadBomForRow(row);
@@ -781,9 +796,6 @@ $(document).ready(function() {
     let newRow = $('#productionItems tr:first').clone();
     newRow.removeAttr('data-row-id');
     newRow.find('input').val('');
-    newRow.find('.labour-per-pc-input').val('0.00');
-    newRow.find('.labour-total-input').val('0.00');
-    newRow.find('.item-cost').val('0');
     newRow.find('.conversion-display').text('');
     newRow.find('.selected-variant-id').val('');
     newRow.find('.select2-container').remove();
@@ -802,6 +814,11 @@ $(document).ready(function() {
       row.remove();
     }
     calcTotalCost();
+  });
+  $('form').on('submit', function() {
+    var btn = $('#saveProductionBtn');
+    if (btn.prop('disabled')) return false;
+    btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span> Saving...');
   });
 });
 </script>

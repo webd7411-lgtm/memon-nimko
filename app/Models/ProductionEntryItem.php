@@ -14,6 +14,7 @@ class ProductionEntryItem extends Model
         'qty_stock'          => 'float',
         'labour_cost_per_pc' => 'float',
         'total_labour_cost'  => 'float',
+        'extra_cost'         => 'float',
         'rm_cost'            => 'float',
         'total_cost'         => 'float',
     ];

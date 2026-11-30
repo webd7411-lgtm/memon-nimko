@@ -533,7 +533,7 @@
             <td data-order="{{ (float)($e->production_cost ?? 0) }}">
               <div class="fw-bold text-success">Rs {{ number_format((float)($e->production_cost ?? 0), 2) }}</div>
               <div class="small text-muted" style="font-size:0.74rem;">
-                RM: {{ number_format((float)($e->raw_material_cost ?? $e->production_cost ?? 0), 0) }} | Lab: {{ number_format((float)($e->labour_cost ?? 0), 0) }}
+                RM: {{ number_format((float)($e->raw_material_cost ?? $e->production_cost ?? 0), 0) }} | Lab: {{ number_format((float)($e->labour_cost ?? 0), 0) }}@if((float)($e->extra_cost ?? 0) > 0) | Ext: {{ number_format((float)$e->extra_cost, 0) }}@endif
               </div>
             </td>
             <td><span class="text-muted small">{{ $e->notes ?? '-' }}</span></td>
@@ -597,7 +597,7 @@
       </div>
       <div class="mt-1 d-flex align-items-center flex-wrap gap-2" style="font-size: 0.74rem;">
         <span class="badge bg-success-subtle text-success border border-success-subtle">Cost: Rs {{ number_format((float)($e->production_cost ?? 0), 2) }}</span>
-        <span class="text-muted">RM: Rs {{ number_format((float)($e->raw_material_cost ?? $e->production_cost ?? 0), 0) }} | Lab: Rs {{ number_format((float)($e->labour_cost ?? 0), 0) }}</span>
+        <span class="text-muted">RM: Rs {{ number_format((float)($e->raw_material_cost ?? $e->production_cost ?? 0), 0) }} | Lab: Rs {{ number_format((float)($e->labour_cost ?? 0), 0) }}@if((float)($e->extra_cost ?? 0) > 0) | Ext: Rs {{ number_format((float)$e->extra_cost, 0) }}@endif</span>
       </div>
 
       @if(!empty($e->creator_name) || !empty($e->notes))

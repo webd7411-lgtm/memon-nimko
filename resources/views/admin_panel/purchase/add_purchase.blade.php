@@ -193,7 +193,7 @@ select.pp-fld { appearance: none; background-image: url("data:image/svg+xml,%3Cs
 /* ═══════ SEARCH ═══════ */
 .pp-srch {
   position: relative;
-  z-index: 1050;
+  z-index: 20;
 }
 
 .pp-srch .srch-icon {
@@ -210,7 +210,7 @@ select.pp-fld { appearance: none; background-image: url("data:image/svg+xml,%3Cs
 
 #ppResults {
   position: absolute; top: calc(100% + 6px); left: 0; right: 0;
-  z-index: 99999; background: var(--p-surface);
+  z-index: 50; background: var(--p-surface);
   border: 1px solid var(--p-border);
   border-radius: var(--p-radius-sm);
   max-height: 400px; overflow-y: auto;

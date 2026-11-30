@@ -294,8 +294,28 @@ class ProductController extends Controller
             $totalStock = 0;
             $defaultPrice = 0;
             $createdVariants = [];
+
+            // Validate variant names: blank is only allowed when there is a single active variant
+            $activeVariantIndices = [];
+            foreach ($variantNames as $i => $vName) {
+                $vNameTrim = trim((string)$vName);
+                $sizeVal = floatval($variantSizes[$i] ?? 0);
+                $vPrice = floatval($variantPrices[$i] ?? 0);
+                if ($vNameTrim === '' && $vPrice == 0 && $sizeVal == 0) continue;
+                $activeVariantIndices[] = $i;
+            }
+            if (count($activeVariantIndices) > 1) {
+                foreach ($activeVariantIndices as $i) {
+                    if (trim((string)($variantNames[$i] ?? '')) === '') {
+                        DB::rollBack();
+                        return redirect()->back()->withInput()->with('error', 'When adding multiple variants, every variant must have a name.');
+                    }
+                }
+            }
+
             if (!empty($variantNames)) {
                 foreach ($variantNames as $i => $vName) {
+                    $vName    = trim((string)$vName);
                     $sizeVal  = floatval($variantSizes[$i] ?? 0);
                     $vPrice   = floatval($variantPrices[$i] ?? 0);
                     $vCost    = floatval($variantCosts[$i] ?? 0);
@@ -310,13 +330,13 @@ class ProductController extends Controller
                     $isDefault = ($defaultVariantIndex == $i);
 
                     // Skip empty variant rows
-                    if (empty($vName) && $vPrice == 0 && $sizeVal == 0) continue;
+                    if ($vName === '' && $vPrice == 0 && $sizeVal == 0) continue;
 
                     // Convert size to DB value (grams to kg for kg products)
                     $dbSizeValue = $sizeVal;
                     if ($sizeUnit === 'kg') {
                         $dbSizeValue = $sizeVal / 1000;
-                        $sizeLabel = $vName . ' (' . number_format($dbSizeValue, 3) . ' KG)';
+                        $sizeLabel = $vName !== '' ? ($vName . ' (' . number_format($dbSizeValue, 3) . ' KG)') : (number_format($dbSizeValue, 3) . ' KG');
                     } else {
                         $sizeLabel = $vName;
                     }
@@ -540,12 +560,32 @@ class ProductController extends Controller
             $defaultPrice = 0;
             $updatedVariantMap = [];
 
+            // Validate variant names: blank is only allowed when there is a single active variant
+            $activeVariantIndices = [];
+            foreach ($variantNames as $index => $vName) {
+                $vNameTrim = trim((string)$vName);
+                $sizeValue = floatval($variantSizeValues[$index] ?? 0);
+                $vPrice = floatval($variantPrices[$index] ?? 0);
+                if ($vNameTrim === '' && $vPrice == 0 && $sizeValue == 0) continue;
+                $activeVariantIndices[] = $index;
+            }
+            if (count($activeVariantIndices) > 1) {
+                foreach ($activeVariantIndices as $index) {
+                    if (trim((string)($variantNames[$index] ?? '')) === '') {
+                        DB::rollBack();
+                        return redirect()->back()->withInput()->with('error', 'When adding multiple variants, every variant must have a name.');
+                    }
+                }
+            }
+
             if (!empty($variantNames)) {
                 foreach ($variantNames as $index => $vName) {
-                    if (empty($vName)) continue;
+                    $vName = trim((string)$vName);
+                    $sizeValue = floatval($variantSizeValues[$index] ?? 0);
+                    $vPrice = floatval($variantPrices[$index] ?? 0);
+                    if ($vName === '' && $vPrice == 0 && $sizeValue == 0) continue;
 
                     $vId = $variantIds[$index] ?? null;
-                    $sizeValue = floatval($variantSizeValues[$index] ?? 0);
                     $sizeUnit = $variantSizeUnits[$index] ?? $request->input('unit_type');
 
                     $dbSizeValue = $sizeValue;
@@ -553,10 +593,9 @@ class ProductController extends Controller
                     
                     if ($sizeUnit === 'kg') {
                         $dbSizeValue = $sizeValue / 1000;
-                        $sizeLabel = $vName . ' (' . number_format($dbSizeValue, 3) . ' KG)';
+                        $sizeLabel = $vName !== '' ? ($vName . ' (' . number_format($dbSizeValue, 3) . ' KG)') : (number_format($dbSizeValue, 3) . ' KG');
                     }
 
-                    $vPrice = floatval($variantPrices[$index] ?? 0);
                     $vCost = floatval($variantCostPrices[$index] ?? 0);
                     $rawVarLabour = $variantLabours[$index] ?? null;
                     $vLabour = ($rawVarLabour !== null && trim((string)$rawVarLabour) !== '')
@@ -848,10 +887,11 @@ class ProductController extends Controller
             $unitName = $p->unit->name ?? ($p->unit_type ? strtoupper($p->unit_type) : 'Pc');
             if ($p->variants->count() > 0) {
                 foreach ($p->variants as $v) {
+                    $vLabel = trim((string)($v->size_label ?: $v->variant_name));
                     $results[] = [
                         'id'         => $p->id,
                         'variant_id' => $v->id,
-                        'item_name'  => $p->item_name . ' (' . ($v->size_label ?: $v->variant_name) . ')',
+                        'item_name'  => $p->item_name . ($vLabel !== '' ? ' (' . $vLabel . ')' : ''),
                         'item_code'  => $p->item_code,
                         'barcode'    => $p->barcode_path,
                         'price'      => $v->price ?: $p->price,

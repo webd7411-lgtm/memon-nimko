@@ -13,6 +13,7 @@ class ProductionEntry extends Model
         'production_cost'   => 'float',
         'raw_material_cost' => 'float',
         'labour_cost'       => 'float',
+        'extra_cost'        => 'float',
     ];
 
     public static function generateEntryNo()

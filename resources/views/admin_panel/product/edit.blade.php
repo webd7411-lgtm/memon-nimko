@@ -1228,14 +1228,37 @@ $(document).ready(function() {
         });
         if (step === 2) {
             const rows = document.querySelectorAll('.pz-variant-row');
-            let anyValid = false;
+            const isMultiple = rows.length > 1;
+            let allValid = rows.length > 0;
+
             rows.forEach(function(r) {
                 const name = r.querySelector('input[name="variant_name[]"]');
                 const price = r.querySelector('input[name="variant_price[]"]');
-                if (name && name.value.trim() && price && parseFloat(price.value) > 0) anyValid = true;
+                const hasName = name && name.value.trim() !== '';
+                const hasPrice = price && parseFloat(price.value) > 0;
+
+                if (isMultiple && !hasName) {
+                    if (name) name.classList.add('is-invalid');
+                    allValid = false;
+                } else if (name) {
+                    name.classList.remove('is-invalid');
+                }
+
+                if (!hasPrice) {
+                    if (price) price.classList.add('is-invalid');
+                    allValid = false;
+                } else if (price) {
+                    price.classList.remove('is-invalid');
+                }
             });
-            if (!anyValid) {
-                Swal.fire({ icon: 'warning', title: 'Missing Variants', text: 'Please add at least one size/variant with a name and sale price.', confirmButtonColor: '#6d5cff' });
+
+            if (!allValid) {
+                const msg = rows.length === 0
+                    ? 'Please add at least one variant with a sale price.'
+                    : (isMultiple
+                        ? 'When adding multiple variants, every variant must have a name and a sale price.'
+                        : 'Please enter a valid sale price.');
+                Swal.fire({ icon: 'warning', title: 'Missing Variant Details', text: msg, confirmButtonColor: '#6d5cff' });
                 valid = false;
             }
         }
@@ -1382,9 +1405,7 @@ $(document).ready(function() {
             stockCols.forEach(col => {
                 col.style.display = 'block';
             });
-            document.querySelectorAll('.variant-name-input').forEach(function(el) {
-                el.placeholder = getVariantPlaceholder(radio.value);
-            });
+            syncVariantNameRequirement();
             document.querySelectorAll('.variant-size-input').forEach(function(el) {
                 el.dispatchEvent(new Event('input'));
             });
@@ -1410,7 +1431,7 @@ $(document).ready(function() {
         const row = document.createElement('div');
         row.className = 'pz-variant-row';
         row.innerHTML = `
-            <button type="button" class="pz-remove-variant" onclick="this.closest('.pz-variant-row').remove(); updateVariantNumbers();">&times;</button>
+            <button type="button" class="pz-remove-variant" onclick="this.closest('.pz-variant-row').remove(); updateVariantNumbers(); syncVariantNameRequirement();">&times;</button>
             <div class="d-flex align-items-center gap-2 mb-2">
                 <span class="variant-number">${container.children.length + 1}</span>
                 <label class="default-radio-label mb-0">
@@ -1420,9 +1441,9 @@ $(document).ready(function() {
             </div>
             <div class="row g-2">
                 <div class="col-md-3">
-                    <label class="pz-label small fw-bold">Variant Name <span class="pz-req">*</span></label>
+                    <label class="pz-label small fw-bold">Variant Name <span class="pz-req variant-name-req">*</span></label>
                     <input type="text" name="variant_name[]" class="pz-control variant-name-input"
-                        placeholder="${getVariantPlaceholder(unitType)}" value="${data.variant_name || ''}" required>
+                        placeholder="${getVariantPlaceholder(unitType)}" value="${data.variant_name || ''}">
                 </div>
                 <div class="col-md-2">
                     <label class="pz-label small fw-bold variant-size-label">${getSizeLabel(unitType)}</label>
@@ -1489,7 +1510,30 @@ $(document).ready(function() {
         });
 
         sizeInput.dispatchEvent(new Event('input'));
+        syncVariantNameRequirement();
     }
+
+    window.syncVariantNameRequirement = function() {
+        const rows = document.querySelectorAll('.pz-variant-row');
+        const isMultiple = rows.length > 1;
+        const unitType = getUnitType();
+        rows.forEach(function(row) {
+            const nameInput = row.querySelector('.variant-name-input');
+            const reqStar = row.querySelector('.variant-name-req');
+            if (nameInput) {
+                nameInput.required = isMultiple;
+                if (!isMultiple) {
+                    nameInput.classList.remove('is-invalid');
+                    nameInput.placeholder = 'Optional (leave blank if no sizes)';
+                } else {
+                    nameInput.placeholder = getVariantPlaceholder(unitType);
+                }
+            }
+            if (reqStar) {
+                reqStar.style.display = isMultiple ? 'inline' : 'none';
+            }
+        });
+    };
 
     // Initialize existing variants
     const existingVariants = @json($product->variants);
@@ -1498,6 +1542,7 @@ $(document).ready(function() {
     } else {
         addVariantRow();
     }
+    syncVariantNameRequirement();
 
     window.updateVariantNumbers = function() {
         document.querySelectorAll('.pz-variant-row .variant-number').forEach(function(el, i) {
@@ -1718,7 +1763,7 @@ function buildReview() {
             const vExpiry = r.querySelector('input[name="variant_expiry_date[]"]')?.value;
             const vLabourRaw = r.querySelector('input[name="variant_labour_cost[]"]')?.value;
             const vLabourTxt = (vLabourRaw !== '' && vLabourRaw !== undefined) ? ' | Labour: Rs ' + parseFloat(vLabourRaw).toFixed(2) : '';
-            html += '<span class="pz-review-chip">' + (i+1) + '. ' + (vName || '?') +
+            html += '<span class="pz-review-chip">' + (i+1) + '. ' + (vName.trim() || 'Default') +
                 (vSize && parseFloat(vSize) > 0 ? ' (' + vSize + ')' : '') +
                 ' — Rs ' + (vPrice || 0) +
                 (vStock && parseFloat(vStock) > 0 ? ' | Stock: ' + vStock : '') +

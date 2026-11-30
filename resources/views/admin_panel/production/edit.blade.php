@@ -343,13 +343,15 @@
         <table class="pc-table">
           <thead>
             <tr>
-              <th class="text-start" style="width:28%;">Product</th>
-              <th style="width:10%;">Code</th>
-              <th style="width:9%;">Unit</th>
-              <th style="width:14%;">Entered Qty (KG/Pc)</th>
-              <th style="width:11%;">Labour / Pc</th>
-              <th style="width:12%;">Total Labour</th>
-              <th style="width:16%;">Note</th>
+              <th class="text-start" style="width:22%;">Product</th>
+              <th style="width:8%;">Code</th>
+              <th style="width:7%;">Unit</th>
+              <th style="width:11%;">Entered Qty (KG/Pc)</th>
+              <th style="width:9%;">Labour / Pc</th>
+              <th style="width:10%;">Total Labour</th>
+              <th style="width:10%;">Extra Cost</th>
+              <th style="width:12%;">Extra Remark</th>
+              <th style="width:11%;">Note</th>
               <th style="width:50px;">Action</th>
             </tr>
           </thead>
@@ -410,7 +412,6 @@
                 <span class="mobile-lbl">Entered Qty</span>
                 <input type="number" step="0.001" name="qty[]" class="pc-input qty-input text-center fw-bold" required min="0.001" value="{{ $item->qty_entered }}" placeholder="0.000">
                 <small class="text-muted d-block conversion-display" style="font-size:0.75rem;"></small>
-                <input type="hidden" name="item_cost[]" class="item-cost" value="0">
               </td>
               <td>
                 <span class="mobile-lbl">Labour / Pc</span>
@@ -419,6 +420,14 @@
               <td>
                 <span class="mobile-lbl">Total Labour</span>
                 <input type="number" step="0.01" min="0" name="item_labour_total[]" class="pc-input labour-total-input text-center fw-bold text-primary" value="{{ number_format((float)($item->total_labour_cost ?? 0), 2, '.', '') }}" placeholder="0.00">
+              </td>
+              <td>
+                <span class="mobile-lbl">Extra Cost</span>
+                <input type="number" step="0.01" min="0" name="item_cost[]" class="pc-input item-cost text-center fw-bold text-warning-emphasis" value="{{ number_format((float)($item->extra_cost ?? 0), 2, '.', '') }}" placeholder="0.00">
+              </td>
+              <td>
+                <span class="mobile-lbl">Extra Remark</span>
+                <input type="text" name="item_extra_remark[]" class="pc-input extra-remark-input" value="{{ $item->extra_cost_remark ?? '' }}" placeholder="e.g. Gas, Packing...">
               </td>
               <td>
                 <span class="mobile-lbl">Note</span>
@@ -520,6 +529,10 @@
             <div class="fw-bold fs-6 text-success" id="totalLabourCost">Rs 0.00</div>
           </div>
           <div>
+            <div class="text-muted small fw-semibold text-uppercase">Extra Cost</div>
+            <div class="fw-bold fs-6 text-warning-emphasis" id="totalExtraCost">Rs 0.00</div>
+          </div>
+          <div>
             <div class="text-muted small fw-semibold text-uppercase">Total Batch Cost</div>
             <div class="fw-bold fs-5 text-primary" id="totalProdCost">Rs 0.00</div>
           </div>
@@ -602,7 +615,6 @@
         <span class="mobile-lbl">Entered Qty</span>
         <input type="number" step="0.001" name="qty[]" class="pc-input qty-input text-center fw-bold" required min="0.001" placeholder="0.000" disabled>
         <small class="text-muted d-block conversion-display" style="font-size:0.75rem;"></small>
-        <input type="hidden" name="item_cost[]" class="item-cost" value="0" disabled>
       </td>
       <td>
         <span class="mobile-lbl">Labour / Pc</span>
@@ -611,6 +623,14 @@
       <td>
         <span class="mobile-lbl">Total Labour</span>
         <input type="number" step="0.01" min="0" name="item_labour_total[]" class="pc-input labour-total-input text-center fw-bold text-primary" value="0.00" placeholder="0.00" disabled>
+      </td>
+      <td>
+        <span class="mobile-lbl">Extra Cost</span>
+        <input type="number" step="0.01" min="0" name="item_cost[]" class="pc-input item-cost text-center fw-bold text-warning-emphasis" value="0.00" placeholder="0.00" disabled>
+      </td>
+      <td>
+        <span class="mobile-lbl">Extra Remark</span>
+        <input type="text" name="item_extra_remark[]" class="pc-input extra-remark-input" placeholder="e.g. Gas, Packing..." disabled>
       </td>
       <td>
         <span class="mobile-lbl">Note</span>
@@ -711,6 +731,7 @@ $(document).ready(function() {
     var avgUnit = totalQty > 0 ? (total / totalQty) : 0;
     $('#totalRmCost').text(formatRs(rmTotal));
     $('#totalLabourCost').text(formatRs(labourTotal));
+    $('#totalExtraCost').text(formatRs(extraItemCost));
     $('#totalProdCost').text(formatRs(total));
     $('#avgUnitCost').text(formatRs(avgUnit));
   }
@@ -922,6 +943,8 @@ $(document).ready(function() {
     newRow.find('input, select, button').removeAttr('disabled');
     newRow.find('.labour-per-pc-input').val('0.00');
     newRow.find('.labour-total-input').val('0.00');
+    newRow.find('.item-cost').val('0.00');
+    newRow.find('.extra-remark-input').val('');
     $('#productionItems').append(newRow);
     newRow.find('.select2').select2({ width: '100%', placeholder: 'Select product...' });
     calcTotalCost();

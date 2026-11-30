@@ -98,9 +98,16 @@ class ProductionController extends Controller
             $currentBranchId = active_branch_id();
             $targetWarehouseId = !empty($request->warehouse_id) ? (int)$request->warehouse_id : null;
 
+            $baseEntryNo = 'PROD-' . date('Ymd-His');
+            $entryNo = $baseEntryNo;
+            $suffix = 1;
+            while (DB::table('production_entries')->where('entry_no', $entryNo)->exists()) {
+                $entryNo = $baseEntryNo . '-' . $suffix++;
+            }
+
             $entryId = DB::table('production_entries')->insertGetId([
                 'branch_id' => $currentBranchId,
-                'entry_no' => 'PROD-' . date('Ymd-His'),
+                'entry_no' => $entryNo,
                 'production_date' => $request->production_date,
                 'source' => $request->source ?? 'kitchen',
                 'warehouse_id' => $targetWarehouseId,
@@ -108,6 +115,7 @@ class ProductionController extends Controller
                 'production_cost' => 0,
                 'raw_material_cost' => 0,
                 'labour_cost' => 0,
+                'extra_cost' => 0,
                 'created_by' => Auth::id(),
                 'created_at' => now(),
                 'updated_at' => now(),
@@ -118,6 +126,7 @@ class ProductionController extends Controller
             DB::table('production_entries')->where('id', $entryId)->update([
                 'raw_material_cost' => $costs['raw_material_cost'],
                 'labour_cost' => $costs['labour_cost'],
+                'extra_cost' => $costs['extra_cost'],
                 'production_cost' => $costs['production_cost'],
                 'updated_at' => now(),
             ]);
@@ -272,6 +281,7 @@ class ProductionController extends Controller
                 'notes' => $request->notes,
                 'raw_material_cost' => $costs['raw_material_cost'],
                 'labour_cost' => $costs['labour_cost'],
+                'extra_cost' => $costs['extra_cost'],
                 'production_cost' => $costs['production_cost'],
                 'updated_at' => now(),
             ]);
@@ -301,12 +311,6 @@ class ProductionController extends Controller
     private function syncProductionItemsAndMaterials(int $entryId, Request $request, $currentBranchId, ?int $targetWarehouseId): array
     {
         $costService = app(ProductCostService::class);
-        $totalItemLegacyCost = 0.0;
-        if ($request->has('item_cost')) {
-            foreach ((array)$request->item_cost as $ic) {
-                $totalItemLegacyCost += max(0, (float)($ic ?? 0));
-            }
-        }
 
         // 1. Insert raw material / product ingredient usage & deduct stock, summing total RM cost
         $totalRmCost = 0.0;
@@ -400,9 +404,10 @@ class ProductionController extends Controller
             }
         }
 
-        // 2. Collect produced finished items, calculate labour costs, and update finished stock
+        // 2. Collect produced finished items, calculate labour & extra costs, and update finished stock
         $preparedItems = [];
         $totalLabourCost = 0.0;
+        $totalExtraCost = 0.0;
 
         foreach ($request->product_id as $index => $productId) {
             $qtyTyped = (float)($request->qty[$index] ?? 0);
@@ -454,6 +459,10 @@ class ProductionController extends Controller
             }
             $totalLabourCost += $itemLabourTotal;
 
+            $itemExtraCost = max(0, round((float)($request->item_cost[$index] ?? 0), 2));
+            $itemExtraRemark = trim((string)($request->item_extra_remark[$index] ?? ''));
+            $totalExtraCost += $itemExtraCost;
+
             // Compute expected BOM RM weight for proportional RM allocation across multiple items in one batch
             $bomWeight = 0.0;
             $breakdown = $costService->buildBomCostBreakdown(collect([$product]));
@@ -472,6 +481,8 @@ class ProductionController extends Controller
                 'qty_stock' => $qtyStock,
                 'labour_cost_per_pc' => $labourPerPc,
                 'total_labour_cost' => $itemLabourTotal,
+                'extra_cost' => $itemExtraCost,
+                'extra_cost_remark' => $itemExtraRemark !== '' ? $itemExtraRemark : null,
                 'notes' => $request->item_note[$index] ?? null,
                 'bom_weight' => $bomWeight,
             ];
@@ -537,8 +548,10 @@ class ProductionController extends Controller
                 'qty_stock' => $pi['qty_stock'],
                 'labour_cost_per_pc' => $pi['labour_cost_per_pc'],
                 'total_labour_cost' => $pi['total_labour_cost'],
+                'extra_cost' => $pi['extra_cost'],
+                'extra_cost_remark' => $pi['extra_cost_remark'],
                 'rm_cost' => $rmShare,
-                'total_cost' => round($rmShare + $pi['total_labour_cost'], 2),
+                'total_cost' => round($rmShare + $pi['total_labour_cost'] + $pi['extra_cost'], 2),
                 'notes' => $pi['notes'],
                 'created_at' => now(),
                 'updated_at' => now(),
@@ -546,11 +559,13 @@ class ProductionController extends Controller
         }
 
         $totalLabourRounded = round($totalLabourCost, 2);
-        $totalProdCost = round($totalRmRounded + $totalLabourRounded + $totalItemLegacyCost, 2);
+        $totalExtraRounded = round($totalExtraCost, 2);
+        $totalProdCost = round($totalRmRounded + $totalLabourRounded + $totalExtraRounded, 2);
 
         return [
             'raw_material_cost' => $totalRmRounded,
             'labour_cost' => $totalLabourRounded,
+            'extra_cost' => $totalExtraRounded,
             'production_cost' => $totalProdCost,
         ];
     }

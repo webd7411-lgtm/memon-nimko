@@ -184,7 +184,10 @@ class SaleController extends Controller
                     
                     $pName = $p ? $p->item_name : 'N/A';
                     if ($v) {
-                        $pName .= ' (' . ($v->size_label ?: $v->variant_name) . ')';
+                        $vLabel = trim((string)($v->size_label ?: $v->variant_name));
+                        if ($vLabel !== '') {
+                            $pName .= ' (' . $vLabel . ')';
+                        }
                     }
                     $productHtml .= $pName . '<br>';
                 }
@@ -458,7 +461,10 @@ class SaleController extends Controller
 
                     $pName = $p ? $p->item_name : 'N/A';
                     if ($v) {
-                        $pName .= ' (' . ($v->size_label ?: $v->variant_name) . ')';
+                        $vLabel = trim((string)($v->size_label ?: $v->variant_name));
+                        if ($vLabel !== '') {
+                            $pName .= ' (' . $vLabel . ')';
+                        }
                     }
                     $itemsHtml .= '<div class="small"><span class="fw-semibold">' . htmlspecialchars($pName) . '</span>: <span class="badge bg-primary-subtle text-primary border">' . ($to == (int)$to ? number_format($to, 0) : number_format($to, 2)) . ' Pcs</span></div>';
                 }
@@ -1352,7 +1358,7 @@ class SaleController extends Controller
                     $results->push([
                         'id'               => $p->id,
                         'variant_id'       => $v->id,
-                        'item_name'        => $p->item_name . ' (' . ($v->size_label ?: $v->variant_name) . ')',
+                        'item_name'        => $p->item_name . (($vLabel = trim((string)($v->size_label ?: $v->variant_name))) !== '' ? ' (' . $vLabel . ')' : ''),
                         'base_name'        => $p->item_name,
                         'size'             => $v->size_label ?: $v->variant_name ?: '-',
                         'color'            => $p->color ?: '-',
@@ -1425,7 +1431,7 @@ class SaleController extends Controller
             $results->push([
                 'id'               => $p->id,
                 'variant_id'       => $v->id,
-                'item_name'        => $p->item_name . ' (' . ($v->size_label ?: $v->variant_name) . ')',
+                'item_name'        => $p->item_name . (($vLabel = trim((string)($v->size_label ?: $v->variant_name))) !== '' ? ' (' . $vLabel . ')' : ''),
                 'base_name'        => $p->item_name,
                 'size'             => $v->size_label ?: $v->variant_name ?: '-',
                 'color'            => $p->color ?: '-',
