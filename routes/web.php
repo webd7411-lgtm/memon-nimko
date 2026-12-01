@@ -289,6 +289,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/pos/print-bill/{id}', [SaleController::class, 'printTableBill'])->name('pos.print.bill');
     Route::post('/sales/store', [SaleController::class, 'store'])->name('sales.store');
     Route::get('/sales/{id}/return', [SaleController::class, 'saleretun'])->name('sales.return.create');
+    Route::get('/sales-return/create', [SaleController::class, 'directSaleReturn'])->name('sales.return.direct')->middleware('permission:Sale Return');
     Route::post('/sales-return/store', [SaleController::class, 'storeSaleReturn'])->name('sales.return.store');
     Route::get('/sale-returns', [SaleController::class, 'salereturnview'])->name('sale.returns.index')->middleware('permission:Sale Return');
     Route::get('/sales/{id}/invoice', [SaleController::class, 'saleinvoice'])->name('sales.invoice');

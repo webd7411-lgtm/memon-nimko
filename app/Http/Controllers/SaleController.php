@@ -2928,10 +2928,66 @@ class SaleController extends Controller
         ]);
     }
 
+    /**
+     * Direct / Initial Stock Sale Return (without an existing sale bill)
+     */
+    public function directSaleReturn()
+    {
+        $branchId = active_branch_id();
+        $customerQuery = Customer::where('status', '!=', 'inactive');
+        if (!is_all_branches()) {
+            $customerQuery->where('branch_id', $branchId);
+        }
+        $customers = $customerQuery->orderBy('customer_name')->get();
+
+        $distributors = \App\Models\Distributor::where('status', 'active')
+            ->where(function ($q) {
+                $q->where('type', 'distributor')->orWhereNull('type');
+            })
+            ->where('name', 'not like', '%booker%')
+            ->orderBy('name')
+            ->get();
+
+        $orderBookers = \App\Models\Distributor::where('status', 'active')
+            ->where(function ($q) {
+                $q->where('type', 'order_booker')->orWhere('name', 'like', '%booker%');
+            })
+            ->orderBy('name')
+            ->get();
+
+        $distributorCustomers = \App\Models\DistributorCustomer::where('status', 'active')
+            ->orderBy('shop_name')
+            ->get();
+
+        $products = \App\Models\Product::with(['brand', 'variants'])
+            ->orderBy('item_name')
+            ->get();
+
+        $warehouses = \App\Models\Warehouse::when(!is_all_branches(), function ($q) use ($branchId) {
+            $q->where('branch_id', $branchId);
+        })->orderBy('warehouse_name')->get();
+
+        $branches = \App\Models\Branch::orderBy('name')->get();
+        $bankAccounts = $this->getPaymentAccounts();
+
+        return view('admin_panel.sale.return.direct_create', compact(
+            'customers',
+            'distributors',
+            'orderBookers',
+            'distributorCustomers',
+            'products',
+            'warehouses',
+            'branches',
+            'bankAccounts',
+            'branchId'
+        ));
+    }
+
     public function storeSaleReturn(Request $request)
     {
         $request->validate([
-            'sale_id' => 'required|exists:sales,id',
+            'sale_id' => 'nullable|exists:sales,id',
+            'customer' => 'nullable|string',
             // the arrays may be posted only for selected items, but validate generically
             'product'    => 'required|array',
             'product.*'  => 'nullable|string',
@@ -2941,7 +2997,7 @@ class SaleController extends Controller
             'unit.*'     => 'nullable|string',
             'price'      => 'required|array',
             'price.*'    => 'nullable|numeric',
-            'item_disc'  => 'required|array',
+            'item_disc'  => 'nullable|array',
             'item_disc.*' => 'nullable|numeric',
             'qty'        => 'required|array',
             'qty.*'      => 'nullable|numeric|min:0',
@@ -2949,62 +3005,65 @@ class SaleController extends Controller
             'total.*'    => 'nullable|numeric',
             'color'      => 'nullable|array',
             'variant_id' => 'nullable|array',
+            'item_condition' => 'nullable|array',
         ]);
 
         DB::beginTransaction();
         try {
-            $saleId = $request->sale_id;
-            $sale = \App\Models\Sale::findOrFail($saleId);
-
-            // Pre-calculate available returnable quantities per item for strict validation
-            $previousReturns = \DB::table('sales_returns')->where('sale_id', $sale->id)->get();
-            $returnedRows = [];
-            foreach ($previousReturns as $ret) {
-                $retProducts = array_map('trim', explode(',', $ret->product ?? ''));
-                $retCodes    = array_map('trim', explode(',', $ret->product_code ?? ''));
-                $retQtys     = array_map('trim', explode(',', $ret->qty ?? ''));
-
-                foreach ($retProducts as $ri => $rprod) {
-                    $rqty = isset($retQtys[$ri]) ? floatval($retQtys[$ri]) : 0;
-                    if ($rqty <= 0) continue;
-                    $rcode = isset($retCodes[$ri]) ? trim($retCodes[$ri]) : '';
-                    $returnedRows[] = [
-                        'product' => $rprod,
-                        'code'    => $rcode,
-                        'qty'     => $rqty
-                    ];
-                }
-            }
-
-            $saleProducts = array_map('trim', explode(',', $sale->product ?? ''));
-            $saleCodes    = array_map('trim', explode(',', $sale->product_code ?? ''));
-            $saleQtys     = array_map('trim', explode(',', $sale->qty ?? ''));
+            $saleId = $request->sale_id ?: null;
+            $sale = $saleId ? \App\Models\Sale::findOrFail($saleId) : null;
 
             $availableQtyMap = [];
-            foreach ($saleProducts as $idx => $sp) {
-                $sqty = isset($saleQtys[$idx]) ? floatval($saleQtys[$idx]) : 0;
-                $scode = isset($saleCodes[$idx]) ? trim($saleCodes[$idx]) : '';
+            if ($sale) {
+                // Pre-calculate available returnable quantities per item for strict validation
+                $previousReturns = \DB::table('sales_returns')->where('sale_id', $sale->id)->get();
+                $returnedRows = [];
+                foreach ($previousReturns as $ret) {
+                    $retProducts = array_map('trim', explode(',', $ret->product ?? ''));
+                    $retCodes    = array_map('trim', explode(',', $ret->product_code ?? ''));
+                    $retQtys     = array_map('trim', explode(',', $ret->qty ?? ''));
 
-                $retQty = 0;
-                foreach ($returnedRows as &$rRow) {
-                    if ($rRow['qty'] <= 0) continue;
-                    $match = false;
-                    if (!empty($scode) && !empty($rRow['code']) && $scode === $rRow['code']) {
-                        $match = true;
-                    } elseif (!empty($sp) && !empty($rRow['product']) && ($sp === $rRow['product'] || (is_numeric($sp) && intval($sp) == intval($rRow['product'])))) {
-                        $match = true;
-                    }
-                    if ($match) {
-                        $deduct = min($rRow['qty'], $sqty - $retQty);
-                        $retQty += $deduct;
-                        $rRow['qty'] -= $deduct;
+                    foreach ($retProducts as $ri => $rprod) {
+                        $rqty = isset($retQtys[$ri]) ? floatval($retQtys[$ri]) : 0;
+                        if ($rqty <= 0) continue;
+                        $rcode = isset($retCodes[$ri]) ? trim($retCodes[$ri]) : '';
+                        $returnedRows[] = [
+                            'product' => $rprod,
+                            'code'    => $rcode,
+                            'qty'     => $rqty
+                        ];
                     }
                 }
-                unset($rRow);
 
-                $avail = max(0, $sqty - $retQty);
-                if (!empty($scode)) $availableQtyMap['code_' . $scode] = $avail;
-                if (!empty($sp)) $availableQtyMap['sp_' . $sp] = $avail;
+                $saleProducts = array_map('trim', explode(',', $sale->product ?? ''));
+                $saleCodes    = array_map('trim', explode(',', $sale->product_code ?? ''));
+                $saleQtys     = array_map('trim', explode(',', $sale->qty ?? ''));
+
+                foreach ($saleProducts as $idx => $sp) {
+                    $sqty = isset($saleQtys[$idx]) ? floatval($saleQtys[$idx]) : 0;
+                    $scode = isset($saleCodes[$idx]) ? trim($saleCodes[$idx]) : '';
+
+                    $retQty = 0;
+                    foreach ($returnedRows as &$rRow) {
+                        if ($rRow['qty'] <= 0) continue;
+                        $match = false;
+                        if (!empty($scode) && !empty($rRow['code']) && $scode === $rRow['code']) {
+                            $match = true;
+                        } elseif (!empty($sp) && !empty($rRow['product']) && ($sp === $rRow['product'] || (is_numeric($sp) && intval($sp) == intval($rRow['product'])))) {
+                            $match = true;
+                        }
+                        if ($match) {
+                            $deduct = min($rRow['qty'], $sqty - $retQty);
+                            $retQty += $deduct;
+                            $rRow['qty'] -= $deduct;
+                        }
+                    }
+                    unset($rRow);
+
+                    $avail = max(0, $sqty - $retQty);
+                    if (!empty($scode)) $availableQtyMap['code_' . $scode] = $avail;
+                    if (!empty($sp)) $availableQtyMap['sp_' . $sp] = $avail;
+                }
             }
 
             // Incoming arrays (may contain only selected return rows)
@@ -3036,6 +3095,10 @@ class SaleController extends Controller
 
             $total_items = 0;
             $returnedDistributorItems = [];
+
+            $conditions    = $request->input('item_condition', []);
+            $targetBranchId = $sale ? ($sale->branch_id ?? 1) : ($request->input('branch_id') ?: (active_branch_id() ?? 1));
+            $targetWarehouseId = $sale ? ($sale->warehouse_id ?? null) : ($request->input('warehouse_id') ?: null);
 
             // Use length of product_names (should match other arrays); be defensive
             $rows = max(
@@ -3130,14 +3193,16 @@ class SaleController extends Controller
                     $foundProduct = \App\Models\Product::where('item_name', $name)->first();
                 }
 
-                if ($foundProduct) {
-                    // Update stock: find stock row for product in same branch/warehouse as the original sale
-                    $saleBranchId = $sale->branch_id ?? 1;
+                $itemCondition = isset($conditions[$i]) ? trim($conditions[$i]) : 'restockable';
+
+                if ($foundProduct && $itemCondition !== 'damaged') {
+                    // Update stock: find stock row for product in same branch/warehouse
+                    $saleBranchId = $targetBranchId;
                     $stockQuery = \App\Models\Stock::where('product_id', $foundProduct->id)
                                                     ->where('branch_id', $saleBranchId);
 
-                    if (!empty($sale->warehouse_id)) {
-                        $stockQuery->where('warehouse_id', $sale->warehouse_id);
+                    if (!empty($targetWarehouseId)) {
+                        $stockQuery->where('warehouse_id', $targetWarehouseId);
                     } else {
                         $stockQuery->whereNull('warehouse_id');
                     }
@@ -3183,12 +3248,11 @@ class SaleController extends Controller
                         $stock->save();
                     } else {
                         // Create if not exists (defensive)
-                        $saleBranchForCreate = $sale->branch_id ?? 1;
                         \App\Models\Stock::create([
                             'product_id'   => $foundProduct->id,
                             'variant_id'   => $dbVariantId,
-                            'branch_id'    => $saleBranchForCreate,
-                            'warehouse_id' => $sale->warehouse_id ?? null,
+                            'branch_id'    => $targetBranchId,
+                            'warehouse_id' => $targetWarehouseId,
                             'qty'          => $returnQtyInDb
                         ]);
                     }
@@ -3213,7 +3277,7 @@ class SaleController extends Controller
             // Save sales_returns row (CSV arrays + json color array)
             $saleReturn = new \App\Models\SalesReturn();
             $saleReturn->sale_id = $saleId;
-            $saleReturn->customer = $sale->customer ?? $request->customer;
+            $saleReturn->customer = $sale ? ($sale->customer ?? $request->customer) : $request->customer;
             $saleReturn->reference = $request->reference;
             $saleReturn->product = implode(',', $combined_products);
             if (\Illuminate\Support\Facades\Schema::hasColumn('sales_returns', 'variant_id')) {
@@ -3238,7 +3302,7 @@ class SaleController extends Controller
             $saleReturn->change = $request->change ?? 0;
             $saleReturn->total_items = $total_items;
             $saleReturn->return_note = $request->return_note ?? null;
-            $saleReturn->branch_id = $sale->branch_id ?? active_branch_id() ?? 1;
+            $saleReturn->branch_id = $targetBranchId;
 
             // 💵 Account Deduction for Return Refunds
             $refundAmount = floatval($request->cash ?? 0);
@@ -3250,7 +3314,7 @@ class SaleController extends Controller
                     $accToDeduct = \App\Models\Account::whereNull('distributor_id')->find($selectedAccountId);
                 }
                 if (!$accToDeduct) {
-                    if (!empty($sale->cash_account_id)) {
+                    if ($sale && !empty($sale->cash_account_id)) {
                         $accToDeduct = \App\Models\Account::find($sale->cash_account_id);
                     }
                     if (!$accToDeduct) {
@@ -3264,13 +3328,14 @@ class SaleController extends Controller
 
                 if ($accToDeduct) {
                     $saleReturn->cash_account_id = $accToDeduct->id;
+                    $invRef = $sale ? ('Inv #' . ($sale->invoice_no ?? $sale->id)) : 'Direct / Initial Stock Return';
                     $accToDeduct->setLedgerMeta([
                         'branch_id'        => $saleReturn->branch_id ?? null,
                         'transaction_date' => $saleReturn->created_at ?? now(),
                         'reference_type'   => 'Sale Return',
                         'reference_no'     => 'RET-' . ($saleReturn->id ?? 'NEW'),
                         'reference_id'     => $saleReturn->id ?? null,
-                        'description'      => 'Refund paid on Sale Return (Inv #' . ($sale->invoice_no ?? $sale->id) . ')',
+                        'description'      => 'Refund paid on Sale Return (' . $invRef . ')',
                     ]);
                     $accToDeduct->opening_balance = (float)$accToDeduct->opening_balance - $refundAmount;
                     $accToDeduct->save();
@@ -3279,15 +3344,17 @@ class SaleController extends Controller
 
             $saleReturn->save();
 
-            // Mark sale status as Returned
-            $sale->sale_status = '1';
-            $sale->save();
+            // Mark sale status as Returned (if linked to an existing sale)
+            if ($sale) {
+                $sale->sale_status = '1';
+                $sale->save();
+            }
 
 
             // -----------------------
             // Customer ledger update (simple)
             // -----------------------
-            $customer_id = $sale->customer ?? $request->customer;
+            $customer_id = $sale ? ($sale->customer ?? $request->customer) : $request->customer;
             $netAmount = $saleReturn->total_net;
 
             // Only update ledger if customer is numeric (i.e., normal customer)
@@ -3315,12 +3382,17 @@ class SaleController extends Controller
                     $refundCash = floatval($request->cash ?? 0) + floatval($request->card ?? 0);
                     $newBalance = $oldBalance - $netAmount + $refundCash;
 
+                    $refNo = $sale ? $sale->invoice_no : ('RET-' . $saleReturn->id);
+                    $descText = $sale
+                        ? "Sale Return #{$saleReturn->id} against Invoice #{$sale->invoice_no}"
+                        : "Direct / Initial Stock Return #{$saleReturn->id}";
+
                     \App\Models\DistributorLedger::create([
                         'distributor_id' => $distributor->id,
                         'date'           => $request->return_date ?: now()->toDateString(),
                         'type'           => 'return',
-                        'reference_no'   => $sale->invoice_no,
-                        'description'    => "Sale Return #{$saleReturn->id} against Invoice #{$sale->invoice_no}" . ($refundCash > 0 ? " (Refund Paid: Rs. " . number_format($refundCash, 2) . ($accToDeduct ? " from {$accToDeduct->title}" : "") . ")" : ""),
+                        'reference_no'   => $refNo,
+                        'description'    => $descText . ($refundCash > 0 ? " (Refund Paid: Rs. " . number_format($refundCash, 2) . ($accToDeduct ? " from {$accToDeduct->title}" : "") . ")" : ""),
                         'debit'          => $refundCash,
                         'credit'         => $netAmount,
                         'balance'        => $newBalance,
@@ -3356,13 +3428,18 @@ class SaleController extends Controller
                     $refundCash = floatval($request->cash ?? 0) + floatval($request->card ?? 0);
                     $newBalance = $oldBalance - $netAmount + $refundCash;
 
+                    $dcRefNo = $sale ? $sale->invoice_no : ('RET-' . $saleReturn->id);
+                    $dcDescText = $sale
+                        ? "Sale Return #{$saleReturn->id} against Invoice #{$sale->invoice_no}"
+                        : "Direct / Initial Stock Return #{$saleReturn->id}";
+
                     \App\Models\DistributorCustomerLedger::create([
                         'distributor_id'          => $dc->distributor_id ?? 1,
                         'distributor_customer_id' => $dc->id,
                         'date'                    => $request->return_date ?: now()->toDateString(),
                         'type'                    => 'return',
-                        'reference_no'            => $sale->invoice_no,
-                        'description'             => "Sale Return #{$saleReturn->id} against Invoice #{$sale->invoice_no}",
+                        'reference_no'            => $dcRefNo,
+                        'description'             => $dcDescText,
                         'debit'                   => $refundCash,
                         'credit'                  => $netAmount,
                         'balance'                 => $newBalance,
@@ -3375,7 +3452,7 @@ class SaleController extends Controller
                 // Walk-in Customer: do nothing in ledger
             }
             DB::commit();
-            $returnTo = route('sale.index');
+            $returnTo = $sale ? route('sale.index') : route('sale.returns.index');
             $invoiceUrl = route('saleReturn.invoice', $saleReturn->id) . '?autoprint=1&return_to=' . urlencode($returnTo);
             return redirect()->to($invoiceUrl)->with('success', 'Sale return saved successfully.');
         } catch (\Exception $e) {
@@ -3389,6 +3466,38 @@ class SaleController extends Controller
     {
         // Fetch all sale returns with the original sale and customer info
         $salesReturns = SalesReturn::with('sale.customer_relation')->orderBy('created_at', 'desc')->get();
+
+        $custMap = Customer::pluck('customer_name', 'id');
+        $distMap = \App\Models\Distributor::pluck('name', 'id');
+        $dcMap   = \App\Models\DistributorCustomer::pluck('shop_name', 'id');
+
+        foreach ($salesReturns as $ret) {
+            $rawCust = (string)($ret->customer ?? ($ret->sale->customer ?? ''));
+            $name = 'Walk-in Customer';
+            $type = '';
+
+            if ($ret->sale && $ret->sale->customer_relation) {
+                $name = $ret->sale->customer_relation->customer_name;
+            } elseif (str_starts_with($rawCust, 'dist_')) {
+                $id = (int) str_replace('dist_', '', $rawCust);
+                $name = $distMap[$id] ?? 'Distributor';
+                $type = 'Distributor';
+            } elseif (str_starts_with($rawCust, 'booker_')) {
+                $id = (int) str_replace('booker_', '', $rawCust);
+                $name = $distMap[$id] ?? 'Order Booker';
+                $type = 'Order Booker';
+            } elseif (str_starts_with($rawCust, 'dc_')) {
+                $id = (int) str_replace('dc_', '', $rawCust);
+                $name = $dcMap[$id] ?? 'Retail Outlet';
+                $type = 'Retail Outlet';
+            } elseif (!empty($rawCust) && is_numeric($rawCust)) {
+                $name = $custMap[(int)$rawCust] ?? 'Customer #' . $rawCust;
+            }
+
+            $ret->resolved_customer_name = $name;
+            $ret->resolved_customer_type = $type;
+        }
+
         return view('admin_panel.sale.return.index', [
             'salesReturns' => $salesReturns,
         ]);

@@ -239,7 +239,7 @@
       </tr>
       <tr>
         <th>Original Inv #</th>
-        <td>: {{ $return->sale->invoice_no ?? 'N/A' }}</td>
+        <td>: {{ $return->sale->invoice_no ?? 'Direct / No Bill' }}</td>
       </tr>
       <tr>
         <th>Customer</th>
