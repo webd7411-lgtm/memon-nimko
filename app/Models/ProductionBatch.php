@@ -15,6 +15,10 @@ class ProductionBatch extends Model
         'qty_wip'             => 'float',
         'qty_warehouse'       => 'float',
         'qty_stock_warehouse' => 'float',
+        'finishing_cost'      => 'float',
+        'packing_cost'        => 'float',
+        'other_routing_cost'  => 'float',
+        'total_routing_cost'  => 'float',
     ];
 
     public const STAGE_FLOOR_HOLD = 'floor_hold';

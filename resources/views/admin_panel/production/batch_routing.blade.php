@@ -121,11 +121,11 @@
 /* KPI Grid */
 .br-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(7, 1fr);
   gap: 0.85rem;
   margin-bottom: 1.15rem;
 }
-@media (max-width: 1200px) { .br-kpi-grid { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 1360px) { .br-kpi-grid { grid-template-columns: repeat(4, 1fr); } }
 @media (max-width: 640px)  { .br-kpi-grid { grid-template-columns: repeat(2, 1fr); } }
 
 .br-kpi {
@@ -365,6 +365,11 @@
       <div class="br-kpi-val text-danger">{{ $kpis['aging_2plus'] }}</div>
       <div class="br-kpi-sub">Pending in WIP &ge; 2d</div>
     </div>
+    <div class="br-kpi">
+      <div class="br-kpi-label">Routing Cost</div>
+      <div class="br-kpi-val" style="font-size:1.25rem;">Rs {{ number_format($kpis['total_routing_cost'], 0) }}</div>
+      <div class="br-kpi-sub">Fin: {{ number_format($kpis['finishing_cost'], 0) }} | Pack: {{ number_format($kpis['packing_cost'], 0) }}</div>
+    </div>
   </div>
 
   {{-- ══════════ FILTERS & TABULAR DATA ══════════ --}}
@@ -433,6 +438,7 @@
             <th>Warehouse Qty</th>
             <th>Current Stage</th>
             <th>Container</th>
+            <th>Routing Cost</th>
             <th>Target Warehouse</th>
             <th class="text-end">Actions</th>
           </tr>
@@ -496,6 +502,18 @@
                   <span class="text-muted">—</span>
                 @endif
               </td>
+              <td>
+                @if($b->total_routing_cost > 0)
+                  <div class="fw-bold text-dark">Rs {{ number_format($b->total_routing_cost, 2) }}</div>
+                  <small class="text-muted">
+                    @if($b->finishing_cost > 0) Fin: {{ number_format($b->finishing_cost, 0) }} @endif
+                    @if($b->packing_cost > 0) Pack: {{ number_format($b->packing_cost, 0) }} @endif
+                    @if($b->other_routing_cost > 0) Oth: {{ number_format($b->other_routing_cost, 0) }} @endif
+                  </small>
+                @else
+                  <span class="text-muted">Rs 0</span>
+                @endif
+              </td>
               <td>{{ $b->warehouse ? $b->warehouse->warehouse_name : 'Branch / Default' }}</td>
               <td class="text-end text-nowrap">
                 @if($b->status !== 'completed' && $b->qty_wip > 0)
@@ -515,6 +533,15 @@
                   </button>
                 @endif
                 <button type="button"
+                        class="btn btn-sm btn-outline-primary btn-add-cost"
+                        data-id="{{ $b->id }}"
+                        data-batch="{{ $b->batch_no }}"
+                        data-product="{{ $productTitle }}"
+                        data-stage="{{ $b->current_stage }}"
+                        title="Add Finishing / Packing Cost">
+                  <i class="bi bi-cash-coin"></i> Cost
+                </button>
+                <button type="button"
                         class="btn btn-sm btn-outline-secondary btn-view-history"
                         data-id="{{ $b->id }}"
                         title="View Batch Timeline">
@@ -524,7 +551,7 @@
             </tr>
           @empty
             <tr>
-              <td colspan="10" class="text-center py-5 text-muted">
+              <td colspan="11" class="text-center py-5 text-muted">
                 <i class="bi bi-inbox fs-2 d-block mb-2"></i>
                 No batches found matching the current filters.
               </td>
@@ -608,6 +635,30 @@
               <label class="br-filter-label">Remarks / Operator Notes</label>
               <input type="text" name="remarks" id="trRemarks" class="form-control" placeholder="e.g. Shifted from Drum to Finishing line 2">
             </div>
+
+            <div class="col-12">
+              <div class="p-3 rounded border" style="background:#f8fafc;">
+                <div class="fw-bold small text-dark mb-2"><i class="bi bi-cash-coin me-1 text-success"></i> Stage Costing (Optional — Finishing / Packing Charges)</div>
+                <div class="row g-2">
+                  <div class="col-md-4">
+                    <label class="br-filter-label">Cost Type</label>
+                    <select name="cost_type" id="trCostType" class="form-select form-select-sm">
+                      <option value="finishing">Finishing Cost</option>
+                      <option value="packing">Packing Cost</option>
+                      <option value="other">Other Routing Cost</option>
+                    </select>
+                  </div>
+                  <div class="col-md-3">
+                    <label class="br-filter-label">Amount (Rs)</label>
+                    <input type="number" step="0.01" min="0" name="stage_cost" id="trStageCost" class="form-control form-control-sm" placeholder="0.00">
+                  </div>
+                  <div class="col-md-5">
+                    <label class="br-filter-label">Cost Note</label>
+                    <input type="text" name="cost_notes" id="trCostNotes" class="form-control form-control-sm" placeholder="e.g. Packing labour / wrappers">
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
 
           <div id="trWarehouseNotice" class="alert alert-success mt-3 mb-0 py-2 small d-none">
@@ -626,7 +677,49 @@
   </div>
 </div>
 
-{{-- ══════════ MODAL 2: BATCH TIMELINE HISTORY ══════════ --}}
+{{-- ══════════ MODAL 2: ADD STAGE COST ══════════ --}}
+<div class="modal fade" id="addCostModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content" style="border-radius:12px;border:none;box-shadow:0 20px 50px rgba(0,0,0,0.18);">
+      <div class="modal-header" style="background:linear-gradient(135deg,#090d16,#0f766e);color:#fff;border-radius:12px 12px 0 0;">
+        <h5 class="modal-title fw-bold"><i class="bi bi-cash-coin me-2"></i>Add Finishing / Packing Cost</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <form id="addCostForm">
+        @csrf
+        <input type="hidden" id="acBatchId">
+        <div class="modal-body p-4">
+          <div class="alert alert-light border mb-3 py-2">
+            <div class="fw-bold text-dark" id="acBatchTitle">—</div>
+            <small class="text-muted" id="acProductTitle">—</small>
+          </div>
+          <div class="mb-3">
+            <label class="br-filter-label">Cost Category <span class="text-danger">*</span></label>
+            <select name="cost_type" id="acCostType" class="form-select" required>
+              <option value="finishing">Finishing Cost (Labour / Material / Process)</option>
+              <option value="packing">Packing Cost (Labour / Boxes / Bags / Tape)</option>
+              <option value="other">Other Routing Cost</option>
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="br-filter-label">Amount (Rs) <span class="text-danger">*</span></label>
+            <input type="number" step="0.01" min="0.01" name="stage_cost" id="acAmount" class="form-control" placeholder="e.g. 1500" required>
+          </div>
+          <div>
+            <label class="br-filter-label">Cost Description / Note</label>
+            <input type="text" name="cost_notes" id="acNotes" class="form-control" placeholder="e.g. 2 packing helpers + polythene bags">
+          </div>
+        </div>
+        <div class="modal-footer bg-light" style="border-radius:0 0 12px 12px;">
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary fw-bold px-4" id="acSubmitBtn"><i class="bi bi-check2-circle me-1"></i> Save Cost</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+{{-- ══════════ MODAL 3: BATCH TIMELINE HISTORY ══════════ --}}
 <div class="modal fade" id="historyModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered modal-lg">
     <div class="modal-content" style="border-radius:12px;border:none;box-shadow:0 20px 50px rgba(0,0,0,0.18);">
@@ -740,15 +833,60 @@ $(document).ready(function() {
     $('#trContainerQty').val(btn.data('container-qty') || '');
     $('#trWarehouseId').val(btn.data('warehouse-id') || '');
     $('#trRemarks').val('');
+    $('#trStageCost').val('');
+    $('#trCostNotes').val('');
     new bootstrap.Modal(document.getElementById('transitionModal')).show();
   });
 
   $('#trToStage').on('change', function() {
-    if ($(this).val() === 'warehouse') {
+    const val = $(this).val();
+    if (val === 'warehouse') {
       $('#trWarehouseNotice').removeClass('d-none');
+      $('#trCostType').val('packing');
     } else {
       $('#trWarehouseNotice').addClass('d-none');
+      if (val === 'packing') $('#trCostType').val('packing');
+      else if (val === 'finishing') $('#trCostType').val('finishing');
+      else $('#trCostType').val('other');
     }
+  });
+
+  // Open Add Cost Modal
+  $(document).on('click', '.btn-add-cost', function() {
+    const btn = $(this);
+    $('#acBatchId').val(btn.data('id'));
+    $('#acBatchTitle').text(btn.data('batch'));
+    $('#acProductTitle').text(btn.data('product'));
+    const st = btn.data('stage');
+    $('#acCostType').val(st === 'packing' || st === 'warehouse' ? 'packing' : (st === 'finishing' ? 'finishing' : 'other'));
+    $('#acAmount').val('');
+    $('#acNotes').val('');
+    new bootstrap.Modal(document.getElementById('addCostModal')).show();
+  });
+
+  $('#addCostForm').on('submit', function(e) {
+    e.preventDefault();
+    const id = $('#acBatchId').val();
+    const btn = $('#acSubmitBtn');
+    btn.prop('disabled', true);
+
+    $.ajax({
+      url: "{{ url('/production/batch-routing') }}/" + id + "/add-cost",
+      type: "POST",
+      data: $(this).serialize(),
+      success: function(res) {
+        if (res.success) {
+          Swal.fire({ icon: 'success', title: 'Cost Added', text: res.message, timer: 1600, showConfirmButton: false })
+            .then(() => location.reload());
+        } else {
+          Swal.fire('Warning', res.message, 'warning');
+        }
+      },
+      error: function(xhr) {
+        Swal.fire('Error', xhr.responseJSON?.message || 'Failed to add cost.', 'error');
+      },
+      complete: function() { btn.prop('disabled', false); }
+    });
   });
 
   // Submit Transition
@@ -796,6 +934,7 @@ $(document).ready(function() {
           <div class="text-end small">
             <div>Total: <strong>${b.qty_total} ${b.unit}</strong></div>
             <div>WIP: <strong class="text-danger">${b.qty_wip}</strong> | Warehouse: <strong class="text-success">${b.qty_warehouse}</strong></div>
+            <div class="mt-1">Routing Cost: <strong class="text-primary">Rs ${Number(b.total_routing_cost || 0).toLocaleString()}</strong> <span class="text-muted">(Fin: ${Number(b.finishing_cost || 0).toLocaleString()} | Pack: ${Number(b.packing_cost || 0).toLocaleString()})</span></div>
           </div>
         </div>
       `);
@@ -805,11 +944,14 @@ $(document).ready(function() {
         html = '<div class="text-muted small">No routing logs recorded yet.</div>';
       } else {
         res.logs.forEach(l => {
+          const costBadge = l.stage_cost > 0
+            ? `<span class="badge bg-info text-dark ms-1">${(l.cost_type || 'stage').toUpperCase()} COST: Rs ${Number(l.stage_cost).toLocaleString()}</span>`
+            : '';
           html += `
             <div class="br-tl-item">
               <div class="br-tl-dot"></div>
               <div class="d-flex justify-content-between flex-wrap">
-                <div class="fw-bold text-dark">${l.from_stage} &rarr; ${l.to_stage}</div>
+                <div class="fw-bold text-dark">${l.from_stage} &rarr; ${l.to_stage} ${costBadge}</div>
                 <small class="text-muted">${l.moved_at}</small>
               </div>
               <div class="small text-secondary mt-1">
@@ -817,6 +959,7 @@ $(document).ready(function() {
                 &bull; Container: <strong>${l.container}${l.container_qty ? ' (' + l.container_qty + ')' : ''}</strong>
                 &bull; By: ${l.moved_by}
               </div>
+              ${l.cost_notes ? `<div class="small text-primary mt-1">Cost Note: ${l.cost_notes}</div>` : ''}
               ${l.remarks ? `<div class="small text-muted fst-italic mt-1">"${l.remarks}"</div>` : ''}
             </div>
           `;

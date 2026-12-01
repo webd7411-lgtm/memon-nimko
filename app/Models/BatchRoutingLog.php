@@ -12,6 +12,7 @@ class BatchRoutingLog extends Model
         'moved_at'        => 'datetime',
         'qty_moved'       => 'float',
         'stock_qty_moved' => 'float',
+        'stage_cost'      => 'float',
     ];
 
     public function batch()

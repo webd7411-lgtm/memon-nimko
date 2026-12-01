@@ -21,14 +21,17 @@ class BatchRoutingController extends Controller
             $baseQuery->where('branch_id', active_branch_id());
         }
 
-        // KPI counts
+        // KPI counts & costing summary
         $kpis = [
-            'total_wip'     => (clone $baseQuery)->where('status', 'in_progress')->count(),
-            'floor_hold'    => (clone $baseQuery)->where('status', 'in_progress')->where('current_stage', ProductionBatch::STAGE_FLOOR_HOLD)->count(),
-            'finishing'     => (clone $baseQuery)->where('status', 'in_progress')->where('current_stage', ProductionBatch::STAGE_FINISHING)->count(),
-            'packing'       => (clone $baseQuery)->where('status', 'in_progress')->where('current_stage', ProductionBatch::STAGE_PACKING)->count(),
-            'warehouse'     => (clone $baseQuery)->where('current_stage', ProductionBatch::STAGE_WAREHOUSE)->count(),
-            'aging_2plus'   => (clone $baseQuery)->where('status', 'in_progress')->whereDate('produced_date', '<=', now()->subDays(2)->toDateString())->count(),
+            'total_wip'          => (clone $baseQuery)->where('status', 'in_progress')->count(),
+            'floor_hold'         => (clone $baseQuery)->where('status', 'in_progress')->where('current_stage', ProductionBatch::STAGE_FLOOR_HOLD)->count(),
+            'finishing'          => (clone $baseQuery)->where('status', 'in_progress')->where('current_stage', ProductionBatch::STAGE_FINISHING)->count(),
+            'packing'            => (clone $baseQuery)->where('status', 'in_progress')->where('current_stage', ProductionBatch::STAGE_PACKING)->count(),
+            'warehouse'          => (clone $baseQuery)->where('current_stage', ProductionBatch::STAGE_WAREHOUSE)->count(),
+            'aging_2plus'        => (clone $baseQuery)->where('status', 'in_progress')->whereDate('produced_date', '<=', now()->subDays(2)->toDateString())->count(),
+            'finishing_cost'     => round((float) (clone $baseQuery)->sum('finishing_cost'), 2),
+            'packing_cost'       => round((float) (clone $baseQuery)->sum('packing_cost'), 2),
+            'total_routing_cost' => round((float) (clone $baseQuery)->sum('total_routing_cost'), 2),
         ];
 
         $query = ProductionBatch::with([
@@ -101,6 +104,9 @@ class BatchRoutingController extends Controller
             'container_id'  => 'nullable|exists:batch_containers,id',
             'container_qty' => 'nullable|integer|min:1',
             'warehouse_id'  => 'nullable|exists:warehouses,id',
+            'stage_cost'    => 'nullable|numeric|min:0',
+            'cost_type'     => 'nullable|in:finishing,packing,other',
+            'cost_notes'    => 'nullable|string|max:255',
             'remarks'       => 'nullable|string|max:500',
         ]);
 
@@ -131,6 +137,9 @@ class BatchRoutingController extends Controller
             $containerId = $request->filled('container_id') ? (int) $request->container_id : $batch->container_id;
             $containerQty = $request->filled('container_qty') ? (int) $request->container_qty : $batch->container_qty;
             $targetWarehouseId = $request->filled('warehouse_id') ? (int) $request->warehouse_id : $batch->warehouse_id;
+            $stageCost = round((float) ($request->input('stage_cost', 0) ?? 0), 2);
+            $costType = $request->input('cost_type') ?: $this->inferCostType($fromStage, $toStage);
+            $costNotes = $request->filled('cost_notes') ? trim($request->cost_notes) : null;
 
             if ($toStage === ProductionBatch::STAGE_WAREHOUSE) {
                 if ($isFullMove) {
@@ -170,6 +179,11 @@ class BatchRoutingController extends Controller
                 $batch->qty_stock_warehouse = round($batch->qty_stock_warehouse + $stockQtyToAdd, 3);
                 $batch->warehouse_id = $targetWarehouseId;
 
+                if ($stageCost > 0) {
+                    $this->applyStageCost($batch, $stageCost, $costType);
+                    $this->syncRoutingCostToProduction($batch, $stageCost);
+                }
+
                 if ($batch->qty_wip <= 0.0001) {
                     $batch->qty_wip = 0;
                     $batch->current_stage = ProductionBatch::STAGE_WAREHOUSE;
@@ -187,6 +201,9 @@ class BatchRoutingController extends Controller
                     'qty_moved'       => $qtyMoved,
                     'stock_qty_moved' => $stockQtyToAdd,
                     'warehouse_id'    => $targetWarehouseId,
+                    'cost_type'       => $stageCost > 0 ? $costType : null,
+                    'stage_cost'      => $stageCost,
+                    'cost_notes'      => $costNotes,
                     'remarks'         => $request->remarks ?: ($isFullMove ? 'Full batch moved to Warehouse' : 'Partial batch moved to Warehouse'),
                     'moved_by'        => Auth::id(),
                     'moved_at'        => now(),
@@ -208,6 +225,10 @@ class BatchRoutingController extends Controller
                 $batch->container_id = $containerId;
                 $batch->container_qty = $containerQty;
                 $batch->warehouse_id = $targetWarehouseId;
+                if ($stageCost > 0) {
+                    $this->applyStageCost($batch, $stageCost, $costType);
+                    $this->syncRoutingCostToProduction($batch, $stageCost);
+                }
                 $batch->save();
 
                 BatchRoutingLog::create([
@@ -219,6 +240,9 @@ class BatchRoutingController extends Controller
                     'qty_moved'       => $qtyMoved,
                     'stock_qty_moved' => 0,
                     'warehouse_id'    => $targetWarehouseId,
+                    'cost_type'       => $stageCost > 0 ? $costType : null,
+                    'stage_cost'      => $stageCost,
+                    'cost_notes'      => $costNotes,
                     'remarks'         => $request->remarks,
                     'moved_by'        => Auth::id(),
                     'moved_at'        => now(),
@@ -235,10 +259,17 @@ class BatchRoutingController extends Controller
             // Partial WIP split: keep remaining qty on current batch, create split batch at target stage
             $ratio = $batch->qty_total > 0 ? ($qtyMoved / $batch->qty_total) : 0;
             $stockPortion = round($ratio * $batch->qty_stock_total, 3);
+            $splitFinCost = round($ratio * (float)$batch->finishing_cost, 2);
+            $splitPackCost = round($ratio * (float)$batch->packing_cost, 2);
+            $splitOtherCost = round($ratio * (float)$batch->other_routing_cost, 2);
 
             $batch->qty_total = max(0, round($batch->qty_total - $qtyMoved, 3));
             $batch->qty_stock_total = max(0, round($batch->qty_stock_total - $stockPortion, 3));
             $batch->qty_wip = max(0, round($batch->qty_wip - $qtyMoved, 3));
+            $batch->finishing_cost = max(0, round((float)$batch->finishing_cost - $splitFinCost, 2));
+            $batch->packing_cost = max(0, round((float)$batch->packing_cost - $splitPackCost, 2));
+            $batch->other_routing_cost = max(0, round((float)$batch->other_routing_cost - $splitOtherCost, 2));
+            $batch->total_routing_cost = round($batch->finishing_cost + $batch->packing_cost + $batch->other_routing_cost, 2);
             $batch->save();
 
             $splitBatch = ProductionBatch::create([
@@ -256,6 +287,10 @@ class BatchRoutingController extends Controller
                 'qty_wip'                  => $qtyMoved,
                 'qty_warehouse'            => 0,
                 'qty_stock_warehouse'      => 0,
+                'finishing_cost'           => $splitFinCost,
+                'packing_cost'             => $splitPackCost,
+                'other_routing_cost'       => $splitOtherCost,
+                'total_routing_cost'       => round($splitFinCost + $splitPackCost + $splitOtherCost, 2),
                 'current_stage'            => $toStage,
                 'container_id'             => $containerId,
                 'container_qty'            => $containerQty,
@@ -263,6 +298,12 @@ class BatchRoutingController extends Controller
                 'notes'                    => 'Split from ' . $batch->batch_no . ($request->remarks ? ' — ' . $request->remarks : ''),
                 'created_by'               => Auth::id(),
             ]);
+
+            if ($stageCost > 0) {
+                $this->applyStageCost($splitBatch, $stageCost, $costType);
+                $splitBatch->save();
+                $this->syncRoutingCostToProduction($splitBatch, $stageCost);
+            }
 
             BatchRoutingLog::create([
                 'batch_id'        => $batch->id,
@@ -287,6 +328,9 @@ class BatchRoutingController extends Controller
                 'qty_moved'       => $qtyMoved,
                 'stock_qty_moved' => 0,
                 'warehouse_id'    => $targetWarehouseId,
+                'cost_type'       => $stageCost > 0 ? $costType : null,
+                'stage_cost'      => $stageCost,
+                'cost_notes'      => $costNotes,
                 'remarks'         => 'Split from ' . $batch->batch_no . ($request->remarks ? ' — ' . $request->remarks : ''),
                 'moved_by'        => Auth::id(),
                 'moved_at'        => now(),
@@ -304,6 +348,117 @@ class BatchRoutingController extends Controller
                 'success' => false,
                 'message' => 'Error updating batch: ' . $e->getMessage(),
             ], 500);
+        }
+    }
+
+    public function addCost(Request $request, $id)
+    {
+        $request->validate([
+            'cost_type'  => 'required|in:finishing,packing,other',
+            'stage_cost' => 'required|numeric|min:0.01',
+            'cost_notes' => 'nullable|string|max:255',
+        ]);
+
+        try {
+            DB::beginTransaction();
+
+            $batch = ProductionBatch::lockForUpdate()->findOrFail($id);
+            $cost = round((float) $request->stage_cost, 2);
+            $costType = $request->cost_type;
+            $costNotes = $request->filled('cost_notes') ? trim($request->cost_notes) : null;
+
+            $this->applyStageCost($batch, $cost, $costType);
+            $batch->save();
+
+            $this->syncRoutingCostToProduction($batch, $cost);
+
+            BatchRoutingLog::create([
+                'batch_id'        => $batch->id,
+                'from_stage'      => $batch->current_stage,
+                'to_stage'        => $batch->current_stage,
+                'container_id'    => $batch->container_id,
+                'container_qty'   => $batch->container_qty,
+                'qty_moved'       => 0,
+                'stock_qty_moved' => 0,
+                'warehouse_id'    => $batch->warehouse_id,
+                'cost_type'       => $costType,
+                'stage_cost'      => $cost,
+                'cost_notes'      => $costNotes,
+                'remarks'         => ucfirst($costType) . ' cost added: Rs ' . number_format($cost, 2) . ($costNotes ? ' (' . $costNotes . ')' : ''),
+                'moved_by'        => Auth::id(),
+                'moved_at'        => now(),
+            ]);
+
+            DB::commit();
+
+            return response()->json([
+                'success' => true,
+                'message' => ucfirst($costType) . ' cost of Rs ' . number_format($cost, 2) . ' added to batch ' . $batch->batch_no . '.',
+            ]);
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            return response()->json([
+                'success' => false,
+                'message' => 'Error adding cost: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    private function inferCostType(?string $fromStage, string $toStage): string
+    {
+        if ($toStage === ProductionBatch::STAGE_PACKING || ($fromStage === ProductionBatch::STAGE_PACKING && $toStage === ProductionBatch::STAGE_WAREHOUSE)) {
+            return 'packing';
+        }
+        if ($toStage === ProductionBatch::STAGE_FINISHING || $fromStage === ProductionBatch::STAGE_FINISHING) {
+            return 'finishing';
+        }
+        return 'other';
+    }
+
+    private function applyStageCost(ProductionBatch $batch, float $amount, string $costType): void
+    {
+        if ($amount <= 0) {
+            return;
+        }
+        if ($costType === 'finishing') {
+            $batch->finishing_cost = round((float)$batch->finishing_cost + $amount, 2);
+        } elseif ($costType === 'packing') {
+            $batch->packing_cost = round((float)$batch->packing_cost + $amount, 2);
+        } else {
+            $batch->other_routing_cost = round((float)$batch->other_routing_cost + $amount, 2);
+        }
+        $batch->total_routing_cost = round(
+            (float)$batch->finishing_cost + (float)$batch->packing_cost + (float)$batch->other_routing_cost,
+            2
+        );
+    }
+
+    private function syncRoutingCostToProduction(ProductionBatch $batch, float $amount): void
+    {
+        if ($amount <= 0) {
+            return;
+        }
+
+        if ($batch->production_entry_item_id) {
+            $item = DB::table('production_entry_items')->where('id', $batch->production_entry_item_id)->first();
+            if ($item) {
+                DB::table('production_entry_items')->where('id', $item->id)->update([
+                    'extra_cost' => round((float)($item->extra_cost ?? 0) + $amount, 2),
+                    'total_cost' => round((float)($item->total_cost ?? 0) + $amount, 2),
+                    'updated_at' => now(),
+                ]);
+            }
+        }
+
+        if ($batch->production_entry_id) {
+            $entry = DB::table('production_entries')->where('id', $batch->production_entry_id)->first();
+            if ($entry) {
+                DB::table('production_entries')->where('id', $entry->id)->update([
+                    'extra_cost'      => round((float)($entry->extra_cost ?? 0) + $amount, 2),
+                    'production_cost' => round((float)($entry->production_cost ?? 0) + $amount, 2),
+                    'updated_at'      => now(),
+                ]);
+            }
         }
     }
 
@@ -330,6 +485,9 @@ class BatchRoutingController extends Controller
                 'qty_moved'     => $log->qty_moved,
                 'unit'          => $batch->unit,
                 'warehouse'     => $log->warehouse ? $log->warehouse->warehouse_name : '—',
+                'cost_type'     => $log->cost_type,
+                'stage_cost'    => (float)$log->stage_cost,
+                'cost_notes'    => $log->cost_notes,
                 'remarks'       => $log->remarks,
                 'moved_by'      => $log->mover ? $log->mover->name : 'System',
                 'moved_at'      => $log->moved_at ? $log->moved_at->format('d M Y, h:i A') : '',
@@ -347,8 +505,12 @@ class BatchRoutingController extends Controller
                 'qty_warehouse' => $batch->qty_warehouse,
                 'unit'          => $batch->unit,
                 'current_stage' => $batch->stageLabel(),
-                'container'     => $batch->container ? $batch->container->name : '—',
-                'container_qty' => $batch->container_qty,
+                'container'          => $batch->container ? $batch->container->name : '—',
+                'container_qty'      => $batch->container_qty,
+                'finishing_cost'     => (float)$batch->finishing_cost,
+                'packing_cost'       => (float)$batch->packing_cost,
+                'other_routing_cost' => (float)$batch->other_routing_cost,
+                'total_routing_cost' => (float)$batch->total_routing_cost,
             ],
             'logs' => $logs,
         ]);
