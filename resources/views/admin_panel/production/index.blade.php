@@ -427,6 +427,10 @@
     </div>
 
     <div class="d-flex align-items-center gap-2 pc-header-actions">
+      <a href="{{ route('production.batch-routing.index') }}" class="pc-btn-back" style="border-color:#0f766e;color:#0f766e;">
+        <i class="bi bi-diagram-3-fill me-1"></i> Batch Routing (WIP)
+      </a>
+
       <a href="{{ route('report.production') }}" class="pc-btn-back">
         <i class="bi bi-file-earmark-bar-graph me-1"></i> Production Report
       </a>

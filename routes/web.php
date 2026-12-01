@@ -30,6 +30,7 @@ use App\Http\Controllers\InwardgatepassController;
 use App\Http\Controllers\ProductBookingController;
 use App\Http\Controllers\WarehouseStockController;
 use App\Http\Controllers\ProductionController;
+use App\Http\Controllers\BatchRoutingController;
 use App\Http\Controllers\TableController;
 use App\Http\Controllers\StockAdjustmentController;
 use App\Http\Controllers\SettingController;
@@ -214,6 +215,15 @@ Route::middleware('auth')->group(function () {
     Route::get('/production/{id}/edit', [ProductionController::class, 'edit'])->name('production.edit');
     Route::put('/production/{id}', [ProductionController::class, 'update'])->name('production.update');
     Route::get('/production/{id}/gatepass', [ProductionController::class, 'gatepass'])->name('production.gatepass');
+
+    // Batch Routing & Custom Containers Routes
+    Route::get('/production/batch-routing', [BatchRoutingController::class, 'index'])->name('production.batch-routing.index')->middleware('permission:Production|Purchase');
+    Route::post('/production/batch-routing/{id}/transition', [BatchRoutingController::class, 'transition'])->name('production.batch-routing.transition')->middleware('permission:Production|Purchase');
+    Route::get('/production/batch-routing/{id}/history', [BatchRoutingController::class, 'history'])->name('production.batch-routing.history')->middleware('permission:Production|Purchase');
+    Route::get('/production/containers', [BatchRoutingController::class, 'containersList'])->name('production.containers.list')->middleware('permission:Production|Purchase');
+    Route::post('/production/containers', [BatchRoutingController::class, 'storeContainer'])->name('production.containers.store')->middleware('permission:Production|Purchase');
+    Route::put('/production/containers/{id}', [BatchRoutingController::class, 'updateContainer'])->name('production.containers.update')->middleware('permission:Production|Purchase');
+    Route::delete('/production/containers/{id}', [BatchRoutingController::class, 'destroyContainer'])->name('production.containers.destroy')->middleware('permission:Production|Purchase');
 
     // Raw Material Routes (old - to be removed after migration)
     Route::get('/raw-materials', [RawMaterialController::class, 'index'])->name('raw-materials.index')->middleware('permission:Raw Materials|Purchase');

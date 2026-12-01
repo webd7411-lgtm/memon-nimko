@@ -1,0 +1,36 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class BatchRoutingLog extends Model
+{
+    protected $guarded = [];
+
+    protected $casts = [
+        'moved_at'        => 'datetime',
+        'qty_moved'       => 'float',
+        'stock_qty_moved' => 'float',
+    ];
+
+    public function batch()
+    {
+        return $this->belongsTo(ProductionBatch::class, 'batch_id');
+    }
+
+    public function container()
+    {
+        return $this->belongsTo(BatchContainer::class, 'container_id');
+    }
+
+    public function warehouse()
+    {
+        return $this->belongsTo(Warehouse::class, 'warehouse_id');
+    }
+
+    public function mover()
+    {
+        return $this->belongsTo(User::class, 'moved_by');
+    }
+}

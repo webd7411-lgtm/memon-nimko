@@ -1,0 +1,924 @@
+@extends('admin_panel.layout.app')
+
+@section('content')
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+:root {
+  --br-primary: #0f766e;
+  --br-primary-dark: #0d5c55;
+  --br-slate: #0f172a;
+  --br-muted: #64748b;
+  --br-border: #e2e8f0;
+  --br-bg: #f8fafc;
+}
+
+.br-wrap * {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  box-sizing: border-box;
+}
+
+.br-wrap {
+  background: var(--br-bg);
+  min-height: 100vh;
+  padding: 1.25rem;
+}
+
+.br-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  background: #ffffff;
+  border: 1px solid var(--br-border);
+  border-radius: 12px;
+  padding: 1rem 1.35rem;
+  margin-bottom: 1.15rem;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.br-title-group {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.br-title-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #090d16, #0f766e);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.2rem;
+}
+
+.br-title-group h2 {
+  font-size: 1.3rem;
+  font-weight: 800;
+  color: var(--br-slate);
+  margin: 0;
+}
+
+.br-subtitle {
+  font-size: 0.78rem;
+  color: var(--br-muted);
+  margin: 0;
+}
+
+.br-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.br-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.83rem;
+  font-weight: 600;
+  padding: 0.5rem 0.95rem;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  text-decoration: none;
+  transition: all 0.18s ease;
+}
+
+.br-btn-outline {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+.br-btn-outline:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.br-btn-dark {
+  background: #0f172a;
+  color: #ffffff !important;
+}
+.br-btn-dark:hover {
+  background: #1e293b;
+}
+
+.br-btn-primary {
+  background: var(--br-primary);
+  color: #ffffff !important;
+  box-shadow: 0 3px 10px rgba(15, 118, 110, 0.22);
+}
+.br-btn-primary:hover {
+  background: var(--br-primary-dark);
+}
+
+/* KPI Grid */
+.br-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 0.85rem;
+  margin-bottom: 1.15rem;
+}
+@media (max-width: 1200px) { .br-kpi-grid { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 640px)  { .br-kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+
+.br-kpi {
+  background: #ffffff;
+  border: 1px solid var(--br-border);
+  border-radius: 10px;
+  padding: 0.9rem 1rem;
+  text-decoration: none;
+  transition: all 0.18s ease;
+  display: block;
+}
+.br-kpi:hover {
+  border-color: #94a3b8;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+}
+.br-kpi-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--br-muted);
+  margin-bottom: 0.3rem;
+}
+.br-kpi-val {
+  font-size: 1.55rem;
+  font-weight: 800;
+  color: var(--br-slate);
+  line-height: 1.1;
+}
+.br-kpi-sub {
+  font-size: 0.72rem;
+  color: var(--br-muted);
+  margin-top: 0.25rem;
+}
+
+/* Filter Card */
+.br-card {
+  background: #ffffff;
+  border: 1px solid var(--br-border);
+  border-radius: 12px;
+  padding: 1.15rem;
+  margin-bottom: 1.15rem;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+}
+
+.br-stage-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 1rem;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.br-stage-tab {
+  padding: 0.42rem 0.9rem;
+  border-radius: 20px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #475569;
+  background: #f1f5f9;
+  text-decoration: none;
+  transition: all 0.15s ease;
+}
+.br-stage-tab:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+.br-stage-tab.active {
+  background: var(--br-primary);
+  color: #ffffff;
+}
+
+.br-filter-label {
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: #475569;
+  margin-bottom: 0.25rem;
+  display: block;
+}
+
+/* Table */
+.br-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+.br-table thead th {
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.73rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0.75rem 0.8rem;
+  border-bottom: 2px solid var(--br-border);
+  white-space: nowrap;
+}
+.br-table tbody td {
+  padding: 0.8rem;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
+  color: #1e293b;
+}
+.br-table tbody tr:hover {
+  background: #f8fafc;
+}
+
+/* Stage Badges */
+.stage-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.28rem 0.7rem;
+  border-radius: 20px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.stage-floor_hold { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
+.stage-finishing  { background: #e0f2fe; color: #075985; border: 1px solid #bae6fd; }
+.stage-packing    { background: #ede9fe; color: #5b21b6; border: 1px solid #ddd6fe; }
+.stage-warehouse  { background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
+
+.container-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.6rem;
+  border-radius: 6px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  background: #f1f5f9;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+}
+
+.aging-badge {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+.aging-fresh { background: #f1f5f9; color: #475569; }
+.aging-warn  { background: #fef3c7; color: #b45309; }
+.aging-high  { background: #fee2e2; color: #b91c1c; }
+
+/* Timeline */
+.br-timeline {
+  position: relative;
+  padding-left: 1.5rem;
+  margin: 0.5rem 0;
+}
+.br-timeline::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  background: #cbd5e1;
+}
+.br-tl-item {
+  position: relative;
+  padding-bottom: 1rem;
+}
+.br-tl-item:last-child { padding-bottom: 0; }
+.br-tl-dot {
+  position: absolute;
+  left: -1.5rem;
+  top: 4px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #0f766e;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 2px #0f766e;
+}
+</style>
+
+<div class="br-wrap">
+
+  {{-- ══════════ HEADER ══════════ --}}
+  <div class="br-header">
+    <div class="br-title-group">
+      <div class="br-title-icon"><i class="bi bi-diagram-3-fill"></i></div>
+      <div>
+        <h2>Batch Routing &amp; WIP Tracker</h2>
+        <p class="br-subtitle">Track produced batches from Floor Hold (Containers) through Finishing, Packing &amp; Warehouse</p>
+      </div>
+    </div>
+
+    <div class="br-actions">
+      <button type="button" class="br-btn br-btn-dark" data-bs-toggle="modal" data-bs-target="#containersModal">
+        <i class="bi bi-box2-fill"></i> Manage Containers
+      </button>
+      <a href="{{ route('production.create') }}" class="br-btn br-btn-primary">
+        <i class="bi bi-plus-circle-fill"></i> New Production
+      </a>
+      <a href="{{ route('production.index') }}" class="br-btn br-btn-outline">
+        <i class="bi bi-arrow-left"></i> Production List
+      </a>
+    </div>
+  </div>
+
+  {{-- ══════════ KPI SUMMARY ══════════ --}}
+  <div class="br-kpi-grid">
+    <a href="{{ route('production.batch-routing.index', ['stage' => 'all']) }}" class="br-kpi">
+      <div class="br-kpi-label">Active WIP Batches</div>
+      <div class="br-kpi-val">{{ $kpis['total_wip'] }}</div>
+      <div class="br-kpi-sub">In production setup</div>
+    </a>
+    <a href="{{ route('production.batch-routing.index', ['stage' => 'floor_hold']) }}" class="br-kpi">
+      <div class="br-kpi-label">Floor Hold / Bulk</div>
+      <div class="br-kpi-val text-warning">{{ $kpis['floor_hold'] }}</div>
+      <div class="br-kpi-sub">In containers / bulk</div>
+    </a>
+    <a href="{{ route('production.batch-routing.index', ['stage' => 'finishing']) }}" class="br-kpi">
+      <div class="br-kpi-label">In Finishing</div>
+      <div class="br-kpi-val text-info">{{ $kpis['finishing'] }}</div>
+      <div class="br-kpi-sub">Finishing process</div>
+    </a>
+    <a href="{{ route('production.batch-routing.index', ['stage' => 'packing']) }}" class="br-kpi">
+      <div class="br-kpi-label">In Packing</div>
+      <div class="br-kpi-val" style="color:#6d28d9;">{{ $kpis['packing'] }}</div>
+      <div class="br-kpi-sub">Ready / packing section</div>
+    </a>
+    <a href="{{ route('production.batch-routing.index', ['stage' => 'warehouse']) }}" class="br-kpi">
+      <div class="br-kpi-label">In Warehouse</div>
+      <div class="br-kpi-val text-success">{{ $kpis['warehouse'] }}</div>
+      <div class="br-kpi-sub">Stocked finished goods</div>
+    </a>
+    <div class="br-kpi">
+      <div class="br-kpi-label">Aging (2+ Days)</div>
+      <div class="br-kpi-val text-danger">{{ $kpis['aging_2plus'] }}</div>
+      <div class="br-kpi-sub">Pending in WIP &ge; 2d</div>
+    </div>
+  </div>
+
+  {{-- ══════════ FILTERS & TABULAR DATA ══════════ --}}
+  <div class="br-card">
+    @php $activeStage = request('stage', 'all'); @endphp
+    <div class="br-stage-tabs">
+      <a href="{{ route('production.batch-routing.index', array_merge(request()->except('stage'), ['stage' => 'all'])) }}"
+         class="br-stage-tab {{ $activeStage === 'all' ? 'active' : '' }}">All Batches</a>
+      <a href="{{ route('production.batch-routing.index', array_merge(request()->except('stage'), ['stage' => 'floor_hold'])) }}"
+         class="br-stage-tab {{ $activeStage === 'floor_hold' ? 'active' : '' }}">Floor Hold / Bulk ({{ $kpis['floor_hold'] }})</a>
+      <a href="{{ route('production.batch-routing.index', array_merge(request()->except('stage'), ['stage' => 'finishing'])) }}"
+         class="br-stage-tab {{ $activeStage === 'finishing' ? 'active' : '' }}">Finishing ({{ $kpis['finishing'] }})</a>
+      <a href="{{ route('production.batch-routing.index', array_merge(request()->except('stage'), ['stage' => 'packing'])) }}"
+         class="br-stage-tab {{ $activeStage === 'packing' ? 'active' : '' }}">Packing ({{ $kpis['packing'] }})</a>
+      <a href="{{ route('production.batch-routing.index', array_merge(request()->except('stage'), ['stage' => 'warehouse'])) }}"
+         class="br-stage-tab {{ $activeStage === 'warehouse' ? 'active' : '' }}">Warehouse ({{ $kpis['warehouse'] }})</a>
+    </div>
+
+    <form method="GET" action="{{ route('production.batch-routing.index') }}" class="row g-2 align-items-end mb-3">
+      <input type="hidden" name="stage" value="{{ $activeStage }}">
+      <div class="col-md-3">
+        <label class="br-filter-label">Search Batch / Product / Container</label>
+        <input type="text" name="search" class="form-control form-control-sm" value="{{ request('search') }}" placeholder="BATCH-2026... or product">
+      </div>
+      <div class="col-md-2">
+        <label class="br-filter-label">Container</label>
+        <select name="container_id" class="form-select form-select-sm">
+          <option value="">All Containers</option>
+          @foreach($containers as $c)
+            <option value="{{ $c->id }}" {{ request('container_id') == $c->id ? 'selected' : '' }}>{{ $c->name }}</option>
+          @endforeach
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="br-filter-label">Product</label>
+        <select name="product_id" class="form-select form-select-sm">
+          <option value="">All Products</option>
+          @foreach($products as $p)
+            <option value="{{ $p->id }}" {{ request('product_id') == $p->id ? 'selected' : '' }}>{{ $p->item_name }}</option>
+          @endforeach
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="br-filter-label">From Date</label>
+        <input type="date" name="date_from" class="form-control form-control-sm" value="{{ request('date_from') }}">
+      </div>
+      <div class="col-md-2">
+        <label class="br-filter-label">To Date</label>
+        <input type="date" name="date_to" class="form-control form-control-sm" value="{{ request('date_to') }}">
+      </div>
+      <div class="col-md-1 d-flex gap-1">
+        <button type="submit" class="btn btn-sm btn-primary w-100 fw-semibold">Filter</button>
+        <a href="{{ route('production.batch-routing.index') }}" class="btn btn-sm btn-light border" title="Reset"><i class="bi bi-arrow-counterclockwise"></i></a>
+      </div>
+    </form>
+
+    <div class="table-responsive">
+      <table id="batchRoutingTable" class="br-table">
+        <thead>
+          <tr>
+            <th>Batch #</th>
+            <th>Produced Date &amp; Aging</th>
+            <th>Product</th>
+            <th>Produced Qty</th>
+            <th>WIP Remaining</th>
+            <th>Warehouse Qty</th>
+            <th>Current Stage</th>
+            <th>Container</th>
+            <th>Target Warehouse</th>
+            <th class="text-end">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @forelse($batches as $b)
+            @php
+              $daysOld = $b->produced_date ? (int) $b->produced_date->diffInDays(now()->startOfDay()) : 0;
+              $agingClass = $b->status === 'completed' ? 'aging-fresh' : ($daysOld >= 3 ? 'aging-high' : ($daysOld >= 1 ? 'aging-warn' : 'aging-fresh'));
+              $agingText = $b->status === 'completed' ? 'Completed' : ($daysOld === 0 ? 'Today' : $daysOld . 'd in WIP');
+              $productTitle = ($b->product->item_name ?? 'Unknown') . ($b->variant ? ' (' . ($b->variant->size_label ?: $b->variant->variant_name) . ')' : '');
+            @endphp
+            <tr>
+              <td>
+                <div class="fw-bold text-dark">{{ $b->batch_no }}</div>
+                @if($b->productionEntry)
+                  <small class="text-muted">{{ $b->productionEntry->entry_no }}</small>
+                @endif
+              </td>
+              <td>
+                <div class="fw-semibold">{{ $b->produced_date ? $b->produced_date->format('D, d M Y') : '—' }}</div>
+                <span class="aging-badge {{ $agingClass }}">{{ $agingText }}</span>
+              </td>
+              <td>
+                <div class="fw-semibold">{{ $productTitle }}</div>
+                @if($b->notes)
+                  <small class="text-muted">{{ Str::limit($b->notes, 40) }}</small>
+                @endif
+              </td>
+              <td class="fw-semibold">{{ rtrim(rtrim(number_format($b->qty_total, 3), '0'), '.') }} {{ $b->unit }}</td>
+              <td>
+                @if($b->qty_wip > 0)
+                  <span class="fw-bold text-danger">{{ rtrim(rtrim(number_format($b->qty_wip, 3), '0'), '.') }} {{ $b->unit }}</span>
+                @else
+                  <span class="text-muted">0</span>
+                @endif
+              </td>
+              <td>
+                @if($b->qty_warehouse > 0)
+                  <span class="fw-bold text-success">{{ rtrim(rtrim(number_format($b->qty_warehouse, 3), '0'), '.') }} {{ $b->unit }}</span>
+                @else
+                  <span class="text-muted">0</span>
+                @endif
+              </td>
+              <td>
+                <span class="stage-pill stage-{{ $b->current_stage }}">
+                  <i class="bi bi-circle-fill" style="font-size:0.45rem;"></i>
+                  {{ $b->stageLabel() }}
+                </span>
+              </td>
+              <td>
+                @if($b->container)
+                  <span class="container-pill">
+                    <i class="bi bi-box2"></i>
+                    {{ $b->container->name }}
+                    @if($b->container_qty)
+                      <span class="badge bg-dark ms-1">{{ $b->container_qty }}</span>
+                    @endif
+                  </span>
+                @else
+                  <span class="text-muted">—</span>
+                @endif
+              </td>
+              <td>{{ $b->warehouse ? $b->warehouse->warehouse_name : 'Branch / Default' }}</td>
+              <td class="text-end text-nowrap">
+                @if($b->status !== 'completed' && $b->qty_wip > 0)
+                  <button type="button"
+                          class="btn btn-sm btn-success fw-semibold btn-move-stage"
+                          data-id="{{ $b->id }}"
+                          data-batch="{{ $b->batch_no }}"
+                          data-product="{{ $productTitle }}"
+                          data-stage="{{ $b->current_stage }}"
+                          data-next-stage="{{ $b->nextStage() ?? 'warehouse' }}"
+                          data-wip="{{ $b->qty_wip }}"
+                          data-unit="{{ $b->unit }}"
+                          data-container-id="{{ $b->container_id }}"
+                          data-container-qty="{{ $b->container_qty }}"
+                          data-warehouse-id="{{ $b->warehouse_id }}">
+                    <i class="bi bi-arrow-right-circle me-1"></i> Move Stage
+                  </button>
+                @endif
+                <button type="button"
+                        class="btn btn-sm btn-outline-secondary btn-view-history"
+                        data-id="{{ $b->id }}"
+                        title="View Batch Timeline">
+                  <i class="bi bi-clock-history"></i>
+                </button>
+              </td>
+            </tr>
+          @empty
+            <tr>
+              <td colspan="10" class="text-center py-5 text-muted">
+                <i class="bi bi-inbox fs-2 d-block mb-2"></i>
+                No batches found matching the current filters.
+              </td>
+            </tr>
+          @endforelse
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+{{-- ══════════ MODAL 1: MOVE / TRANSITION STAGE ══════════ --}}
+<div class="modal fade" id="transitionModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content" style="border-radius:12px;border:none;box-shadow:0 20px 50px rgba(0,0,0,0.18);">
+      <div class="modal-header" style="background:linear-gradient(135deg,#090d16,#0f766e);color:#fff;border-radius:12px 12px 0 0;">
+        <h5 class="modal-title fw-bold"><i class="bi bi-arrow-left-right me-2"></i>Move Batch Stage</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <form id="transitionForm">
+        @csrf
+        <input type="hidden" id="trBatchId">
+        <div class="modal-body p-4">
+          <div class="alert alert-light border d-flex justify-content-between align-items-center mb-3">
+            <div>
+              <div class="fw-bold text-dark" id="trBatchTitle">—</div>
+              <small class="text-muted" id="trProductTitle">—</small>
+            </div>
+            <div class="text-end">
+              <div class="small text-muted">Remaining WIP</div>
+              <div class="fw-bold text-danger fs-6" id="trWipLabel">—</div>
+            </div>
+          </div>
+
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="br-filter-label">Target Stage <span class="text-danger">*</span></label>
+              <select name="to_stage" id="trToStage" class="form-select" required>
+                <option value="floor_hold">Floor Hold / Bulk</option>
+                <option value="finishing">Finishing</option>
+                <option value="packing">Packing</option>
+                <option value="warehouse">Warehouse (Adds to Finished Stock)</option>
+              </select>
+            </div>
+
+            <div class="col-md-6">
+              <label class="br-filter-label">Quantity to Move (<span id="trUnitLabel">Unit</span>) <span class="text-danger">*</span></label>
+              <input type="number" step="0.001" min="0.001" name="qty_moved" id="trQtyMoved" class="form-control" required>
+              <small class="text-muted" id="trSplitHint">Enter less than remaining WIP to split a partial batch.</small>
+            </div>
+
+            <div class="col-md-5">
+              <label class="br-filter-label d-flex justify-content-between align-items-center">
+                <span>Container</span>
+                <a href="javascript:void(0)" class="text-success fw-bold text-decoration-none" data-bs-toggle="modal" data-bs-target="#containersModal">+ Manage</a>
+              </label>
+              <select name="container_id" id="trContainerId" class="form-select container-dropdown">
+                <option value="">-- None / Unchanged --</option>
+                @foreach($activeContainers as $c)
+                  <option value="{{ $c->id }}">{{ $c->name }}{{ $c->capacity_note ? ' (' . $c->capacity_note . ')' : '' }}</option>
+                @endforeach
+              </select>
+            </div>
+
+            <div class="col-md-3">
+              <label class="br-filter-label">Container Count</label>
+              <input type="number" min="1" name="container_qty" id="trContainerQty" class="form-control" placeholder="e.g. 2">
+            </div>
+
+            <div class="col-md-4">
+              <label class="br-filter-label">Target Warehouse</label>
+              <select name="warehouse_id" id="trWarehouseId" class="form-select">
+                <option value="">Branch / Default</option>
+                @foreach($warehouses as $w)
+                  <option value="{{ $w->id }}">{{ $w->warehouse_name }}</option>
+                @endforeach
+              </select>
+            </div>
+
+            <div class="col-12">
+              <label class="br-filter-label">Remarks / Operator Notes</label>
+              <input type="text" name="remarks" id="trRemarks" class="form-control" placeholder="e.g. Shifted from Drum to Finishing line 2">
+            </div>
+          </div>
+
+          <div id="trWarehouseNotice" class="alert alert-success mt-3 mb-0 py-2 small d-none">
+            <i class="bi bi-info-circle-fill me-1"></i>
+            Moving to <strong>Warehouse</strong> will automatically add this quantity to your Finished Goods Stock.
+          </div>
+        </div>
+        <div class="modal-footer bg-light" style="border-radius:0 0 12px 12px;">
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-success fw-bold px-4" id="trSubmitBtn">
+            <i class="bi bi-check2-circle me-1"></i> Confirm Move
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+{{-- ══════════ MODAL 2: BATCH TIMELINE HISTORY ══════════ --}}
+<div class="modal fade" id="historyModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content" style="border-radius:12px;border:none;box-shadow:0 20px 50px rgba(0,0,0,0.18);">
+      <div class="modal-header" style="background:#0f172a;color:#fff;border-radius:12px 12px 0 0;">
+        <h5 class="modal-title fw-bold"><i class="bi bi-clock-history me-2"></i>Batch Routing Timeline</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-4">
+        <div id="histHeader" class="p-3 bg-light border rounded mb-3"></div>
+        <div id="histTimeline" class="br-timeline"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{{-- ══════════ MODAL 3: CUSTOM CONTAINERS MANAGER ══════════ --}}
+<div class="modal fade" id="containersModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content" style="border-radius:12px;border:none;box-shadow:0 20px 50px rgba(0,0,0,0.18);">
+      <div class="modal-header" style="background:linear-gradient(135deg,#090d16,#0f766e);color:#fff;border-radius:12px 12px 0 0;">
+        <h5 class="modal-title fw-bold"><i class="bi bi-box2-fill me-2"></i>Manage Custom Containers</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-4">
+        <form id="containerCrudForm" class="row g-2 align-items-end p-3 bg-light border rounded mb-3">
+          @csrf
+          <input type="hidden" id="cEditId" value="">
+          <div class="col-md-4">
+            <label class="br-filter-label">Container Name <span class="text-danger">*</span></label>
+            <input type="text" id="cName" name="name" class="form-control form-control-sm" placeholder="e.g. Drum, Tora, Steel Bin" required>
+          </div>
+          <div class="col-md-3">
+            <label class="br-filter-label">Short Code</label>
+            <input type="text" id="cCode" name="code" class="form-control form-control-sm" placeholder="e.g. DRM">
+          </div>
+          <div class="col-md-3">
+            <label class="br-filter-label">Capacity / Size</label>
+            <input type="text" id="cCapacity" name="capacity_note" class="form-control form-control-sm" placeholder="e.g. 50 KG">
+          </div>
+          <div class="col-md-2 d-flex gap-1">
+            <button type="submit" class="btn btn-sm btn-success fw-bold w-100" id="cSaveBtn">Add</button>
+            <button type="button" class="btn btn-sm btn-light border d-none" id="cCancelEditBtn">Reset</button>
+          </div>
+        </form>
+
+        <div class="table-responsive">
+          <table class="table table-sm table-hover align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Name</th>
+                <th>Code</th>
+                <th>Capacity</th>
+                <th>Status</th>
+                <th class="text-end">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="containersTableBody">
+              @foreach($containers as $c)
+                <tr data-id="{{ $c->id }}">
+                  <td class="fw-semibold">{{ $c->name }}</td>
+                  <td>{{ $c->code ?: '—' }}</td>
+                  <td>{{ $c->capacity_note ?: '—' }}</td>
+                  <td>
+                    <span class="badge {{ $c->is_active ? 'bg-success' : 'bg-secondary' }}">
+                      {{ $c->is_active ? 'Active' : 'Inactive' }}
+                    </span>
+                  </td>
+                  <td class="text-end">
+                    <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 btn-edit-container"
+                            data-id="{{ $c->id }}"
+                            data-name="{{ $c->name }}"
+                            data-code="{{ $c->code }}"
+                            data-capacity="{{ $c->capacity_note }}"
+                            data-active="{{ $c->is_active ? 1 : 0 }}">Edit</button>
+                    <button type="button" class="btn btn-xs btn-outline-danger py-0 px-2 btn-del-container"
+                            data-id="{{ $c->id }}">Delete</button>
+                  </td>
+                </tr>
+              @endforeach
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+@endsection
+
+@section('scripts')
+<script>
+$(document).ready(function() {
+  if ($.fn.DataTable && $('#batchRoutingTable tbody tr').length > 0 && !$('#batchRoutingTable tbody td[colspan]').length) {
+    $('#batchRoutingTable').DataTable({
+      pageLength: 25,
+      order: [],
+      language: { search: "_INPUT_", searchPlaceholder: "Quick search table..." }
+    });
+  }
+
+  // Open Move Stage Modal
+  $(document).on('click', '.btn-move-stage', function() {
+    const btn = $(this);
+    $('#trBatchId').val(btn.data('id'));
+    $('#trBatchTitle').text(btn.data('batch'));
+    $('#trProductTitle').text(btn.data('product'));
+    $('#trWipLabel').text(btn.data('wip') + ' ' + btn.data('unit'));
+    $('#trUnitLabel').text(btn.data('unit'));
+    $('#trQtyMoved').val(btn.data('wip')).attr('max', btn.data('wip'));
+    $('#trToStage').val(btn.data('next-stage')).trigger('change');
+    $('#trContainerId').val(btn.data('container-id') || '');
+    $('#trContainerQty').val(btn.data('container-qty') || '');
+    $('#trWarehouseId').val(btn.data('warehouse-id') || '');
+    $('#trRemarks').val('');
+    new bootstrap.Modal(document.getElementById('transitionModal')).show();
+  });
+
+  $('#trToStage').on('change', function() {
+    if ($(this).val() === 'warehouse') {
+      $('#trWarehouseNotice').removeClass('d-none');
+    } else {
+      $('#trWarehouseNotice').addClass('d-none');
+    }
+  });
+
+  // Submit Transition
+  $('#transitionForm').on('submit', function(e) {
+    e.preventDefault();
+    const id = $('#trBatchId').val();
+    const btn = $('#trSubmitBtn');
+    btn.prop('disabled', true);
+
+    $.ajax({
+      url: "{{ url('/production/batch-routing') }}/" + id + "/transition",
+      type: "POST",
+      data: $(this).serialize(),
+      success: function(res) {
+        if (res.success) {
+          Swal.fire({ icon: 'success', title: 'Updated', text: res.message, timer: 1600, showConfirmButton: false })
+            .then(() => location.reload());
+        } else {
+          Swal.fire('Warning', res.message, 'warning');
+        }
+      },
+      error: function(xhr) {
+        Swal.fire('Error', xhr.responseJSON?.message || 'Failed to update batch stage.', 'error');
+      },
+      complete: function() { btn.prop('disabled', false); }
+    });
+  });
+
+  // View Batch Timeline
+  $(document).on('click', '.btn-view-history', function() {
+    const id = $(this).data('id');
+    $('#histHeader').html('<div class="text-muted">Loading...</div>');
+    $('#histTimeline').html('');
+    new bootstrap.Modal(document.getElementById('historyModal')).show();
+
+    $.get("{{ url('/production/batch-routing') }}/" + id + "/history", function(res) {
+      if (!res.success) return;
+      const b = res.batch;
+      $('#histHeader').html(`
+        <div class="d-flex justify-content-between flex-wrap gap-2">
+          <div>
+            <div class="fw-bold fs-6">${b.batch_no} — ${b.product}</div>
+            <div class="small text-muted">Produced: ${b.produced_date} | Current Stage: <strong>${b.current_stage}</strong></div>
+          </div>
+          <div class="text-end small">
+            <div>Total: <strong>${b.qty_total} ${b.unit}</strong></div>
+            <div>WIP: <strong class="text-danger">${b.qty_wip}</strong> | Warehouse: <strong class="text-success">${b.qty_warehouse}</strong></div>
+          </div>
+        </div>
+      `);
+
+      let html = '';
+      if (res.logs.length === 0) {
+        html = '<div class="text-muted small">No routing logs recorded yet.</div>';
+      } else {
+        res.logs.forEach(l => {
+          html += `
+            <div class="br-tl-item">
+              <div class="br-tl-dot"></div>
+              <div class="d-flex justify-content-between flex-wrap">
+                <div class="fw-bold text-dark">${l.from_stage} &rarr; ${l.to_stage}</div>
+                <small class="text-muted">${l.moved_at}</small>
+              </div>
+              <div class="small text-secondary mt-1">
+                Qty: <strong>${l.qty_moved} ${l.unit}</strong>
+                &bull; Container: <strong>${l.container}${l.container_qty ? ' (' + l.container_qty + ')' : ''}</strong>
+                &bull; By: ${l.moved_by}
+              </div>
+              ${l.remarks ? `<div class="small text-muted fst-italic mt-1">"${l.remarks}"</div>` : ''}
+            </div>
+          `;
+        });
+      }
+      $('#histTimeline').html(html);
+    });
+  });
+
+  // ══════════ CUSTOM CONTAINERS MODAL CRUD ══════════
+  function refreshContainersUI() {
+    $.get("{{ route('production.containers.list') }}", function(res) {
+      if (!res.success) return;
+      let tbody = '';
+      let options = '<option value="">-- None / Unchanged --</option>';
+      res.containers.forEach(c => {
+        if (c.is_active) {
+          options += `<option value="${c.id}">${c.name}${c.capacity_note ? ' (' + c.capacity_note + ')' : ''}</option>`;
+        }
+        tbody += `
+          <tr data-id="${c.id}">
+            <td class="fw-semibold">${c.name}</td>
+            <td>${c.code || '—'}</td>
+            <td>${c.capacity_note || '—'}</td>
+            <td><span class="badge ${c.is_active ? 'bg-success' : 'bg-secondary'}">${c.is_active ? 'Active' : 'Inactive'}</span></td>
+            <td class="text-end">
+              <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 btn-edit-container"
+                data-id="${c.id}" data-name="${c.name}" data-code="${c.code || ''}"
+                data-capacity="${c.capacity_note || ''}" data-active="${c.is_active ? 1 : 0}">Edit</button>
+              <button type="button" class="btn btn-xs btn-outline-danger py-0 px-2 btn-del-container" data-id="${c.id}">Delete</button>
+            </td>
+          </tr>
+        `;
+      });
+      $('#containersTableBody').html(tbody);
+      $('.container-dropdown').html(options);
+    });
+  }
+
+  $('#containerCrudForm').on('submit', function(e) {
+    e.preventDefault();
+    const editId = $('#cEditId').val();
+    const url = editId
+      ? "{{ url('/production/containers') }}/" + editId
+      : "{{ route('production.containers.store') }}";
+    const method = editId ? 'PUT' : 'POST';
+
+    $.ajax({
+      url: url,
+      type: method,
+      data: $(this).serialize(),
+      success: function(res) {
+        if (res.success) {
+          $('#cCancelEditBtn').click();
+          refreshContainersUI();
+          Swal.fire({ icon: 'success', title: 'Saved', text: res.message, timer: 1400, showConfirmButton: false });
+        }
+      },
+      error: function(xhr) {
+        Swal.fire('Error', xhr.responseJSON?.message || 'Failed to save container.', 'error');
+      }
+    });
+  });
+
+  $(document).on('click', '.btn-edit-container', function() {
+    const b = $(this);
+    $('#cEditId').val(b.data('id'));
+    $('#cName').val(b.data('name'));
+    $('#cCode').val(b.data('code'));
+    $('#cCapacity').val(b.data('capacity'));
+    $('#cSaveBtn').text('Update');
+    $('#cCancelEditBtn').removeClass('d-none');
+  });
+
+  $('#cCancelEditBtn').on('click', function() {
+    $('#cEditId').val('');
+    $('#containerCrudForm')[0].reset();
+    $('#cSaveBtn').text('Add');
+    $(this).addClass('d-none');
+  });
+
+  $(document).on('click', '.btn-del-container', function() {
+    const id = $(this).data('id');
+    Swal.fire({
+      title: 'Delete Container?',
+      text: 'If used by existing batches, it will be deactivated instead.',
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Yes, proceed'
+    }).then((result) => {
+      if (!result.isConfirmed) return;
+      $.ajax({
+        url: "{{ url('/production/containers') }}/" + id,
+        type: 'DELETE',
+        data: { _token: "{{ csrf_token() }}" },
+        success: function(res) {
+          refreshContainersUI();
+          Swal.fire({ icon: 'success', title: 'Done', text: res.message, timer: 1500, showConfirmButton: false });
+        }
+      });
+    });
+  });
+});
+</script>
+@endsection

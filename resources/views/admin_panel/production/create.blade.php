@@ -329,6 +329,43 @@
           <label class="pc-label"><i class="bi bi-card-text me-1 text-success"></i> Notes</label>
           <input type="text" name="notes" class="pc-input" placeholder="Optional notes for batch...">
         </div>
+
+        <div class="col-12 col-sm-6 col-md-3">
+          <label class="pc-label"><i class="bi bi-signpost-split me-1 text-success"></i> Routing Mode</label>
+          <select name="routing_mode" id="routingModeSelect" class="pc-select">
+            <option value="wip" selected>Batch Routing (WIP — Finishing / Packing)</option>
+            <option value="direct">Direct to Warehouse Stock</option>
+          </select>
+        </div>
+
+        <div class="col-12 col-sm-6 col-md-3 wip-routing-field">
+          <label class="pc-label"><i class="bi bi-layers me-1 text-success"></i> Initial Stage</label>
+          <select name="initial_stage" class="pc-select">
+            <option value="floor_hold" selected>Floor Hold / Bulk</option>
+            <option value="finishing">Finishing</option>
+            <option value="packing">Packing</option>
+          </select>
+        </div>
+
+        <div class="col-12 col-sm-6 col-md-4 wip-routing-field">
+          <label class="pc-label d-flex justify-content-between align-items-center">
+            <span><i class="bi bi-box2 me-1 text-success"></i> Container (Optional)</span>
+            <button type="button" class="btn btn-sm btn-outline-success py-0 px-2" style="font-size:0.72rem;font-weight:700;border-radius:6px;" data-bs-toggle="modal" data-bs-target="#quickContainerModal">
+              <i class="bi bi-plus-lg"></i> New Container
+            </button>
+          </label>
+          <select name="container_id" id="createContainerSelect" class="pc-select">
+            <option value="">-- Select Container --</option>
+            @foreach($containers ?? [] as $c)
+              <option value="{{ $c->id }}">{{ $c->name }}{{ $c->capacity_note ? ' (' . $c->capacity_note . ')' : '' }}</option>
+            @endforeach
+          </select>
+        </div>
+
+        <div class="col-12 col-sm-6 col-md-2 wip-routing-field">
+          <label class="pc-label"><i class="bi bi-123 me-1 text-success"></i> Container Count</label>
+          <input type="number" name="container_qty" class="pc-input" min="1" placeholder="e.g. 3">
+        </div>
       </div>
     </div>
 
@@ -820,6 +857,85 @@ $(document).ready(function() {
     if (btn.prop('disabled')) return false;
     btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span> Saving...');
   });
+
+  $('#routingModeSelect').on('change', function() {
+    if ($(this).val() === 'wip') {
+      $('.wip-routing-field').show();
+    } else {
+      $('.wip-routing-field').hide();
+    }
+  });
+
+  $('#quickContainerSaveBtn').on('click', function() {
+    let name = $('#qcName').val().trim();
+    if (!name) {
+      if (typeof Swal !== 'undefined') Swal.fire('Required', 'Please enter container name.', 'warning');
+      else alert('Please enter container name.');
+      return;
+    }
+    let btn = $(this);
+    btn.prop('disabled', true);
+    $.ajax({
+      url: "{{ route('production.containers.store') }}",
+      type: "POST",
+      data: {
+        _token: "{{ csrf_token() }}",
+        name: name,
+        code: $('#qcCode').val().trim(),
+        capacity_note: $('#qcCapacity').val().trim()
+      },
+      success: function(res) {
+        if (res.success && res.container) {
+          let label = res.container.name + (res.container.capacity_note ? ' (' + res.container.capacity_note + ')' : '');
+          let opt = new Option(label, res.container.id, true, true);
+          $('#createContainerSelect').append(opt).trigger('change');
+          $('#qcName, #qcCode, #qcCapacity').val('');
+          bootstrap.Modal.getInstance(document.getElementById('quickContainerModal')).hide();
+          if (typeof Swal !== 'undefined') {
+            Swal.fire({ icon: 'success', title: 'Container Created', text: res.message, timer: 1600, showConfirmButton: false });
+          }
+        }
+      },
+      error: function(xhr) {
+        let msg = xhr.responseJSON?.message || 'Could not create container.';
+        if (typeof Swal !== 'undefined') Swal.fire('Error', msg, 'error');
+        else alert(msg);
+      },
+      complete: function() { btn.prop('disabled', false); }
+    });
+  });
 });
 </script>
+
+{{-- Quick Create Container Modal --}}
+<div class="modal fade" id="quickContainerModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content" style="border-radius:12px;border:none;box-shadow:0 15px 40px rgba(0,0,0,0.15);">
+      <div class="modal-header" style="background:linear-gradient(135deg,#090d16,#0f766e);color:#fff;border-radius:12px 12px 0 0;">
+        <h5 class="modal-title fw-bold"><i class="bi bi-box2-fill me-2"></i>Create Custom Container</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-4">
+        <div class="mb-3">
+          <label class="pc-label">Container Name <span class="text-danger">*</span></label>
+          <input type="text" id="qcName" class="pc-input" placeholder="e.g. Drum, Tora, Steel Bin, Crate">
+        </div>
+        <div class="row g-3">
+          <div class="col-md-5">
+            <label class="pc-label">Short Code</label>
+            <input type="text" id="qcCode" class="pc-input" placeholder="e.g. DRM">
+          </div>
+          <div class="col-md-7">
+            <label class="pc-label">Capacity / Size Note</label>
+            <input type="text" id="qcCapacity" class="pc-input" placeholder="e.g. 50 KG, 200 Ltr">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer bg-light" style="border-radius:0 0 12px 12px;">
+        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" id="quickContainerSaveBtn" class="btn btn-success fw-bold px-4"><i class="bi bi-check2-circle me-1"></i> Save Container</button>
+      </div>
+    </div>
+  </div>
+</div>
 @endsection

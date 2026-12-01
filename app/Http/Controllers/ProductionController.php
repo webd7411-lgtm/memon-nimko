@@ -9,6 +9,9 @@ use App\Models\RawMaterial;
 use App\Models\RawMaterialStock;
 use App\Models\ProductRawMaterialBom;
 use App\Models\ProductVariant;
+use App\Models\BatchContainer;
+use App\Models\ProductionBatch;
+use App\Models\BatchRoutingLog;
 use App\Services\ProductCostService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
@@ -81,7 +84,8 @@ class ProductionController extends Controller
         $products = Product::with(['unit', 'variants'])->orderBy('item_name')->get();
         $this->attachResolvedLabourCosts($products);
         $rawMaterials = RawMaterial::with('stock')->orderBy('name')->get();
-        return view('admin_panel.production.create', compact('products', 'rawMaterials'));
+        $containers = BatchContainer::active()->orderBy('name')->get();
+        return view('admin_panel.production.create', compact('products', 'rawMaterials', 'containers'));
     }
 
     public function store(Request $request)
@@ -121,7 +125,7 @@ class ProductionController extends Controller
                 'updated_at' => now(),
             ]);
 
-            $costs = $this->syncProductionItemsAndMaterials($entryId, $request, $currentBranchId, $targetWarehouseId);
+            $costs = $this->syncProductionItemsAndMaterials($entryId, $request, $currentBranchId, $targetWarehouseId, true);
 
             DB::table('production_entries')->where('id', $entryId)->update([
                 'raw_material_cost' => $costs['raw_material_cost'],
@@ -308,7 +312,7 @@ class ProductionController extends Controller
     /**
      * Persist finished goods, raw material usage, and per-item/batch RM + labour costs.
      */
-    private function syncProductionItemsAndMaterials(int $entryId, Request $request, $currentBranchId, ?int $targetWarehouseId): array
+    private function syncProductionItemsAndMaterials(int $entryId, Request $request, $currentBranchId, ?int $targetWarehouseId, bool $isCreate = false): array
     {
         $costService = app(ProductCostService::class);
 
@@ -487,34 +491,40 @@ class ProductionController extends Controller
                 'bom_weight' => $bomWeight,
             ];
 
-            // Update Stock (target selected warehouse, not always shop)
+            // Update Stock (target selected warehouse, only immediately if direct mode or editing)
             $qtyToAdd = $qtyTyped;
             if (!$dbVariantId && $isGram) {
                 $qtyToAdd = $qtyStock; // in grams for loose product
             }
 
-            $stockQuery = Stock::where('product_id', $productId)
-                ->where('branch_id', $currentBranchId)
-                ->where('warehouse_id', $targetWarehouseId);
+            $preparedItems[count($preparedItems) - 1]['qty_to_add'] = $qtyToAdd;
 
-            if ($dbVariantId) {
-                $stockQuery->where('variant_id', $dbVariantId);
-            } else {
-                $stockQuery->whereNull('variant_id');
-            }
+            $routingMode = $isCreate ? $request->input('routing_mode', 'wip') : 'direct';
 
-            $stock = $stockQuery->first();
-            if ($stock) {
-                $stock->qty += $qtyToAdd;
-                $stock->save();
-            } else {
-                Stock::create([
-                    'product_id' => $productId,
-                    'variant_id' => $dbVariantId,
-                    'branch_id' => $currentBranchId,
-                    'warehouse_id' => $targetWarehouseId,
-                    'qty' => $qtyToAdd,
-                ]);
+            if ($routingMode === 'direct') {
+                $stockQuery = Stock::where('product_id', $productId)
+                    ->where('branch_id', $currentBranchId)
+                    ->where('warehouse_id', $targetWarehouseId);
+
+                if ($dbVariantId) {
+                    $stockQuery->where('variant_id', $dbVariantId);
+                } else {
+                    $stockQuery->whereNull('variant_id');
+                }
+
+                $stock = $stockQuery->first();
+                if ($stock) {
+                    $stock->qty += $qtyToAdd;
+                    $stock->save();
+                } else {
+                    Stock::create([
+                        'product_id' => $productId,
+                        'variant_id' => $dbVariantId,
+                        'branch_id' => $currentBranchId,
+                        'warehouse_id' => $targetWarehouseId,
+                        'qty' => $qtyToAdd,
+                    ]);
+                }
             }
         }
 
@@ -538,7 +548,7 @@ class ProductionController extends Controller
                 $rmShare = 0.0;
             }
 
-            DB::table('production_entry_items')->insert([
+            $entryItemId = DB::table('production_entry_items')->insertGetId([
                 'production_entry_id' => $entryId,
                 'product_id' => $pi['product_id'],
                 'variant_id' => $pi['variant_id'],
@@ -556,6 +566,94 @@ class ProductionController extends Controller
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
+
+            if ($isCreate) {
+                $routingMode = $request->input('routing_mode', 'wip');
+                $initialStage = in_array($request->input('initial_stage'), [
+                    ProductionBatch::STAGE_FLOOR_HOLD,
+                    ProductionBatch::STAGE_FINISHING,
+                    ProductionBatch::STAGE_PACKING,
+                ], true) ? $request->input('initial_stage') : ProductionBatch::STAGE_FLOOR_HOLD;
+                $containerId = $request->filled('container_id') ? (int)$request->container_id : null;
+                $containerQty = $request->filled('container_qty') ? (int)$request->container_qty : null;
+                $qtyToAdd = (float)($pi['qty_to_add'] ?? $pi['qty_entered']);
+
+                if ($routingMode === 'direct') {
+                    $batch = ProductionBatch::create([
+                        'branch_id'                => $currentBranchId,
+                        'production_entry_id'      => $entryId,
+                        'production_entry_item_id' => $entryItemId,
+                        'batch_no'                 => ProductionBatch::generateBatchNo(),
+                        'product_id'               => $pi['product_id'],
+                        'variant_id'               => $pi['variant_id'],
+                        'warehouse_id'             => $targetWarehouseId,
+                        'produced_date'            => $request->production_date,
+                        'unit'                     => $pi['unit'],
+                        'qty_total'                => $pi['qty_entered'],
+                        'qty_stock_total'          => $qtyToAdd,
+                        'qty_wip'                  => 0,
+                        'qty_warehouse'            => $pi['qty_entered'],
+                        'qty_stock_warehouse'      => $qtyToAdd,
+                        'current_stage'            => ProductionBatch::STAGE_WAREHOUSE,
+                        'container_id'             => $containerId,
+                        'container_qty'            => $containerQty,
+                        'status'                   => 'completed',
+                        'notes'                    => $pi['notes'] ?? $request->notes,
+                        'created_by'               => Auth::id(),
+                    ]);
+
+                    BatchRoutingLog::create([
+                        'batch_id'        => $batch->id,
+                        'from_stage'      => null,
+                        'to_stage'        => ProductionBatch::STAGE_WAREHOUSE,
+                        'container_id'    => $containerId,
+                        'container_qty'   => $containerQty,
+                        'qty_moved'       => $pi['qty_entered'],
+                        'stock_qty_moved' => $qtyToAdd,
+                        'warehouse_id'    => $targetWarehouseId,
+                        'remarks'         => 'Direct to Warehouse on Production',
+                        'moved_by'        => Auth::id(),
+                        'moved_at'        => now(),
+                    ]);
+                } else {
+                    $batch = ProductionBatch::create([
+                        'branch_id'                => $currentBranchId,
+                        'production_entry_id'      => $entryId,
+                        'production_entry_item_id' => $entryItemId,
+                        'batch_no'                 => ProductionBatch::generateBatchNo(),
+                        'product_id'               => $pi['product_id'],
+                        'variant_id'               => $pi['variant_id'],
+                        'warehouse_id'             => $targetWarehouseId,
+                        'produced_date'            => $request->production_date,
+                        'unit'                     => $pi['unit'],
+                        'qty_total'                => $pi['qty_entered'],
+                        'qty_stock_total'          => $qtyToAdd,
+                        'qty_wip'                  => $pi['qty_entered'],
+                        'qty_warehouse'            => 0,
+                        'qty_stock_warehouse'      => 0,
+                        'current_stage'            => $initialStage,
+                        'container_id'             => $containerId,
+                        'container_qty'            => $containerQty,
+                        'status'                   => 'in_progress',
+                        'notes'                    => $pi['notes'] ?? $request->notes,
+                        'created_by'               => Auth::id(),
+                    ]);
+
+                    BatchRoutingLog::create([
+                        'batch_id'        => $batch->id,
+                        'from_stage'      => null,
+                        'to_stage'        => $initialStage,
+                        'container_id'    => $containerId,
+                        'container_qty'   => $containerQty,
+                        'qty_moved'       => $pi['qty_entered'],
+                        'stock_qty_moved' => 0,
+                        'warehouse_id'    => $targetWarehouseId,
+                        'remarks'         => 'Produced & held in WIP (' . $batch->stageLabel($initialStage) . ')',
+                        'moved_by'        => Auth::id(),
+                        'moved_at'        => now(),
+                    ]);
+                }
+            }
         }
 
         $totalLabourRounded = round($totalLabourCost, 2);
