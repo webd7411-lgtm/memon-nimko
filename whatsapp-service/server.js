@@ -1,5 +1,5 @@
 const express = require('express');
-const { default: makeWASocket, DisconnectReason, useMultiFileAuthState } = require('@whiskeysockets/baileys');
+const { default: makeWASocket, DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const QRCode = require('qrcode');
 const fs = require('fs');
@@ -8,6 +8,7 @@ const path = require('path');
 const app = express();
 const PORT = process.env.PORT || 3000;
 const AUTH_DIR = path.join(__dirname, 'auth_info');
+const FALLBACK_WA_VERSION = [2, 3000, 1056491763];
 
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ extended: true, limit: '15mb' }));
@@ -17,6 +18,8 @@ let currentQR = null;
 let isConnected = false;
 let connectedUser = null;
 let isConnecting = false;
+let lastError = null;
+let activeWaVersion = FALLBACK_WA_VERSION;
 
 async function startWhatsApp() {
     if (isConnecting) return;
@@ -29,12 +32,29 @@ async function startWhatsApp() {
 
         const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
 
+        // Fetch latest WhatsApp Web protocol version to prevent 405 Connection Failure
+        let waVersion = FALLBACK_WA_VERSION;
+        try {
+            const latest = await Promise.race([
+                fetchLatestBaileysVersion(),
+                new Promise((_, reject) => setTimeout(() => reject(new Error('Version fetch timeout')), 5000))
+            ]);
+            if (latest && Array.isArray(latest.version)) {
+                waVersion = latest.version;
+            }
+        } catch (vErr) {
+            console.warn('⚠️ Using fallback WA version:', waVersion, vErr.message);
+        }
+        activeWaVersion = waVersion;
+
         sock = makeWASocket({
+            version: waVersion,
             auth: state,
             printQRInTerminal: true,
             logger: pino({ level: 'silent' }),
             browser: ['Shell Pakistan POS', 'Chrome', '1.0.0'],
-            syncFullHistory: false
+            syncFullHistory: false,
+            connectTimeoutMs: 60000
         });
 
         sock.ev.on('creds.update', saveCreds);
@@ -45,6 +65,7 @@ async function startWhatsApp() {
             if (qr) {
                 currentQR = await QRCode.toDataURL(qr);
                 isConnected = false;
+                lastError = null;
                 console.log('📌 New QR Code Generated. Open http://localhost:' + PORT + ' to scan.');
             }
 
@@ -52,31 +73,36 @@ async function startWhatsApp() {
                 isConnected = false;
                 connectedUser = null;
                 const statusCode = lastDisconnect?.error?.output?.statusCode;
-                const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+                const errMsg = lastDisconnect?.error?.message || 'Disconnected';
+                lastError = `${errMsg} (Status: ${statusCode || 'unknown'})`;
 
-                console.log(`⚠️ Connection closed (Status: ${statusCode}). Reconnecting: ${shouldReconnect}`);
+                const shouldResetAuth = statusCode === DisconnectReason.loggedOut || statusCode === 401 || statusCode === 403;
+                console.log(`⚠️ Connection closed (${lastError}). Reset auth: ${shouldResetAuth}`);
 
                 isConnecting = false;
-                if (shouldReconnect) {
-                    setTimeout(startWhatsApp, 3000);
-                } else {
-                    console.log('❌ Logged out from WhatsApp. Resetting session...');
+                if (shouldResetAuth) {
+                    console.log('❌ Logged out / session invalid. Resetting session...');
+                    currentQR = null;
                     try {
                         fs.rmSync(AUTH_DIR, { recursive: true, force: true });
                     } catch (err) {}
                     setTimeout(startWhatsApp, 2000);
+                } else {
+                    setTimeout(startWhatsApp, 3000);
                 }
             } else if (connection === 'open') {
                 isConnected = true;
                 currentQR = null;
                 isConnecting = false;
+                lastError = null;
                 connectedUser = sock?.user?.id ? sock.user.id.split(':')[0] : 'Connected';
-                console.log(`✅ WhatsApp Connected successfully as +${connectedUser}`);
+                console.log(`✅ WhatsApp Connected successfully as +${connectedUser} (WA v${activeWaVersion.join('.')})`);
             }
         });
 
     } catch (err) {
         isConnecting = false;
+        lastError = err.message || 'Socket startup failed';
         console.error('Error starting WhatsApp socket:', err);
         setTimeout(startWhatsApp, 5000);
     }
@@ -253,7 +279,9 @@ app.get(['/status', '/wa/status'], (req, res) => {
         connected: isConnected,
         user: connectedUser,
         hasQR: !!currentQR,
-        qr: currentQR
+        qr: currentQR,
+        waVersion: activeWaVersion,
+        lastError: lastError
     });
 });
 
@@ -398,12 +426,20 @@ app.all(['/logout', '/wa/logout'], async (req, res) => {
         }
     } catch (e) {}
     try {
+        if (sock && sock.ws) {
+            sock.ws.close();
+        }
+    } catch (e) {}
+    try {
         fs.rmSync(AUTH_DIR, { recursive: true, force: true });
     } catch (e) {}
+    sock = null;
     isConnected = false;
+    isConnecting = false;
     currentQR = null;
     connectedUser = null;
-    setTimeout(startWhatsApp, 1500);
+    lastError = null;
+    setTimeout(startWhatsApp, 1000);
     if (req.xhr || req.headers.accept?.includes('json')) {
         return res.json({ success: true, message: 'Disconnected successfully' });
     }

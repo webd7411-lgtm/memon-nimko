@@ -218,12 +218,19 @@
                                     <div id="qr-loading" class="text-muted small">
                                         <div class="spinner-border text-success mb-2" role="status"></div>
                                         <div>Loading QR Code...</div>
+                                        <div id="qr-error-hint" class="text-danger mt-2 small" style="display:none;"></div>
                                     </div>
                                     <img id="qr-image" src="" alt="WhatsApp QR Code" style="display: none;">
                                     <div class="text-muted small mt-2" id="qr-caption" style="display:none;">
                                         Screen auto-refreshes every 3 seconds
                                     </div>
                                 </div>
+                                <form action="{{ route('whatsapp.disconnect') }}" method="POST" class="mt-3">
+                                    @csrf
+                                    <button type="submit" class="btn btn-sm btn-outline-secondary">
+                                        <i class="fas fa-sync-alt me-1"></i> Reset Session & Reload QR
+                                    </button>
+                                </form>
                             </div>
                         </div>
                     </div>
@@ -566,12 +573,26 @@
                 const qrImg = document.getElementById('qr-image');
                 const qrLoading = document.getElementById('qr-loading');
                 const qrCaption = document.getElementById('qr-caption');
+                const qrErrorHint = document.getElementById('qr-error-hint');
 
                 if (data.qr) {
                     qrImg.src = data.qr;
                     qrImg.style.display = 'block';
                     qrLoading.style.display = 'none';
                     qrCaption.style.display = 'block';
+                    if (qrErrorHint) qrErrorHint.style.display = 'none';
+                } else {
+                    qrImg.style.display = 'none';
+                    qrLoading.style.display = 'block';
+                    qrCaption.style.display = 'none';
+                    if (qrErrorHint) {
+                        if (data.lastError) {
+                            qrErrorHint.innerText = data.lastError;
+                            qrErrorHint.style.display = 'block';
+                        } else {
+                            qrErrorHint.style.display = 'none';
+                        }
+                    }
                 }
             }
         } catch (err) {
