@@ -13,6 +13,9 @@
             <span class="text-muted small">Manage and monitor field order booking representatives for your distribution network</span>
         </div>
         <div class="d-flex gap-2">
+            <a href="{{ route('distributor.bookers.tracking') }}" class="btn btn-outline-primary fw-bold rounded-pill px-3 shadow-sm">
+                <i class="fas fa-location-dot me-1"></i> Live GPS Map
+            </a>
             <button type="button" class="btn btn-success fw-bold rounded-pill px-3 shadow-sm" data-bs-toggle="modal" data-bs-target="#modalRegisterBooker">
                 <i class="fas fa-user-plus me-1"></i> Register New Booker
             </button>
@@ -85,7 +88,7 @@
                     <tr>
                         <th class="ps-3">Booker Name</th>
                         <th>Login Email</th>
-                        <th>Role / Type</th>
+                        <th>Assigned Areas</th>
                         <th>Created Date</th>
                         <th class="text-center">Total Bookings</th>
                         <th class="text-end pe-3">Action</th>
@@ -109,9 +112,14 @@
                                 <i class="fas fa-envelope text-secondary me-1"></i> {{ $bkr->email }}
                             </td>
                             <td>
-                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1">
-                                    Order Booker (Bookings Only)
-                                </span>
+                                @php $areas = is_array($bkr->assigned_areas) ? $bkr->assigned_areas : []; @endphp
+                                @if(count($areas))
+                                    @foreach($areas as $ar)
+                                        <span class="badge bg-info-subtle text-dark border border-info-subtle me-1 mb-1">{{ $ar }}</span>
+                                    @endforeach
+                                @else
+                                    <span class="text-muted small">No area assigned</span>
+                                @endif
                             </td>
                             <td>{{ $bkr->created_at ? $bkr->created_at->format('d M, Y') : '-' }}</td>
                             <td class="text-center">
@@ -120,6 +128,13 @@
                                 </span>
                             </td>
                             <td class="text-end pe-3">
+                                <button type="button"
+                                        class="btn btn-sm btn-outline-primary rounded-pill px-2.5 me-1"
+                                        data-bs-toggle="modal"
+                                        data-bs-target="#modalAssignAreas"
+                                        onclick="openAssignAreasModal({{ $bkr->id }}, @js($bkr->name), @js(is_array($bkr->assigned_areas) ? implode(', ', $bkr->assigned_areas) : ''))">
+                                    <i class="fas fa-map-marked-alt me-1"></i> Areas
+                                </button>
                                 <form action="{{ route('distributor.bookers.destroy', $bkr->id) }}" method="POST" class="d-inline" onsubmit="return confirm('Are you sure you want to remove or deactivate this Order Booker?');">
                                     @csrf
                                     @method('DELETE')
@@ -188,6 +203,14 @@
                         <label class="form-label small fw-bold text-muted mb-1">Login Password <span class="text-danger">*</span></label>
                         <input type="password" class="form-control" name="password" minlength="6" placeholder="At least 6 characters" required>
                     </div>
+
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold text-muted mb-1">Assign Areas (comma-separated)</label>
+                        <input type="text" class="form-control" name="assigned_areas" placeholder="e.g. Gulshan, Saddar, Clifton">
+                        @if(isset($availableAreas) && $availableAreas->count())
+                            <small class="text-muted d-block mt-1">Available: {{ $availableAreas->implode(', ') }}</small>
+                        @endif
+                    </div>
                 </div>
                 <div class="modal-footer border-0 py-2">
                     <button type="button" class="btn btn-light border rounded-pill px-3" data-bs-dismiss="modal">Cancel</button>
@@ -199,4 +222,42 @@
         </div>
     </div>
 </div>
+{{-- ════════════ MODAL: ASSIGN AREAS TO BOOKER ════════════ --}}
+<div class="modal fade" id="modalAssignAreas" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <form id="formAssignAreas" method="POST">
+                @csrf
+                <div class="modal-header border-bottom py-3">
+                    <h5 class="modal-title fw-bold text-dark">
+                        <i class="fas fa-map-marked-alt text-primary me-2"></i>
+                        Assign Areas — <span id="assignAreasBookerName"></span>
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <label class="form-label small fw-bold text-muted mb-1">Areas (comma-separated)</label>
+                    <input type="text" class="form-control" id="assignAreasInput" name="assigned_areas" placeholder="e.g. Gulshan, Saddar">
+                    @if(isset($availableAreas) && $availableAreas->count())
+                        <small class="text-muted d-block mt-2">
+                            Registered shop areas: <strong>{{ $availableAreas->implode(', ') }}</strong>
+                        </small>
+                    @endif
+                </div>
+                <div class="modal-footer border-0 py-2">
+                    <button type="button" class="btn btn-light border rounded-pill px-3" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary fw-bold rounded-pill px-4">Save Areas</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+function openAssignAreasModal(bookerId, bookerName, areasText) {
+    document.getElementById('assignAreasBookerName').innerText = bookerName;
+    document.getElementById('assignAreasInput').value = areasText || '';
+    document.getElementById('formAssignAreas').action = "{{ url('distributor/bookers') }}/" + bookerId + "/areas";
+}
+</script>
 @endsection

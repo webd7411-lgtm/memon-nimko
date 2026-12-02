@@ -17,6 +17,8 @@ class DistributorCustomer extends Model
         'approved_discount'    => 'float',
         'trade_offer_buy_qty'  => 'float',
         'trade_offer_free_qty' => 'float',
+        'latitude'             => 'float',
+        'longitude'            => 'float',
     ];
 
     public function tier()

@@ -36,7 +36,12 @@ class User extends Authenticatable
      * @var array<string, string>
      */
     protected $casts = [
-        'email_verified_at' => 'datetime',
+        'email_verified_at'  => 'datetime',
+        'assigned_areas'     => 'array',
+        'last_lat'           => 'float',
+        'last_lng'           => 'float',
+        'last_seen_at'       => 'datetime',
+        'is_tracking_active' => 'boolean',
     ];
 
     public function branch()

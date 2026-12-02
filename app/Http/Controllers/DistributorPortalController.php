@@ -634,6 +634,8 @@ class DistributorPortalController extends Controller
             'phone'             => 'nullable|string|max:20',
             'area'              => 'nullable|string|max:100',
             'address'           => 'nullable|string',
+            'latitude'          => 'nullable|numeric|between:-90,90',
+            'longitude'         => 'nullable|numeric|between:-180,180',
             'opening_balance'   => 'nullable|numeric|min:0',
             'approved_discount' => 'nullable|numeric|min:0|max:100',
         ]);
@@ -653,6 +655,8 @@ class DistributorPortalController extends Controller
                 'phone'             => $request->phone,
                 'area'              => $request->area,
                 'address'           => $request->address,
+                'latitude'          => $request->filled('latitude') ? (float) $request->latitude : null,
+                'longitude'         => $request->filled('longitude') ? (float) $request->longitude : null,
                 'approved_discount' => 0.00, // Only Company Head Office can assign/approve shop discount
                 'opening_balance'   => $openingBalance,
                 'current_balance'   => $openingBalance,
@@ -713,6 +717,8 @@ class DistributorPortalController extends Controller
             'phone'             => 'nullable|string|max:20',
             'area'              => 'nullable|string|max:100',
             'address'           => 'nullable|string',
+            'latitude'          => 'nullable|numeric|between:-90,90',
+            'longitude'         => 'nullable|numeric|between:-180,180',
             'approved_discount' => 'nullable|numeric|min:0|max:100',
         ]);
 
@@ -723,6 +729,8 @@ class DistributorPortalController extends Controller
             'phone'             => $request->phone,
             'area'              => $request->area,
             'address'           => $request->address,
+            'latitude'          => $request->has('latitude') ? ($request->filled('latitude') ? (float) $request->latitude : null) : $customer->latitude,
+            'longitude'         => $request->has('longitude') ? ($request->filled('longitude') ? (float) $request->longitude : null) : $customer->longitude,
             'approved_discount' => (float) ($request->approved_discount ?? 0),
         ]);
 
@@ -2151,7 +2159,14 @@ class DistributorPortalController extends Controller
             ->whereDate('booking_date', now()->format('Y-m-d'))
             ->sum('grand_total');
 
-        return view('distributor_panel.bookers.index', compact('distributor', 'bookers', 'todayBookingsCount', 'todayBookingsTotal'));
+        $availableAreas = DistributorCustomer::where('distributor_id', $distributor->id)
+            ->whereNotNull('area')
+            ->where('area', '!=', '')
+            ->distinct()
+            ->orderBy('area')
+            ->pluck('area');
+
+        return view('distributor_panel.bookers.index', compact('distributor', 'bookers', 'todayBookingsCount', 'todayBookingsTotal', 'availableAreas'));
     }
 
     public function storeBooker(Request $request)
@@ -2160,10 +2175,13 @@ class DistributorPortalController extends Controller
         $distributor = $this->getDistributor();
 
         $request->validate([
-            'name'     => 'required|string|max:255',
-            'email'    => 'required|email|unique:users,email',
-            'password' => 'required|string|min:6',
+            'name'           => 'required|string|max:255',
+            'email'          => 'required|email|unique:users,email',
+            'password'       => 'required|string|min:6',
+            'assigned_areas' => 'nullable',
         ]);
+
+        $areas = $this->parseAreasInput($request->input('assigned_areas'));
 
         $user = User::create([
             'name'           => $request->name,
@@ -2172,6 +2190,7 @@ class DistributorPortalController extends Controller
             'usertype'       => 'order_booker',
             'distributor_id' => $distributor->id,
             'branch_id'      => $distributor->user ? $distributor->user->branch_id : null,
+            'assigned_areas' => $areas,
         ]);
 
         try {
@@ -2179,6 +2198,99 @@ class DistributorPortalController extends Controller
         } catch (\Throwable $e) {}
 
         return redirect()->route('distributor.bookers.index')->with('success', "Order Booker '{$request->name}' registered successfully! They can now log in.");
+    }
+
+    public function updateBookerAreas(Request $request, $id)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $booker = User::where('distributor_id', $distributor->id)
+            ->where('usertype', 'order_booker')
+            ->findOrFail($id);
+
+        $booker->assigned_areas = $this->parseAreasInput($request->input('assigned_areas'));
+        $booker->save();
+
+        return redirect()->route('distributor.bookers.index')->with('success', "Assigned areas updated for '{$booker->name}'.");
+    }
+
+    public function bookerTracking()
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $bookers = User::where('distributor_id', $distributor->id)
+            ->where('usertype', 'order_booker')
+            ->orderBy('name')
+            ->get();
+
+        return view('distributor_panel.bookers.tracking', compact('distributor', 'bookers'));
+    }
+
+    public function bookerTrackingLive(Request $request)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $bookers = User::where('distributor_id', $distributor->id)
+            ->where('usertype', 'order_booker')
+            ->orderBy('name')
+            ->get()
+            ->map(function ($b) {
+                $isRecent = $b->last_seen_at && $b->last_seen_at->gt(now()->subMinutes(10));
+                return [
+                    'id'             => $b->id,
+                    'name'           => $b->name,
+                    'email'          => $b->email,
+                    'assigned_areas' => $b->assigned_areas ?? [],
+                    'last_lat'       => $b->last_lat,
+                    'last_lng'       => $b->last_lng,
+                    'last_seen_at'   => $b->last_seen_at ? $b->last_seen_at->format('d M Y, h:i A') : 'Never',
+                    'is_online'      => $isRecent && (bool) $b->is_tracking_active,
+                ];
+            });
+
+        $route = [];
+        $shops = [];
+        if ($request->filled('booker_id')) {
+            $booker = User::where('distributor_id', $distributor->id)
+                ->where('usertype', 'order_booker')
+                ->find($request->booker_id);
+
+            if ($booker) {
+                $route = \App\Models\BookerLocation::where('user_id', $booker->id)
+                    ->whereDate('recorded_at', $request->input('date', now()->toDateString()))
+                    ->orderBy('recorded_at')
+                    ->get(['latitude', 'longitude', 'recorded_at', 'battery_level']);
+
+                $areas = is_array($booker->assigned_areas) ? $booker->assigned_areas : [];
+                $shopQuery = DistributorCustomer::where('distributor_id', $distributor->id)
+                    ->where('status', 'active')
+                    ->whereNotNull('latitude')
+                    ->whereNotNull('longitude');
+                if (!empty($areas)) {
+                    $shopQuery->whereIn('area', $areas);
+                }
+                $shops = $shopQuery->get(['id', 'shop_name', 'area', 'latitude', 'longitude']);
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'bookers' => $bookers,
+            'route'   => $route,
+            'shops'   => $shops,
+        ]);
+    }
+
+    protected function parseAreasInput($input): array
+    {
+        if (empty($input)) {
+            return [];
+        }
+        $list = is_array($input) ? $input : explode(',', (string) $input);
+        return array_values(array_unique(array_filter(array_map('trim', $list))));
     }
 
     public function destroyBooker($id)

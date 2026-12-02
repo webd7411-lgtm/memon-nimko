@@ -566,6 +566,9 @@ Route::middleware('auth')->group(function () {
         // Order Bookers Management (Distributor manages his bookers)
         Route::get('/bookers', [DistributorPortalController::class, 'bookersList'])->name('bookers.index');
         Route::post('/bookers/store', [DistributorPortalController::class, 'storeBooker'])->name('bookers.store');
+        Route::post('/bookers/{id}/areas', [DistributorPortalController::class, 'updateBookerAreas'])->name('bookers.areas');
+        Route::get('/bookers/tracking', [DistributorPortalController::class, 'bookerTracking'])->name('bookers.tracking');
+        Route::get('/bookers/tracking/live', [DistributorPortalController::class, 'bookerTrackingLive'])->name('bookers.tracking.live');
         Route::delete('/bookers/{id}/delete', [DistributorPortalController::class, 'destroyBooker'])->name('bookers.destroy');
 
         // Order Booker Interface (Booking shop orders with live previous balance)

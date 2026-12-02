@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Memon Nimko — Premium Order Booker App</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root {
+      --primary: #0f766e;
+      --primary-dark: #115e59;
+      --accent: #f59e0b;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+    }
+    * { box-sizing: border-box; font-family: 'Inter', 'Segoe UI', system-ui, sans-serif; }
+    body {
+      margin: 0; background: radial-gradient(circle at top, #1e293b, #020617);
+      display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 16px;
+    }
+    .phone {
+      width: 400px; height: 810px; background: var(--bg); border-radius: 42px;
+      border: 11px solid #0f172a; box-shadow: 0 30px 80px rgba(0,0,0,0.65), 0 0 0 1px rgba(255,255,255,0.1);
+      display: flex; flex-direction: column; overflow: hidden; position: relative;
+    }
+    .topbar {
+      background: linear-gradient(135deg, #0f766e 0%, #0d9488 100%);
+      color: #fff; padding: 16px 18px; display: flex; align-items: center; justify-content: space-between;
+      box-shadow: 0 4px 14px rgba(15, 118, 110, 0.25); z-index: 10;
+    }
+    .topbar .title { font-weight: 700; font-size: 16px; letter-spacing: -0.2px; }
+    .topbar .sub { font-size: 11px; opacity: 0.85; display: block; font-weight: 400; }
+    .pill-btn {
+      background: rgba(255,255,255,0.2); backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,0.25);
+      color: #fff; padding: 6px 12px; border-radius: 99px; cursor: pointer; font-size: 11px; font-weight: 600;
+    }
+    .pill-btn.offline { background: #f97316; border-color: #fb923c; }
+    .screen { flex: 1; overflow-y: auto; display: none; flex-direction: column; }
+    .screen.active { display: flex; }
+
+    /* Home KPI & Cards */
+    .hero-panel {
+      background: linear-gradient(135deg, #0f766e 0%, #134e4a 100%);
+      color: #fff; padding: 18px; border-radius: 0 0 26px 26px; margin-bottom: 14px;
+    }
+    .kpi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+    .kpi-card {
+      background: rgba(255,255,255,0.12); backdrop-filter: blur(10px);
+      border: 1px solid rgba(255,255,255,0.18); border-radius: 16px; padding: 12px;
+    }
+    .kpi-card small { font-size: 11px; opacity: 0.85; display: block; }
+    .kpi-card strong { font-size: 20px; font-weight: 800; }
+
+    .card {
+      background: var(--card); border-radius: 18px; padding: 14px;
+      box-shadow: 0 4px 16px rgba(15,23,42,0.05); border: 1px solid #e2e8f0;
+    }
+    .action-tile {
+      display: flex; align-items: center; gap: 14px; cursor: pointer; transition: transform 0.12s;
+    }
+    .action-tile:active { transform: scale(0.98); }
+    .icon-badge {
+      width: 48px; height: 48px; border-radius: 14px; background: linear-gradient(135deg, #ccfbf1, #99f6e4);
+      color: var(--primary); display: flex; align-items: center; justify-content: center; font-size: 22px;
+    }
+
+    /* POS Booking Header */
+    .pos-header {
+      background: linear-gradient(180deg, #0f766e 0%, #0d9488 100%);
+      padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 8px; flex-shrink: 0;
+    }
+    .pos-select {
+      width: 100%; padding: 10px 12px; border-radius: 12px; border: none;
+      font-size: 13px; font-weight: 600; color: var(--text); background: #fff; outline: none;
+    }
+    .pos-search-row { display: flex; gap: 8px; }
+    .pos-search {
+      flex: 1; padding: 9px 12px; border-radius: 12px; border: none; font-size: 13px; outline: none;
+    }
+    .seg-toggle {
+      display: flex; background: rgba(255,255,255,0.2); border-radius: 12px; padding: 3px;
+    }
+    .seg-toggle button {
+      border: none; background: transparent; color: #fff; padding: 6px 10px;
+      border-radius: 9px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .seg-toggle button.active { background: #fff; color: var(--primary); }
+
+    /* Category Chips */
+    .cats-bar {
+      display: flex; align-items: center; gap: 8px; overflow-x: auto;
+      padding: 10px 14px; scrollbar-width: none; flex-shrink: 0; min-height: 50px;
+    }
+    .cats-bar::-webkit-scrollbar { display: none; }
+    .cat-chip {
+      padding: 7px 15px; border-radius: 99px; background: #fff; border: 1px solid #cbd5e1;
+      font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer;
+      white-space: nowrap; line-height: 1.2; flex-shrink: 0;
+    }
+    .cat-chip.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+
+    /* POS 2-Column Product Grid */
+    .pos-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 8px 14px 100px;
+    }
+    .prod-card {
+      background: #fff; border-radius: 18px; padding: 12px; border: 1.5px solid #e2e8f0;
+      display: flex; flex-direction: column; justify-content: space-between;
+      box-shadow: 0 3px 10px rgba(15,23,42,0.04); transition: 0.15s;
+    }
+    .prod-card.in-cart { border-color: var(--primary); background: #f0fdfa; }
+    .prod-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+    .prod-cat { background: #ccfbf1; color: var(--primary-dark); font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 6px; }
+    .prod-stk { font-size: 10px; font-weight: 600; color: #16a34a; }
+    .prod-title { font-weight: 700; font-size: 13px; color: var(--text); line-height: 1.25; margin-bottom: 4px; }
+    .prod-variant { font-size: 11px; color: var(--muted); margin-bottom: 8px; }
+    .prod-price { font-size: 16px; font-weight: 800; color: var(--primary); margin-bottom: 8px; }
+    .btn-add {
+      background: var(--primary); color: #fff; border: none; border-radius: 10px;
+      padding: 8px; font-weight: 700; font-size: 12px; cursor: pointer; width: 100%;
+    }
+    .stepper {
+      display: flex; align-items: center; justify-content: space-between;
+      background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 2px;
+    }
+    .stepper button {
+      width: 28px; height: 28px; border: none; border-radius: 8px; font-weight: 800; cursor: pointer; font-size: 15px;
+    }
+    .stepper .minus { background: #fee2e2; color: #dc2626; }
+    .stepper .plus { background: #ccfbf1; color: var(--primary); }
+    .stepper span { font-weight: 800; font-size: 13px; }
+
+    /* Sticky Bottom Cart Bar */
+    .cart-dock {
+      position: absolute; bottom: 0; left: 0; right: 0; background: #fff;
+      padding: 12px 16px; border-radius: 22px 22px 0 0;
+      box-shadow: 0 -8px 25px rgba(15,23,42,0.12); display: none;
+      align-items: center; justify-content: space-between; z-index: 20;
+    }
+    .cart-dock.show { display: flex; }
+    .btn-checkout {
+      background: linear-gradient(135deg, #0f766e, #0d9488); color: #fff; border: none;
+      padding: 12px 18px; border-radius: 12px; font-weight: 700; font-size: 13px; cursor: pointer;
+    }
+
+    /* Slide-up Checkout Sheet */
+    .sheet-backdrop {
+      position: absolute; inset: 0; background: rgba(15,23,42,0.55); display: none;
+      align-items: flex-end; z-index: 50;
+    }
+    .sheet-backdrop.show { display: flex; }
+    .sheet {
+      background: #fff; width: 100%; border-radius: 26px 26px 0 0; padding: 18px;
+      max-height: 82%; overflow-y: auto; display: flex; flex-direction: column; gap: 10px;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #0f766e, #0d9488); color: #fff; border: none;
+      padding: 13px; border-radius: 12px; font-weight: 700; font-size: 14px; cursor: pointer; width: 100%;
+    }
+    .input-box { width: 100%; padding: 11px 12px; border-radius: 12px; border: 1px solid #cbd5e1; font-size: 13px; }
+    .badge { padding: 3px 9px; border-radius: 99px; font-size: 11px; font-weight: 700; }
+    .badge-ok { background: #dcfce7; color: #166534; }
+    .badge-warn { background: #fef3c7; color: #92400e; }
+    #mapContainer { height: 590px; width: 100%; border-radius: 16px; border: 1px solid #cbd5e1; }
+    .toast {
+      position: absolute; top: 72px; left: 20px; right: 20px; background: #0f172a; color: #fff;
+      padding: 11px 14px; border-radius: 12px; font-size: 12px; font-weight: 600;
+      display: none; z-index: 9999; text-align: center; box-shadow: 0 10px 25px rgba(0,0,0,0.3);
+    }
+  </style>
+</head>
+<body>
+
+<div class="phone">
+  <div class="topbar">
+    <div>
+      <span class="title" id="topTitle">Memon Nimko</span>
+      <span class="sub" id="topSub">Order Booker App</span>
+    </div>
+    <div style="display:flex; gap:6px;">
+      <button class="pill-btn" onclick="toggleOnline()" id="netToggleBtn">● Online</button>
+      <button class="pill-btn" onclick="go('home')" id="backHomeBtn" style="display:none;">Home</button>
+    </div>
+  </div>
+
+  <!-- 1. LOGIN SCREEN -->
+  <div class="screen active" id="screen-login" style="padding:24px; justify-content:center; gap:16px;">
+    <div style="text-align:center;">
+      <div style="width:74px;height:74px;margin:0 auto 12px;border-radius:22px;background:linear-gradient(135deg,#0f766e,#14b8a6);display:flex;align-items:center;justify-content:center;font-size:36px;box-shadow:0 12px 24px rgba(15,118,110,0.28);">🏪</div>
+      <h2 style="margin:0; font-size:22px; color:#0f172a;">Order Booker Portal</h2>
+      <p style="margin:4px 0 0; color:#64748b; font-size:13px;">Sign in to sync your assigned area &amp; start booking</p>
+    </div>
+    <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+      <input class="input-box" type="email" value="ali.booker@memonnimko.com" placeholder="Email" />
+      <input class="input-box" type="password" value="123456" placeholder="Password" />
+      <button class="btn-primary" onclick="doLogin()">Sign In &amp; Sync Area</button>
+    </div>
+    <div style="text-align:center; font-size:12px; color:#64748b;">
+      GPS Live Tracking • Offline Ready • Area Shops Map
+    </div>
+  </div>
+
+  <!-- 2. HOME SCREEN -->
+  <div class="screen" id="screen-home">
+    <div class="hero-panel">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <div>
+          <span style="font-size:12px; opacity:0.85;">Welcome back,</span>
+          <div style="font-size:18px; font-weight:800;">Muhammad Ali</div>
+        </div>
+        <span class="badge" style="background:rgba(255,255,255,0.2); color:#fff;">📍 GPS Live</span>
+      </div>
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <small>Today's Orders</small>
+          <strong id="kpiOrders">1</strong>
+        </div>
+        <div class="kpi-card">
+          <small>Today's Booking</small>
+          <strong id="kpiAmount">Rs 4,560</strong>
+        </div>
+      </div>
+    </div>
+
+    <div style="padding:0 14px 20px; display:flex; flex-direction:column; gap:12px;">
+      <div class="card" style="display:flex; justify-content:space-between; align-items:center; padding:10px 14px;">
+        <span style="font-size:12px; font-weight:600; color:#334155;">Areas: <strong>Gulshan, Saddar</strong></span>
+        <span class="badge badge-ok" id="pendingBadge">Pending Sync: 0</span>
+      </div>
+
+      <div class="card action-tile" onclick="openOrderScreen()">
+        <div class="icon-badge">🛒</div>
+        <div style="flex:1;">
+          <div style="font-weight:700; font-size:15px;">POS Order Booking</div>
+          <div style="font-size:12px; color:#64748b;">Fast product grid, variants &amp; auto-discount</div>
+        </div>
+        <span style="font-size:20px; color:#94a3b8;">›</span>
+      </div>
+
+      <div class="card action-tile" onclick="openMapScreen()">
+        <div class="icon-badge">🗺️</div>
+        <div style="flex:1;">
+          <div style="font-weight:700; font-size:15px;">Area Shops Map (4)</div>
+          <div style="font-size:12px; color:#64748b;">View registered shops in your assigned area</div>
+        </div>
+        <span style="font-size:20px; color:#94a3b8;">›</span>
+      </div>
+
+      <div class="card action-tile" onclick="openOrdersScreen()">
+        <div class="icon-badge">📋</div>
+        <div style="flex:1;">
+          <div style="font-weight:700; font-size:15px;">My Orders &amp; Offline Queue</div>
+          <div style="font-size:12px; color:#64748b;">Track synced &amp; offline pending bookings</div>
+        </div>
+        <span style="font-size:20px; color:#94a3b8;">›</span>
+      </div>
+
+      <button class="btn-primary" style="background:#0f172a;" onclick="syncOffline()">🔄 Sync Offline Orders Now</button>
+    </div>
+  </div>
+
+  <!-- 3. AREA SHOPS MAP SCREEN -->
+  <div class="screen" id="screen-map" style="padding:12px; gap:10px;">
+    <div style="font-size:12px; color:#475569; font-weight:600;">Tap any shop pin to start POS Booking directly:</div>
+    <div id="mapContainer"></div>
+  </div>
+
+  <!-- 4. POS BOOKING SCREEN -->
+  <div class="screen" id="screen-order">
+    <div class="pos-header">
+      <select class="pos-select" id="shopSelect" onchange="renderPos()"></select>
+      <div class="pos-search-row">
+        <input class="pos-search" id="prodSearch" placeholder="🔍 Search nimko, daal, sev..." oninput="renderPos()" />
+        <div class="seg-toggle">
+          <button id="btnCash" class="active" onclick="setPay('cash')">Cash</button>
+          <button id="btnCredit" onclick="setPay('credit')">Credit</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="cats-bar" id="catsBar"></div>
+    <div class="pos-grid" id="posGrid"></div>
+  </div>
+
+  <!-- Sticky Bottom Cart Bar -->
+  <div class="cart-dock" id="cartDock">
+    <div>
+      <div style="font-size:11px; color:#64748b;" id="dockItems">0 items</div>
+      <div style="font-size:18px; font-weight:800; color:#0f766e;" id="dockTotal">Rs 0</div>
+    </div>
+    <button class="btn-checkout" onclick="openCheckoutSheet()">Review &amp; Book →</button>
+  </div>
+
+  <!-- Checkout Review Sheet -->
+  <div class="sheet-backdrop" id="checkoutSheet">
+    <div class="sheet">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong style="font-size:17px;">Confirm Order</strong>
+        <button onclick="closeCheckoutSheet()" style="border:none;background:#f1f5f9;border-radius:99px;width:30px;height:30px;cursor:pointer;">✕</button>
+      </div>
+      <div id="sheetShop" style="font-size:12px; color:#64748b;"></div>
+      <div id="sheetItems" style="display:flex; flex-direction:column; gap:8px; max-height:220px; overflow-y:auto;"></div>
+      <input class="input-box" id="orderNotes" placeholder="Order Notes / Remarks (optional)" />
+      <div style="display:flex; justify-content:space-between; font-size:13px; color:#475569;">
+        <span>Subtotal: <strong id="shSub">Rs 0</strong></span>
+        <span>Discount: <strong id="shDisc">Rs 0</strong></span>
+      </div>
+      <div style="display:flex; justify-content:space-between; font-size:17px; font-weight:800;">
+        <span>Net Payable</span>
+        <span style="color:#0f766e;" id="shNet">Rs 0</span>
+      </div>
+      <button class="btn-primary" onclick="submitOrder()">✓ Submit Booking</button>
+    </div>
+  </div>
+
+  <!-- 5. MY ORDERS SCREEN -->
+  <div class="screen" id="screen-orders" style="padding:14px; gap:10px;">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <strong style="font-size:16px;">Orders History</strong>
+      <button class="pill-btn" style="background:#0f766e;" onclick="syncOffline()">Sync Now</button>
+    </div>
+    <div id="ordersList" style="display:flex; flex-direction:column; gap:10px;"></div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+let isOnline = true;
+let payType = 'cash';
+let activeCat = 'All';
+let mapInstance = null;
+
+const shops = [
+  { id: 1, name: 'Al-Madina General Store', area: 'Gulshan', discount: 5, lat: 24.9204, lng: 67.0920, bal: 12500 },
+  { id: 2, name: 'Bismillah Super Mart', area: 'Gulshan', discount: 3, lat: 24.9150, lng: 67.0810, bal: 0 },
+  { id: 3, name: 'Karachi Bakers & Nimko', area: 'Saddar', discount: 4, lat: 24.8569, lng: 67.0285, bal: 8200 },
+  { id: 4, name: 'Saddar Cash & Carry', area: 'Saddar', discount: 6, lat: 24.8615, lng: 67.0190, bal: 4000 },
+];
+
+const products = [
+  { id: 1, name: 'Special Mix Nimko', variant: '500g Pack', cat: 'Nimko', price: 320, stock: 120 },
+  { id: 2, name: 'Daal Moth Classic', variant: '1 KG Pack', cat: 'Daal', price: 600, stock: 85 },
+  { id: 3, name: 'Spicy Barik Sev', variant: '250g Pack', cat: 'Sev', price: 180, stock: 210 },
+  { id: 4, name: 'Roasted Salted Peanuts', variant: '500g Pack', cat: 'Nuts', price: 350, stock: 64 },
+  { id: 5, name: 'Bombay Mix Nimko', variant: '1 KG Pack', cat: 'Nimko', price: 590, stock: 95 },
+  { id: 6, name: 'Khatta Meetha Mix', variant: '500g Pack', cat: 'Nimko', price: 310, stock: 140 },
+];
+
+let cart = {}; // productId -> { ...product, qty, to }
+let orders = [
+  { no: 'BK-0104', shop: 'Al-Madina General Store', total: 4560, status: 'booked', offline: false }
+];
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.innerText = msg; t.style.display = 'block';
+  setTimeout(() => t.style.display = 'none', 2400);
+}
+
+function go(name) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById('screen-' + name).classList.add('active');
+  document.getElementById('backHomeBtn').style.display = (name === 'login' || name === 'home') ? 'none' : 'inline-block';
+  document.getElementById('cartDock').classList.toggle('show', name === 'order' && Object.keys(cart).length > 0);
+  const titles = { login: 'Memon Nimko', home: 'Memon Nimko', map: 'Area Shops Map', order: 'POS Order Booking', orders: 'My Orders' };
+  document.getElementById('topTitle').innerText = titles[name] || 'Memon Nimko';
+}
+
+function doLogin() {
+  showToast('Synced 4 Area Shops & 6 Products!');
+  go('home');
+  updateKPIs();
+}
+
+function toggleOnline() {
+  isOnline = !isOnline;
+  const btn = document.getElementById('netToggleBtn');
+  btn.innerText = isOnline ? '● Online' : '○ Offline';
+  btn.classList.toggle('offline', !isOnline);
+  showToast(isOnline ? 'Online Mode Active' : 'Offline Mode — Orders save locally');
+}
+
+function setPay(type) {
+  payType = type;
+  document.getElementById('btnCash').classList.toggle('active', type === 'cash');
+  document.getElementById('btnCredit').classList.toggle('active', type === 'credit');
+}
+
+function updateKPIs() {
+  const pending = orders.filter(o => o.offline).length;
+  const sum = orders.reduce((a, o) => a + o.total, 0);
+  document.getElementById('pendingBadge').innerText = 'Pending Sync: ' + pending;
+  document.getElementById('kpiOrders').innerText = orders.length;
+  document.getElementById('kpiAmount').innerText = 'Rs ' + sum.toLocaleString();
+}
+
+function openMapScreen() {
+  go('map');
+  setTimeout(() => {
+    if (!mapInstance) {
+      mapInstance = L.map('mapContainer').setView([24.89, 67.05], 12);
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+        subdomains: 'abcd',
+        maxZoom: 19
+      }).addTo(mapInstance);
+      shops.forEach(s => {
+        L.marker([s.lat, s.lng]).addTo(mapInstance)
+          .bindPopup(`<b>${s.name}</b><br>Area: ${s.area}<br>Bal: Rs ${s.bal}<br><button onclick="openOrderScreen(${s.id})" style="margin-top:6px;padding:5px 10px;background:#0f766e;color:#fff;border:none;border-radius:8px;cursor:pointer;font-weight:600;">POS Book Order</button>`);
+      });
+    } else {
+      mapInstance.invalidateSize();
+    }
+  }, 100);
+}
+
+function openOrderScreen(shopId = null) {
+  const ss = document.getElementById('shopSelect');
+  ss.innerHTML = shops.map(s => `<option value="${s.id}">${s.name} (${s.area}) • ${s.discount}% Off</option>`).join('');
+  if (shopId) ss.value = shopId;
+  cart = {};
+  activeCat = 'All';
+  renderCats();
+  renderPos();
+  go('order');
+}
+
+function renderCats() {
+  const cats = ['All', 'Nimko', 'Daal', 'Sev', 'Nuts'];
+  document.getElementById('catsBar').innerHTML = cats.map(c =>
+    `<button class="cat-chip ${activeCat === c ? 'active' : ''}" onclick="activeCat='${c}';renderCats();renderPos();">${c}</button>`
+  ).join('');
+}
+
+function renderPos() {
+  const q = (document.getElementById('prodSearch').value || '').toLowerCase();
+  const list = products.filter(p => (activeCat === 'All' || p.cat === activeCat) && p.name.toLowerCase().includes(q));
+
+  document.getElementById('posGrid').innerHTML = list.map(p => {
+    const qty = cart[p.id]?.qty || 0;
+    return `
+      <div class="prod-card ${qty > 0 ? 'in-cart' : ''}">
+        <div>
+          <div class="prod-top">
+            <span class="prod-cat">${p.cat}</span>
+            <span class="prod-stk">Stk: ${p.stock}</span>
+          </div>
+          <div class="prod-title">${p.name}</div>
+          <div class="prod-variant">${p.variant}</div>
+        </div>
+        <div>
+          <div class="prod-price">Rs ${p.price}</div>
+          ${qty === 0
+            ? `<button class="btn-add" onclick="updCart(${p.id}, 1)">+ Add</button>`
+            : `<div class="stepper">
+                 <button class="minus" onclick="updCart(${p.id}, -1)">−</button>
+                 <span>${qty}</span>
+                 <button class="plus" onclick="updCart(${p.id}, 1)">+</button>
+               </div>`
+          }
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  updateDock();
+}
+
+function updCart(id, delta) {
+  const p = products.find(x => x.id === id);
+  const next = (cart[id]?.qty || 0) + delta;
+  if (next <= 0) delete cart[id];
+  else cart[id] = { ...p, qty: next, to: 0 };
+  renderPos();
+}
+
+function calcTotals() {
+  const shop = shops.find(s => s.id == document.getElementById('shopSelect').value) || shops[0];
+  const sub = Object.values(cart).reduce((a, c) => a + (c.qty * c.price), 0);
+  const disc = Math.round((sub * shop.discount) / 100);
+  return { shop, sub, disc, net: sub - disc };
+}
+
+function updateDock() {
+  const count = Object.keys(cart).length;
+  const dock = document.getElementById('cartDock');
+  const isOrderScreen = document.getElementById('screen-order').classList.contains('active');
+  dock.classList.toggle('show', isOrderScreen && count > 0);
+  const { net } = calcTotals();
+  document.getElementById('dockItems').innerText = `${count} product(s) selected`;
+  document.getElementById('dockTotal').innerText = `Rs ${net.toLocaleString()}`;
+}
+
+function openCheckoutSheet() {
+  const { shop, sub, disc, net } = calcTotals();
+  document.getElementById('sheetShop').innerText = `${shop.name} (${shop.area}) • ${payType.toUpperCase()}`;
+  document.getElementById('sheetItems').innerHTML = Object.values(cart).map(c => `
+    <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f1f5f9;font-size:13px;">
+      <div><strong>${c.name}</strong><br><span style="color:#64748b;font-size:11px;">${c.qty} × Rs ${c.price}</span></div>
+      <strong>Rs ${(c.qty * c.price).toLocaleString()}</strong>
+    </div>
+  `).join('');
+  document.getElementById('shSub').innerText = 'Rs ' + sub.toLocaleString();
+  document.getElementById('shDisc').innerText = `Rs ${disc.toLocaleString()} (${shop.discount}%)`;
+  document.getElementById('shNet').innerText = 'Rs ' + net.toLocaleString();
+  document.getElementById('checkoutSheet').classList.add('show');
+}
+
+function closeCheckoutSheet() {
+  document.getElementById('checkoutSheet').classList.remove('show');
+}
+
+function submitOrder() {
+  const { shop, net } = calcTotals();
+  orders.unshift({
+    no: isOnline ? 'BK-' + (105 + orders.length) : 'OFFLINE-' + (orders.length + 1),
+    shop: shop.name,
+    total: net,
+    status: isOnline ? 'booked' : 'pending_sync',
+    offline: !isOnline
+  });
+  closeCheckoutSheet();
+  cart = {};
+  updateKPIs();
+  showToast(isOnline ? 'Order Booked Online!' : 'Saved Offline! Auto-syncs when online.');
+  go('home');
+}
+
+function openOrdersScreen() {
+  document.getElementById('ordersList').innerHTML = orders.map(o => `
+    <div class="card" style="display:flex; justify-content:space-between; align-items:center;">
+      <div>
+        <div style="font-weight:700; font-size:14px;">${o.no} — ${o.shop}</div>
+        <div style="margin-top:4px;">
+          <span class="badge ${o.offline ? 'badge-warn' : 'badge-ok'}">${o.offline ? 'Pending Offline Sync' : 'Synced (' + o.status + ')'}</span>
+        </div>
+      </div>
+      <strong style="color:#0f766e; font-size:15px;">Rs ${o.total.toLocaleString()}</strong>
+    </div>
+  `).join('');
+  go('orders');
+}
+
+function syncOffline() {
+  if (!isOnline) return showToast('You are Offline! Switch to Online to sync.');
+  let count = 0;
+  orders.forEach(o => {
+    if (o.offline) { o.offline = false; o.status = 'booked'; o.no = 'BK-' + Math.floor(110 + Math.random()*90); count++; }
+  });
+  updateKPIs();
+  showToast(count ? `Synced ${count} offline order(s)!` : 'All orders already synced.');
+  if (document.getElementById('screen-orders').classList.contains('active')) openOrdersScreen();
+}
+</script>
+</body>
+</html>
