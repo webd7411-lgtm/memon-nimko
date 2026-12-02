@@ -152,7 +152,10 @@
 .szc{border:2px solid #e0e4ef;border-radius:11px;padding:12px 8px;cursor:pointer;text-align:center;transition:.18s;position:relative}
 .szc:hover{border-color:#0f766e;transform:translateY(-2px);box-shadow:0 4px 12px rgba(15,118,110,.15)}
 .szc.sel{border-color:#0f766e;background:#f0fdf4}
-.szc.sel::after{content:'✓';position:absolute;top:4px;right:7px;color:#0f766e;font-weight:900;font-size:13px}
+.szc.sel::after{content:'✓';position:absolute;top:4px;right:7px;color:#0f766e;font-weight:900;font-size:13px;z-index:2;background:#fff;border-radius:50%;width:18px;height:18px;line-height:18px;box-shadow:0 1px 4px rgba(0,0,0,.15)}
+.sz-img-wrap{width:100%;height:72px;border-radius:8px;overflow:hidden;background:#f8fafc;border:1px solid #e2e8f0;margin-bottom:7px;display:flex;align-items:center;justify-content:center}
+.sz-img{width:100%;height:100%;object-fit:cover;display:block}
+.sz-img-placeholder{font-size:26px;color:#94a3b8;display:flex;align-items:center;justify-content:center;width:100%;height:100%}
 .slabel{font-size:13px;font-weight:700;color:#2d3748}
 .sprice{font-size:14px;font-weight:900;color:#0f766e;margin-top:3px}
 .sstk{font-size:10px;color:#999;margin-top:2px}
@@ -295,7 +298,7 @@
         <div class="pos-brand">🎂 {{ shop_name() }}</div>
         <div class="srchwrap">
             <i class="la la-barcode" style="font-size:18px; color:#0f766e;"></i>
-            <input type="text" id="posSearch" placeholder="Search item or scan barcode (F2)…" autocomplete="off">
+            <input type="text" id="posSearch" placeholder="Search item, group code or scan barcode (F2)…" autocomplete="off">
         </div>
         <button type="button" class="btn-cls btn-scanner" style="background:#0f766e; color:#fff; border:none; margin-right: 4px;" onclick="openCameraScanner()" title="Open Live Camera Barcode Scanner (F3)"><i class="la la-camera"></i> <span>📷 Scan</span></button>
         <button type="button" class="btn-cls" style="background:#8e44ad; color:#fff; border:none; margin-right: 8px;" onclick="openExchangeModal()"><i class="la la-refresh"></i> <span>🔄 Exchange</span></button>
@@ -1465,8 +1468,13 @@ function renderSizes(variants) {
         const c = document.createElement('div');
         c.className = 'szc' + (v.is_default ? ' sel' : '');
         const stkTxt = v.stock > 0 ? ('Stk:' + fmtStk(v.stock, curProd.unit_type)) : 'Low/Out';
+        const varImg = v.image || (curProd && curProd.image) || '';
+        const imgHtml = varImg
+            ? '<div class="sz-img-wrap"><img src="' + varImg + '" alt="" class="sz-img" onerror="this.outerHTML=\'<div class=\\\'sz-img-placeholder\\\'><i class=\\\'la la-image\\\'></i></div>\'"></div>'
+            : '<div class="sz-img-wrap"><div class="sz-img-placeholder"><i class="la la-image"></i></div></div>';
         c.innerHTML =
-            '<div class="slabel">' + (v.size_label || v.name || '') + '</div>'
+            imgHtml
+            + '<div class="slabel">' + (v.size_label || v.name || '') + '</div>'
             + '<div class="sprice">Rs ' + fmt(v.price) + '</div>'
             + '<div class="sstk">' + stkTxt + '</div>';
 
@@ -1576,6 +1584,7 @@ function addToOrder() {
         cart[idx].disc   = disc;
     } else {
         // New product OR different size → new row
+        const selectedVar = (selVarI !== null && p.variants && p.variants[selVarI]) ? p.variants[selVarI] : null;
         cart.push({
             id:     p.id,
             name:   p.item_name,
@@ -1584,10 +1593,10 @@ function addToOrder() {
             qty:    qty,
             disc:   disc,
             note:   p.note || '',
-            image:  p.image || '',
+            image:  (selectedVar && selectedVar.image) ? selectedVar.image : (p.image || ''),
             unitId: p.unit_id || '',
             label:  label,
-            variantId: (selVarI !== null && p.variants && p.variants[selVarI]) ? p.variants[selVarI].id : null
+            variantId: selectedVar ? selectedVar.id : null
         });
     }
 

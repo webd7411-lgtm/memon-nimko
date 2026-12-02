@@ -674,6 +674,7 @@ class SaleController extends Controller
                         'original_price'   => (float)($v->price ?: $p->price),
                         'stock'            => $stk,
                         'category_id'      => $p->category_id,
+                        'image'            => $v->image ?: $p->image,
                     ];
                 }
             } else {
@@ -701,6 +702,7 @@ class SaleController extends Controller
                     'original_price'   => (float)$p->price,
                     'stock'            => $stk,
                     'category_id'      => $p->category_id,
+                    'image'            => $p->image,
                 ];
             }
         }
@@ -824,13 +826,19 @@ class SaleController extends Controller
             }], 'qty');
 
         if ($q !== '') {
-            $query->where(function ($sub) use ($q) {
+            $cleanQ = trim($q, " ,\t\n\r\0\x0B");
+            $query->where(function ($sub) use ($q, $cleanQ) {
                 $sub->where('item_name', 'like', "%{$q}%")
                     ->orWhere('item_code', 'like', "%{$q}%")
                     ->orWhere('barcode_path', 'like', "%{$q}%")
-                    ->orWhereHas('variants', function($vq) use ($q) {
+                    ->orWhereHas('variants', function($vq) use ($q, $cleanQ) {
                         $vq->where('barcode_path', 'like', "%{$q}%")
-                           ->orWhere('variant_name', 'like', "%{$q}%");
+                           ->orWhere('variant_name', 'like', "%{$q}%")
+                           ->orWhere('size_label', 'like', "%{$q}%")
+                           ->orWhere('group_code', 'like', "%{$q}%");
+                        if ($cleanQ !== '') {
+                            $vq->orWhereGroupCode($cleanQ);
+                        }
                     });
             });
         }
@@ -860,7 +868,8 @@ class SaleController extends Controller
 
             $stock    = (float) ($product->total_stock ?? 0);
             $defVar   = $product->variants->firstWhere('is_default', true) ?? $product->variants->first();
-            $imageUrl = $this->resolveProductImageUrl($defVar?->image, $product->image);
+            $anyVarImg = $product->variants->first(fn($v) => !empty($v->image))?->image;
+            $imageUrl = $this->resolveProductImageUrl($defVar?->image ?: $anyVarImg, $product->image);
 
             return [
                 'id'               => $product->id,
@@ -920,7 +929,8 @@ class SaleController extends Controller
             }
             $stock    = (float) ($product->total_stock ?? 0);
             $defVar   = $product->variants->firstWhere('is_default', true) ?? $product->variants->first();
-            $imageUrl = $this->resolveProductImageUrl($defVar?->image, $product->image);
+            $anyVarImg = $product->variants->first(fn($v) => !empty($v->image))?->image;
+            $imageUrl = $this->resolveProductImageUrl($defVar?->image ?: $anyVarImg, $product->image);
             return [
                 'id'               => $product->id,
                 'item_name'        => $product->item_name,
@@ -1019,8 +1029,18 @@ class SaleController extends Controller
     private function resolveProductImageUrl(?string $primaryImage, ?string $fallbackImage = null): ?string
     {
         foreach ([$primaryImage, $fallbackImage] as $img) {
-            if ($img && is_file(public_path('uploads/products/' . $img))) {
-                return asset('uploads/products/' . $img);
+            if (!$img) continue;
+            $clean = trim((string) $img);
+            if ($clean === '') continue;
+            if (preg_match('#^https?://#i', $clean)) {
+                return $clean;
+            }
+            $clean = ltrim($clean, '/');
+            if (str_starts_with($clean, 'uploads/products/')) {
+                $clean = substr($clean, strlen('uploads/products/'));
+            }
+            if ($clean !== '' && is_file(public_path('uploads/products/' . $clean))) {
+                return asset('uploads/products/' . $clean);
             }
         }
         return null;
@@ -1109,69 +1129,28 @@ class SaleController extends Controller
 
         $branchId = active_branch_id();
 
-        // 1. Exact match in ProductVariant (Variant Barcode or Variant ID)
+        // 1. Exact match in ProductVariant (Variant Barcode)
         $variant = ProductVariant::with(['product.brand', 'product.category_relation', 'product.activeDiscount'])
-            ->where(function ($q) use ($barcode) {
-                $q->where('barcode_path', $barcode)
-                  ->orWhere('id', $barcode);
-            })
+            ->where('barcode_path', $barcode)
             ->whereHas('product')
             ->first();
 
         if ($variant && $variant->product) {
-            $product = $variant->product;
-            $isKg    = strtolower($product->unit_type ?? '') === 'kg';
-
-            // Calculate stock consistently using unified method
-            $stock = $product->getBranchStock($variant->id, $branchId);
-
-            // Price & discount
-            $rawPrice = (float) $variant->price;
-            $price = $rawPrice;
-            $discPercent = 0;
-            if ($product->activeDiscount) {
-                $discPercent = (float) $product->activeDiscount->discount_percentage;
-                $price = (float) ($product->activeDiscount->final_price ?? $rawPrice);
-            }
-
-            $variantTitle = $variant->size_label ?: $variant->variant_name;
-            $displayLabel = $product->item_name . ' (' . $variantTitle . ')';
-
-            $imageUrl = $this->resolveProductImageUrl($variant->image, $product->image);
-
+            $itemPayload = $this->formatScannedProductItem($variant->product, $variant, $branchId);
             return response()->json([
                 'success' => true,
                 'found'   => true,
                 'type'    => 'variant',
-                'item'    => [
-                    'id'               => $product->id,
-                    'variant_id'       => $variant->id,
-                    'product_id'       => $product->id,
-                    'name'             => $product->item_name,
-                    'code'             => $product->item_code ?: $variant->barcode_path,
-                    'barcode'          => $variant->barcode_path,
-                    'label'            => $displayLabel,
-                    'variant_name'     => $variantTitle,
-                    'price'            => $price,
-                    'original_price'   => $rawPrice,
-                    'qty'              => 1,
-                    'disc'             => $discPercent,
-                    'note'             => $product->note ?? '',
-                    'image'            => $imageUrl,
-                    'unit_id'          => $product->unit_id,
-                    'unit_type'        => $product->unit_type ?? 'piece',
-                    'stock'            => $stock,
-                ],
-                'message' => "{$product->item_name} ({$variantTitle}) added to cart!"
+                'item'    => $itemPayload,
+                'message' => "{$itemPayload['label']} added to cart!"
             ]);
         }
 
-        // 2. Search in Product (Main Product Barcode or Item Code or ID)
+        // 2. Search in Product (Main Product Barcode or Item Code)
         $product = Product::with(['brand', 'variants', 'activeDiscount', 'category_relation'])
             ->where(function ($q) use ($barcode) {
                 $q->where('barcode_path', $barcode)
-                  ->orWhere('item_code', $barcode)
-                  ->orWhere('id', $barcode);
+                  ->orWhere('item_code', $barcode);
             })
             ->first();
 
@@ -1215,6 +1194,40 @@ class SaleController extends Controller
                 'items'      => $items,
                 'message'    => count($items) . " items loaded for Group Code [{$cleanGroup}]!"
             ]);
+        }
+
+        // 4. Fallback: numeric ID match on ProductVariant or Product (after group code so numeric group codes are never shadowed)
+        if (ctype_digit($barcode)) {
+            $variantById = ProductVariant::with(['product.brand', 'product.category_relation', 'product.activeDiscount'])
+                ->where('id', (int) $barcode)
+                ->whereHas('product')
+                ->first();
+            if ($variantById && $variantById->product) {
+                $itemPayload = $this->formatScannedProductItem($variantById->product, $variantById, $branchId);
+                return response()->json([
+                    'success' => true,
+                    'found'   => true,
+                    'type'    => 'variant',
+                    'item'    => $itemPayload,
+                    'message' => "{$itemPayload['label']} added to cart!"
+                ]);
+            }
+
+            $productById = Product::with(['brand', 'variants', 'activeDiscount', 'category_relation'])
+                ->find((int) $barcode);
+            if ($productById) {
+                $variant = ($productById->variants && $productById->variants->count() > 0)
+                    ? ($productById->variants->firstWhere('is_default', true) ?? $productById->variants->first())
+                    : null;
+                $itemPayload = $this->formatScannedProductItem($productById, $variant, $branchId);
+                return response()->json([
+                    'success' => true,
+                    'found'   => true,
+                    'type'    => $variant ? 'variant' : 'product',
+                    'item'    => $itemPayload,
+                    'message' => "{$itemPayload['label']} added to cart!"
+                ]);
+            }
         }
 
         // 4. Search in ProductDiscount by discount_code
@@ -1391,6 +1404,8 @@ class SaleController extends Controller
                         'unit_type'        => $p->unit_type ?: 'piece',
                         'item_code'        => $p->item_code,
                         'barcode'          => $v->barcode_path ?: $p->barcode_path ?: $p->item_code,
+                        'group_code'       => $v->group_code,
+                        'group_codes'      => $v->group_codes,
                         'brand'            => $p->brand?->name,
                         'unit_id'          => $p->unit_id,
                         'note'             => $p->note,
@@ -1403,6 +1418,7 @@ class SaleController extends Controller
                         'discount_percent' => 0,
                         'discount_amount'  => 0,
                         'has_discount'     => false,
+                        'image'            => $v->image ?: $p->image,
                     ]);
                 }
             } else {
@@ -1436,6 +1452,7 @@ class SaleController extends Controller
                     'discount_percent' => $p->activeDiscount?->discount_percentage ?? 0,
                     'discount_amount'  => $p->activeDiscount?->total_discount ?? 0,
                     'has_discount'     => $p->activeDiscount ? true : false,
+                    'image'            => $p->image,
                 ]);
             }
         }
@@ -1466,6 +1483,8 @@ class SaleController extends Controller
                 'unit_type'        => $p->unit_type ?: 'piece',
                 'item_code'        => $p->item_code,
                 'barcode'          => $v->barcode_path ?: $p->barcode_path ?: $p->item_code,
+                'group_code'       => $v->group_code,
+                'group_codes'      => $v->group_codes,
                 'brand'            => $p->brand?->name,
                 'unit_id'          => $p->unit_id,
                 'note'             => $p->note,
@@ -1478,6 +1497,7 @@ class SaleController extends Controller
                 'discount_percent' => 0,
                 'discount_amount'  => 0,
                 'has_discount'     => false,
+                'image'            => $v->image ?: $p->image,
             ]);
         }
 
@@ -3966,6 +3986,7 @@ class SaleController extends Controller
                         'original_price'   => (float)($v->price ?: $p->price),
                         'stock'            => $stk,
                         'category_id'      => $p->category_id,
+                        'image'            => $v->image ?: $p->image,
                     ];
                 }
             } else {
@@ -3993,6 +4014,7 @@ class SaleController extends Controller
                     'original_price'   => (float)$p->price,
                     'stock'            => $stk,
                     'category_id'      => $p->category_id,
+                    'image'            => $p->image,
                 ];
             }
         }
@@ -4094,6 +4116,7 @@ class SaleController extends Controller
                 'disc_val'       => $discVal,
                 'disc_type'      => $discType,
                 'total'          => floatval($totals[$index] ?? ($lineSubtotal - $disc)),
+                'image'          => ($variant && $variant->image) ? $variant->image : ($product->image ?? null),
             ];
         }
 

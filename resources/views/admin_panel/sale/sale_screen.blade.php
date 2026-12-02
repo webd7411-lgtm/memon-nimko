@@ -437,6 +437,81 @@
     font-weight: 600;
     color: #64748b;
 }
+.ss-qp-img {
+    width: 38px;
+    height: 38px;
+    object-fit: cover;
+    border-radius: 5px;
+    border: 1px solid #e2e8f0;
+    margin: 0 auto 4px auto;
+    display: block;
+    background: #f8fafc;
+}
+
+/* Row Product Image Cell */
+.row-img-col {
+    width: 64px;
+    text-align: center;
+    background: #ffffff;
+}
+.ss-row-img-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 48px;
+    padding: 2px;
+}
+.ss-row-img {
+    width: 44px;
+    height: 44px;
+    object-fit: cover;
+    border-radius: 5px;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    cursor: pointer;
+    transition: transform 0.15s ease;
+}
+.ss-row-img:hover {
+    transform: scale(1.15);
+    border-color: #0f766e;
+}
+.ss-row-img-placeholder {
+    width: 44px;
+    height: 44px;
+    border-radius: 5px;
+    border: 1px dashed #cbd5e1;
+    background: #f8fafc;
+    color: #94a3b8;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+}
+.ss-prod-item-img {
+    width: 34px;
+    height: 34px;
+    object-fit: cover;
+    border-radius: 5px;
+    border: 1px solid #e2e8f0;
+    background: #f8fafc;
+    flex-shrink: 0;
+    margin-right: 9px;
+}
+.ss-prod-item-img-placeholder {
+    width: 34px;
+    height: 34px;
+    border-radius: 5px;
+    border: 1px dashed #cbd5e1;
+    background: #f8fafc;
+    color: #94a3b8;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    flex-shrink: 0;
+    margin-right: 9px;
+}
 
 /* ==========================================================================
    EXCEL SPREADSHEET STYLE DATA GRID TABLE (FLUSH & ZERO CELL SPACING)
@@ -545,7 +620,7 @@
     border: 1px solid #cbd5e1 !important;
     font-size: 12.5px;
     position: relative;
-    height: 33px;
+    height: 48px;
 }
 
 .excel-cell-idx {
@@ -559,7 +634,7 @@
 .ss-excel-input {
     width: 100%;
     height: 100%;
-    min-height: 33px;
+    min-height: 48px;
     padding: 2px 6px;
     font-size: 12.5px;
     font-weight: 600;
@@ -1135,12 +1210,15 @@
         content: "Item #";
         margin-right: 1px;
     }
-    .ss-excel-table tbody tr.ss-grid-row td:nth-child(10) {
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(11) {
         grid-column: 2 / 3 !important;
         grid-row: 1 !important;
         justify-self: end !important;
         display: inline-flex !important;
         align-items: center !important;
+    }
+    .ss-excel-table tbody tr.ss-grid-row td.row-img-col {
+        display: none !important;
     }
     .ss-excel-table tbody tr.ss-grid-row .ss-btn-del-row {
         width: auto !important;
@@ -1225,21 +1303,21 @@
     /* Row 4: Qty & Price */
     .ss-excel-table tbody tr.ss-grid-row td:nth-child(4),
     .ss-excel-table tbody tr.ss-grid-row td:nth-child(6),
-    .ss-excel-table tbody tr.ss-grid-row td:nth-child(7),
-    .ss-excel-table tbody tr.ss-grid-row td:nth-child(8) {
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(8),
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(9) {
         display: flex !important;
         flex-direction: column !important;
         align-items: stretch !important;
     }
     .ss-excel-table tbody tr.ss-grid-row td:nth-child(4) { grid-column: 1 / 2 !important; grid-row: 4 !important; }
     .ss-excel-table tbody tr.ss-grid-row td:nth-child(6) { grid-column: 2 / 3 !important; grid-row: 4 !important; }
-    .ss-excel-table tbody tr.ss-grid-row td:nth-child(7) { grid-column: 1 / 2 !important; grid-row: 5 !important; }
-    .ss-excel-table tbody tr.ss-grid-row td:nth-child(8) { grid-column: 2 / 3 !important; grid-row: 5 !important; }
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(8) { grid-column: 1 / 2 !important; grid-row: 5 !important; }
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(9) { grid-column: 2 / 3 !important; grid-row: 5 !important; }
 
     .ss-excel-table tbody tr.ss-grid-row td:nth-child(4)::before,
     .ss-excel-table tbody tr.ss-grid-row td:nth-child(6)::before,
-    .ss-excel-table tbody tr.ss-grid-row td:nth-child(7)::before,
-    .ss-excel-table tbody tr.ss-grid-row td:nth-child(8)::before {
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(8)::before,
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(9)::before {
         font-size: 10px;
         font-weight: 700;
         color: #64748b;
@@ -1249,12 +1327,12 @@
     }
     .ss-excel-table tbody tr.ss-grid-row td:nth-child(4)::before { content: "Qty"; }
     .ss-excel-table tbody tr.ss-grid-row td:nth-child(6)::before { content: "Price (Rs)"; }
-    .ss-excel-table tbody tr.ss-grid-row td:nth-child(7)::before { content: "Trade Offer"; }
-    .ss-excel-table tbody tr.ss-grid-row td:nth-child(8)::before { content: "Discount"; }
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(8)::before { content: "Trade Offer"; }
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(9)::before { content: "Discount"; }
 
     .ss-excel-table tbody tr.ss-grid-row td:nth-child(4) .ss-excel-input,
     .ss-excel-table tbody tr.ss-grid-row td:nth-child(6) .ss-excel-input,
-    .ss-excel-table tbody tr.ss-grid-row td:nth-child(7) .ss-excel-input {
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(8) .ss-excel-input {
         height: 36px !important;
         min-height: 36px !important;
         border: 1.5px solid #cbd5e1 !important;
@@ -1288,7 +1366,7 @@
     }
 
     /* Row 6: Line Amount Summary Bar */
-    .ss-excel-table tbody tr.ss-grid-row td:nth-child(9) {
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(10) {
         grid-column: 1 / -1 !important;
         grid-row: 6 !important;
         display: flex !important;
@@ -1300,13 +1378,13 @@
         padding: 6px 10px !important;
         margin-top: 2px !important;
     }
-    .ss-excel-table tbody tr.ss-grid-row td:nth-child(9)::before {
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(10)::before {
         content: "Item Amount:";
         font-size: 11.5px;
         font-weight: 700;
         color: #0f766e;
     }
-    .ss-excel-table tbody tr.ss-grid-row td:nth-child(9) .row-amount {
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(10) .row-amount {
         height: auto !important;
         min-height: 0 !important;
         border: none !important;
@@ -1562,7 +1640,11 @@
                                      data-price="{{ $price }}"
                                      data-stock="{{ $stk }}"
                                      data-unit="{{ $p->unit_type ?? 'piece' }}"
+                                     data-image="{{ $p->image ?? '' }}"
                                      data-variants="{{ json_encode($p->variants) }}">
+                                     @if($p->image)
+                                         <img src="{{ asset('uploads/products/' . $p->image) }}" alt="{{ $p->item_name }}" class="ss-qp-img" loading="lazy">
+                                     @endif
                                      <div class="ss-qp-name">{{ $p->item_name }}</div>
                                      <div class="ss-qp-price">Rs. {{ number_format($price, 0) }}</div>
                                      <div class="ss-qp-stock"><i class="fas fa-boxes me-1"></i>{{ $stk }} in stock</div>
@@ -1579,11 +1661,12 @@
                             <thead>
                                 <tr>
                                     <th style="width: 36px;">#</th>
-                                    <th style="width: 42%;">PRODUCT</th>
-                                    <th style="width: 75px;">STOCK</th>
-                                    <th style="width: 80px;">QTY</th>
-                                    <th style="width: 90px;">SIZE</th>
-                                    <th style="width: 95px;">PRICE</th>
+                                    <th style="width: 38%;">PRODUCT</th>
+                                    <th style="width: 70px;">STOCK</th>
+                                    <th style="width: 75px;">QTY</th>
+                                    <th style="width: 85px;">SIZE</th>
+                                    <th style="width: 90px;">PRICE</th>
+                                    <th style="width: 64px;" class="text-center">IMG</th>
                                     <th style="width: 75px;" class="text-center" title="Trade Offer (Free / Scheme Qty)">T.O</th>
                                     <th style="width: 130px;">DISCOUNT</th>
                                     <th style="width: 115px;">AMOUNT</th>
@@ -1855,6 +1938,12 @@ $(document).ready(function() {
             return exactMatch;
         }
 
+        // 1b. Exact group code match returns all variants in that group
+        const groupMatches = findLocalGroupMatches(cleanQ);
+        if (groupMatches.length) {
+            return groupMatches;
+        }
+
         // 2. Multi-word keyword matching across name, code, barcode, group_code, brand, size
         return window.POS_CATALOG.filter(item => {
             const name = (item.item_name || '').toLowerCase();
@@ -1947,12 +2036,38 @@ $(document).ready(function() {
         };
     }
 
+    const PRODUCT_IMG_BASE = "{{ asset('uploads/products') }}/";
+
+    function getProductImageUrl(img) {
+        if (!img) return '';
+        let clean = String(img).trim();
+        if (!clean) return '';
+        if (clean.startsWith('http://') || clean.startsWith('https://') || clean.startsWith('/') || clean.startsWith('data:')) {
+            return clean;
+        }
+        if (clean.startsWith('uploads/products/')) {
+            clean = clean.slice('uploads/products/'.length);
+        }
+        return PRODUCT_IMG_BASE + clean;
+    }
+
+    function renderRowImageHtml(img, name) {
+        const url = getProductImageUrl(img);
+        if (!url) {
+            return '<div class="ss-row-img-wrap"><div class="ss-row-img-placeholder" title="No Image"><i class="fas fa-image"></i></div></div>';
+        }
+        const safeUrl = escapeHtml(url);
+        const safeName = escapeHtml(name || 'Product');
+        return `<div class="ss-row-img-wrap"><img src="${safeUrl}" alt="${safeName}" title="${safeName}" class="ss-row-img" onerror="this.outerHTML='<div class=\\'ss-row-img-placeholder\\' title=\\'Image not found\\'><i class=\\'fas fa-image\\'></i></div>'"></div>`;
+    }
+
     function createRowHtml(item) {
         rowCounter++;
         const id         = item ? (item.product_id || item.id || '') : '';
         const variantId  = item ? (item.variant_id || '') : '';
         const name       = item ? (item.item_name || item.base_name || item.name || '') : '';
         const code       = item ? (item.code || item.item_code || item.barcode || '') : '';
+        const image      = item ? (item.image || '') : '';
         const hasItem    = !!id;
         const stockVal   = item ? parseFloat(item.stock !== undefined ? item.stock : 0) : 0;
         const stockDisplay = hasItem ? stockVal : '-';
@@ -2023,6 +2138,7 @@ $(document).ready(function() {
                 <td class="excel-cell">
                     <input type="number" step="any" min="0" name="price[]" class="ss-excel-input text-end row-price" value="${price.toFixed(2)}" data-orig-price="${origPrice}">
                 </td>
+                <td class="excel-cell text-center row-img-col">${renderRowImageHtml(image, name)}</td>
                 <td class="excel-cell">
                     <input type="number" step="any" min="0" name="trade_offer[]" class="ss-excel-input text-center row-trade-offer" value="${tradeOffer > 0 ? tradeOffer : ''}" placeholder="0" title="Trade Offer (Free Qty)">
                 </td>
@@ -2106,6 +2222,7 @@ $(document).ready(function() {
         $row.find('.row-color').val('-');
 
         $row.find('.ss-prod-search-input').val('');
+        $row.find('.row-img-col').html(renderRowImageHtml('', ''));
         $row.find('.row-stock-badge').text('-').removeClass('text-success text-danger').addClass('text-muted');
         $row.find('.row-qty').val('1');
         $row.find('.row-size-col').text('-');
@@ -2129,6 +2246,7 @@ $(document).ready(function() {
         const variantId  = item ? (item.variant_id || '') : '';
         const name       = item ? (item.item_name || item.base_name || item.name || '') : '';
         const code       = item ? (item.code || item.item_code || item.barcode || '') : '';
+        const image      = item ? (item.image || '') : '';
         const stock      = item ? (parseFloat(item.stock !== undefined ? item.stock : 0)) : 0;
         const qty        = item ? (parseFloat(item.qty || 1)) : 1;
         const size       = item ? (item.size || item.size_label || item.variant_name || '-') : '-';
@@ -2165,6 +2283,7 @@ $(document).ready(function() {
         $row.find('.row-color').val(color);
 
         $row.find('.ss-prod-search-input').val(name);
+        $row.find('.row-img-col').html(renderRowImageHtml(image, name));
         $row.find('.row-qty').val(qty);
         $row.find('.row-size-col').text(size);
 
@@ -2704,10 +2823,12 @@ $(document).ready(function() {
 
         let variantId = '';
         let size = '-';
+        let image = card.data('image') || '';
         if (variants && variants.length > 0) {
             const defV = variants.find(v => v.is_default) || variants[0];
             variantId = defV.id;
             size = defV.size_label || defV.variant_name || '-';
+            if (defV.image) image = defV.image;
         }
 
         const item = {
@@ -2716,6 +2837,7 @@ $(document).ready(function() {
             variant_id: variantId,
             item_name: card.data('item-name'),
             code: card.data('item-code'),
+            image: image,
             price: parseFloat(card.data('price')) || 0,
             original_price: parseFloat(card.data('price')) || 0,
             stock: parseFloat(card.data('stock')) || 0,
@@ -2825,10 +2947,15 @@ $(document).ready(function() {
             const size = p.size && p.size !== '-' ? `(${p.size})` : '';
             const stockClass = stock > 0 ? 'in-stock' : 'out-stock';
             const stockText = stock > 0 ? `${stock} in stock` : 'Out of stock';
+            const imgUrl = getProductImageUrl(p.image);
+            const imgHtml = imgUrl
+                ? `<img src="${escapeHtml(imgUrl)}" alt="" class="ss-prod-item-img" onerror="this.outerHTML='<div class=\\'ss-prod-item-img-placeholder\\'><i class=\\'fas fa-image\\'></i></div>'">`
+                : `<div class="ss-prod-item-img-placeholder"><i class="fas fa-image"></i></div>`;
 
             html += `
                 <div class="ss-prod-item ${idx === 0 ? 'active' : ''}" 
                      data-json='${escapeHtml(JSON.stringify(p))}'>
+                    ${imgHtml}
                     <div style="flex: 1; min-width: 0;">
                         <div class="ss-prod-item-title">${escapeHtml(p.item_name || p.base_name)}</div>
                         <div class="ss-prod-item-sub">
@@ -3007,6 +3134,7 @@ $(document).ready(function() {
             variant_id: p.variant_id || '',
             item_name: p.item_name || p.base_name,
             code: p.item_code || p.barcode || '',
+            image: p.image || '',
             price: parseFloat(p.price || 0),
             original_price: parseFloat(p.price || 0),
             stock: parseFloat(p.stock !== undefined ? p.stock : 0),
@@ -3285,7 +3413,8 @@ $(document).ready(function() {
                         price: parseFloat(np.price) || 0,
                         original_price: parseFloat(np.price) || 0,
                         stock: parseFloat(np.stock) || 0,
-                        category_id: np.category_id || null
+                        category_id: np.category_id || null,
+                        image: np.image || ''
                     };
                     if (window.POS_CATALOG) {
                         window.POS_CATALOG.unshift(catItem);

@@ -912,27 +912,14 @@
                                     </div>
                                 </div>
 
-                                {{-- ============ STEP 2: IMAGE + VARIANTS ============ --}}
+                                {{-- ============ STEP 2: VARIANTS & PRICING ============ --}}
                                 <div class="pz-panel" data-panel="2">
                                     <div class="pz-panel-head">
-                                        <h4><span class="pz-num">2</span> Product Image, Sizes & Pricing</h4>
-                                        <p>Upload a photo and add different sizes/variants with prices.</p>
+                                        <h4><span class="pz-num">2</span> Sizes & Pricing</h4>
+                                        <p>Add different sizes/variants with prices.</p>
                                     </div>
                                     <div class="row g-3">
-                                        <div class="col-md-3">
-                                            <label class="pz-label"><i class="las la-image"></i> Product Image</label>
-                                            <div class="pz-img-drop" id="pzImgDrop">
-                                                <input type="file" id="imageInput" name="image" class="d-none" accept="image/*">
-                                                <div class="pz-img-placeholder" id="pzImgPlaceholder">
-                                                    <i class="las la-cloud-upload-alt"></i>
-                                                    <span>Click to upload</span>
-                                                </div>
-                                                <img id="preview" src="" alt="" style="display:none;">
-                                                <button type="button" class="pz-clear-img" id="clearImageBtn" style="display:none;">&times;</button>
-                                            </div>
-                                            <div class="pz-hint">JPG, PNG, WebP. Max 2MB.</div>
-                                        </div>
-                                        <div class="col-md-9">
+                                        <div class="col-12">
                                             <div class="d-flex justify-content-between align-items-center mb-2">
                                                 <div class="pz-label mb-0"><i class="las la-layer-group"></i> Sizes / Variants <span class="unit-badge" id="selectedUnitBadge">Piece</span></div>
                                                 <button type="button" class="pz-add-variant-btn" id="addVariantBtn"><i class="las la-plus"></i> Add Size</button>
@@ -1696,41 +1683,7 @@ document.getElementById('variantsContainer').addEventListener('click', function(
 </script>
 
 <script>
-/* ===================== IMAGE PREVIEW ===================== */
 (function() {
-    const imageInput = document.getElementById('imageInput');
-    const preview = document.getElementById('preview');
-    const clearImageBtn = document.getElementById('clearImageBtn');
-    const dropZone = document.getElementById('pzImgDrop');
-    const placeholder = document.getElementById('pzImgPlaceholder');
-
-    imageInput.addEventListener('change', function() {
-        const file = this.files[0];
-        if (file) {
-            const reader = new FileReader();
-            reader.onload = function(e) {
-                preview.src = e.target.result;
-                preview.style.display = 'block';
-                placeholder.style.display = 'none';
-                clearImageBtn.style.display = 'flex';
-            };
-            reader.readAsDataURL(file);
-        }
-    });
-
-    dropZone.addEventListener('click', function() {
-        imageInput.click();
-    });
-
-    clearImageBtn.addEventListener('click', function(e) {
-        e.stopPropagation();
-        preview.src = "";
-        preview.style.display = 'none';
-        placeholder.style.display = 'block';
-        clearImageBtn.style.display = 'none';
-        imageInput.value = "";
-    });
-
     // Category-Subcategory dropdown
     $('#category-dropdown').on('change', function() {
         var categoryId = $(this).val();

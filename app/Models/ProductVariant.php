@@ -47,7 +47,10 @@ class ProductVariant extends Model
         if ($clean === '') {
             return $query->whereRaw('1 = 0');
         }
-        return $query->whereRaw('LOWER(group_code) LIKE ?', ['%,' . mb_strtolower($clean) . ',%']);
+        return $query->whereRaw(
+            "CONCAT(',', REPLACE(LOWER(COALESCE(group_code, '')), ' ', ''), ',') LIKE ?",
+            ['%,' . mb_strtolower($clean) . ',%']
+        );
     }
 
     /**
