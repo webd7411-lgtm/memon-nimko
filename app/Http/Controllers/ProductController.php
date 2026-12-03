@@ -233,7 +233,7 @@ class ProductController extends Controller
 
         // basic validation
         $request->validate([
-            'product_name'    => 'required|string|max:255|unique:products,item_name',
+            'product_name'    => 'required|string|max:255',
             'category_id'     => 'nullable|integer',
             'barcode_path'    => 'nullable|unique:products,barcode_path',
             'sub_category_id' => 'nullable|integer',
@@ -491,7 +491,7 @@ class ProductController extends Controller
 
         // basic validation
         $request->validate([
-            'product_name'    => 'required|string|max:255|unique:products,item_name,' . $id,
+            'product_name'    => 'required|string|max:255',
             'category_id'     => 'nullable|integer',
             'barcode_path'    => 'nullable|unique:products,barcode_path,' . $id,
             'sub_category_id' => 'nullable|integer',

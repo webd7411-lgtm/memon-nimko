@@ -54,6 +54,21 @@ class ProductVariant extends Model
     }
 
     /**
+     * Query scope (OR) to match variants containing an exact group code token.
+     */
+    public function scopeOrWhereGroupCode($query, string $code)
+    {
+        $clean = trim($code, " ,\t\n\r\0\x0B");
+        if ($clean === '') {
+            return $query->orWhereRaw('1 = 0');
+        }
+        return $query->orWhereRaw(
+            "CONCAT(',', REPLACE(LOWER(COALESCE(group_code, '')), ' ', ''), ',') LIKE ?",
+            ['%,' . mb_strtolower($clean) . ',%']
+        );
+    }
+
+    /**
      * Return array of individual group codes for this variant.
      */
     public function getGroupCodesAttribute(): array

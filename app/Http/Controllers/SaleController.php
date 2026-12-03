@@ -831,6 +831,12 @@ class SaleController extends Controller
                 $sub->where('item_name', 'like', "%{$q}%")
                     ->orWhere('item_code', 'like', "%{$q}%")
                     ->orWhere('barcode_path', 'like', "%{$q}%")
+                    ->orWhereHas('brand', function($bq) use ($q) {
+                        $bq->where('name', 'like', "%{$q}%");
+                    })
+                    ->orWhereHas('activeDiscount', function($dq) use ($q) {
+                        $dq->where('discount_code', 'like', "%{$q}%");
+                    })
                     ->orWhereHas('variants', function($vq) use ($q, $cleanQ) {
                         $vq->where('barcode_path', 'like', "%{$q}%")
                            ->orWhere('variant_name', 'like', "%{$q}%")

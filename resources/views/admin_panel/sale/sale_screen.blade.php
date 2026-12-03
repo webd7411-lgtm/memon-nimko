@@ -1600,7 +1600,7 @@
                 <div class="ss-order-header d-flex align-items-center gap-2">
                     <div class="ss-barcode-box flex-grow-1" style="max-width: 100%;">
                         <i class="fas fa-barcode"></i>
-                        <input type="text" id="barcodeScanner" class="ss-barcode-input" placeholder="Scan Barcode or Group Code (SKU / Group)..." autocomplete="off" autofocus>
+                        <input type="text" id="barcodeScanner" class="ss-barcode-input" placeholder="Search Product Name, Barcode, SKU or Group Code..." autocomplete="off" autofocus>
                         <button type="button" id="btnClearBarcode" class="ss-btn-clear-barcode">✕</button>
                     </div>
                     <button type="button" class="ss-btn-add-row" id="btnAddGridRow" title="Add New Row (F4)" style="height: 32px; white-space: nowrap;">
@@ -2559,24 +2559,71 @@ $(document).ready(function() {
     const $clearBarcodeBtn = $('#btnClearBarcode');
 
     $barcodeInput.on('input', function() {
-        if ($(this).val().length > 0) {
+        const val = $(this).val();
+        if (val.length > 0) {
             $clearBarcodeBtn.show();
+            fetchAndShowProducts(val.trim(), this);
         } else {
             $clearBarcodeBtn.hide();
+            closeFloatingDropdown();
         }
     });
 
     $clearBarcodeBtn.on('click', function() {
         $barcodeInput.val('').focus();
         $clearBarcodeBtn.hide();
+        closeFloatingDropdown();
     });
 
     $barcodeInput.on('keydown', function(e) {
+        const isDropdownOpen = $floatingDropdown.is(':visible') && activeSearchInput && activeSearchInput[0] === this;
+
+        if (isDropdownOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Escape')) {
+            const $items = $floatingContent.find('.ss-prod-item');
+            let $active = $items.filter('.active');
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                if (!$active.length || $active.is(':last-child')) {
+                    $items.removeClass('active').first().addClass('active');
+                } else {
+                    $active.removeClass('active').next().addClass('active');
+                }
+                scrollToActiveDropdownItem();
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (!$active.length || $active.is(':first-child')) {
+                    $items.removeClass('active').last().addClass('active');
+                } else {
+                    $active.removeClass('active').prev().addClass('active');
+                }
+                scrollToActiveDropdownItem();
+            } else if (e.key === 'Escape') {
+                closeFloatingDropdown();
+            }
+            return;
+        }
+
         if (e.key === 'Enter') {
             e.preventDefault();
             const barcode = $(this).val().trim();
             if (!barcode) return;
 
+            const cleanLower = barcode.toLowerCase();
+            const isExactBarcodeOrGroup = (window.POS_CATALOG || []).some(p =>
+                String(p.barcode || '').trim().toLowerCase() === cleanLower ||
+                String(p.item_code || '').trim().toLowerCase() === cleanLower
+            ) || findLocalGroupMatches(barcode).length > 0;
+
+            if (!isExactBarcodeOrGroup && isDropdownOpen) {
+                const $active = $floatingContent.find('.ss-prod-item.active');
+                const $pick = $active.length ? $active : $floatingContent.find('.ss-prod-item').first();
+                if ($pick.length) {
+                    $pick.trigger('click');
+                    return;
+                }
+            }
+
+            closeFloatingDropdown();
             processBarcodeScan(barcode);
         }
     });
@@ -3123,12 +3170,11 @@ $(document).ready(function() {
     // CLICK ITEM IN FLOATING DROPDOWN -> JUMP TO QTY DIRECTLY!
     $(document).on('click', '.ss-prod-item', function(e) {
         e.stopPropagation();
-        if (!activeRow || !activeRow.length) return;
 
         const p = $(this).data('json');
         if (!p) return;
 
-        fillRowWithItem(activeRow, {
+        const itemPayload = {
             id: p.id,
             product_id: p.id,
             variant_id: p.variant_id || '',
@@ -3144,20 +3190,31 @@ $(document).ready(function() {
             qty: 1,
             disc_val: 0,
             disc_type: 'percent'
-        });
+        };
+
+        const $targetRow = (activeRow && activeRow.length) ? activeRow : null;
+        const isFromBarcodeBox = activeSearchInput && activeSearchInput.attr('id') === 'barcodeScanner';
 
         closeFloatingDropdown();
         playBeep(980, 0.1);
 
+        if (isFromBarcodeBox || !$targetRow) {
+            $barcodeInput.val('');
+            $clearBarcodeBtn.hide();
+            addOrIncrementItem(itemPayload);
+            return;
+        }
+
+        fillRowWithItem($targetRow, itemPayload);
         ensureMinimumBlankRows();
 
         // Cursor IMMEDIATELY moves to QTY input and selects text as requested!
-        activeRow.find('.row-qty').focus().select();
+        $targetRow.find('.row-qty').focus().select();
     });
 
     // CLOSE DROPDOWN WHEN CLICKING OUTSIDE
     $(document).on('click', function(e) {
-        if (!$(e.target).closest('#floatingProductDropdown, .ss-prod-search-wrap').length) {
+        if (!$(e.target).closest('#floatingProductDropdown, .ss-prod-search-wrap, .ss-barcode-box').length) {
             closeFloatingDropdown();
         }
     });
