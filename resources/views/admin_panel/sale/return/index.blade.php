@@ -426,7 +426,10 @@
         </div>
       </div>
 
-      <div>
+      <div class="d-flex flex-wrap gap-2">
+        <a href="{{ route('sales.return.direct') }}" class="sr-btn" style="background: #ef4444; color: #fff !important; box-shadow: 0 4px 12px rgba(239, 68, 68, 0.35);">
+          <i class="bi bi-plus-circle me-1"></i> Direct Return (No Bill)
+        </a>
         <a href="{{ url()->previous() }}" class="sr-btn sr-btn-glass">
           <i class="bi bi-arrow-left me-1"></i> Back
         </a>
@@ -506,9 +509,15 @@
             <tr>
               <td class="fw-bold">#{{ $loop->iteration }}</td>
               <td>
-                <span class="badge bg-primary-subtle text-primary border border-primary-subtle fw-bold">
-                  {{ $return->sale->invoice_no ?? 'N/A' }}
-                </span>
+                @if($return->sale_id && $return->sale)
+                  <span class="badge bg-primary-subtle text-primary border border-primary-subtle fw-bold">
+                    {{ $return->sale->invoice_no }}
+                  </span>
+                @else
+                  <span class="badge bg-warning-subtle text-warning border border-warning-subtle fw-bold">
+                    Direct / No Bill
+                  </span>
+                @endif
               </td>
               <td>
                 @php
@@ -523,7 +532,10 @@
                 @endif
               </td>
               <td class="fw-bold text-dark">
-                {{ $return->sale->customer_relation->customer_name ?? 'Walk-in Customer' }}
+                {{ $return->resolved_customer_name ?? ($return->sale->customer_relation->customer_name ?? 'Walk-in Customer') }}
+                @if(!empty($return->resolved_customer_type))
+                  <br><small class="text-muted fw-normal">{{ $return->resolved_customer_type }}</small>
+                @endif
               </td>
               <td class="text-center fw-bold text-dark">{{ $return->total_items }}</td>
               <td class="text-end fw-bold text-danger">PKR {{ number_format($return->total_net, 2) }}</td>
@@ -579,14 +591,14 @@
             <i class="bi bi-receipt"></i>
             <div>
               <div class="sr-mcard-inv-lb">Invoice</div>
-              <div class="sr-mcard-inv-val">{{ $return->sale->invoice_no ?? 'N/A' }}</div>
+              <div class="sr-mcard-inv-val">{{ $return->sale->invoice_no ?? 'Direct / No Bill' }}</div>
             </div>
           </div>
 
           <div class="sr-mcard-body">
             <div class="sr-mcard-row">
               <span class="sr-mcard-row-lb">Customer</span>
-              <span class="sr-mcard-row-val">{{ $return->sale->customer_relation->customer_name ?? 'Walk-in Customer' }}</span>
+              <span class="sr-mcard-row-val">{{ $return->resolved_customer_name ?? ($return->sale->customer_relation->customer_name ?? 'Walk-in Customer') }}</span>
             </div>
             <div class="sr-mcard-row">
               <span class="sr-mcard-row-lb">Total Items</span>
