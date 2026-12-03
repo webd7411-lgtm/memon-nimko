@@ -371,34 +371,13 @@ class FinancialCommandCenterController extends Controller
         if (!$isAll) $allPeriodSalesQ->where('branch_id', $branchId);
         $allPeriodSales = $allPeriodSalesQ->select('product', 'variant_id', 'qty')->get();
 
-<<<<<<< HEAD
         $costService = app(\App\Services\ProductCostService::class);
-        $productsWithBom = Product::with(['category_relation', 'variants', 'bom.rawMaterial', 'bom.ingredientProduct', 'unit'])->get()->keyBy('id');
+        $costContext = $costContext ?? $this->buildPlCostContext();
+        $productsWithBom = $costContext['productsWithBom'];
+        $variantsDict = $costContext['variantsDict'];
+        $purchasePriceMap = $costContext['purchasePriceMap'];
         $bomBreakdown = $costService->buildBomCostBreakdown($productsWithBom);
         $latestProductionMap = $costService->buildLatestProductionCostMap();
-        $variantsDict = ProductVariant::all()->keyBy('id');
-
-        $purchaseItems = DB::table('purchase_items')
-            ->select('product_id', 'variant_id', 'price')
-            ->orderBy('id', 'desc')
-            ->get();
-        $purchasePriceMap = [];
-        foreach ($purchaseItems as $pi) {
-            $vKey = $pi->product_id . '_' . ($pi->variant_id ?? 0);
-            if (!isset($purchasePriceMap[$vKey]) && (float)$pi->price > 0) {
-                $purchasePriceMap[$vKey] = (float)$pi->price;
-            }
-            if (!isset($purchasePriceMap[$pi->product_id . '_0']) && (float)$pi->price > 0) {
-                $purchasePriceMap[$pi->product_id . '_0'] = (float)$pi->price;
-            }
-        }
-=======
-        $costContext       = $costContext ?? $this->buildPlCostContext();
-        $productsWithBom   = $costContext['productsWithBom'];
-        $bomProductCostMap = $costContext['bomProductCostMap'];
-        $variantsDict      = $costContext['variantsDict'];
-        $purchasePriceMap  = $costContext['purchasePriceMap'];
->>>>>>> main
 
         $totalCogs = 0.0;
         $totalCogsMaterial = 0.0;
@@ -464,12 +443,11 @@ class FinancialCommandCenterController extends Controller
                   ->orWhereBetween('date', [$startDate, $endDate]);
             });
 
-<<<<<<< HEAD
-        if (!$isAll && Schema::hasColumn('expense_vouchers', 'branch_id')) {
+        if (!$isAll && $this->tableHasColumn('expense_vouchers', 'branch_id')) {
             $expBaseQ->where('branch_id', $branchId);
         }
 
-        $hasMfgLabourCol = Schema::hasColumn('expense_vouchers', 'is_manufacturing_labour');
+        $hasMfgLabourCol = $this->tableHasColumn('expense_vouchers', 'is_manufacturing_labour');
         $directLabourVouchers = $hasMfgLabourCol
             ? (float) (clone $expBaseQ)->where('is_manufacturing_labour', 1)->sum('total_amount')
             : 0.0;
@@ -482,10 +460,6 @@ class FinancialCommandCenterController extends Controller
             $expQ->where(function($q) {
                 $q->whereNull('is_manufacturing_labour')->orWhere('is_manufacturing_labour', 0);
             });
-=======
-        if (!$isAll && $this->tableHasColumn('expense_vouchers', 'branch_id')) {
-            $expQ->where('branch_id', $branchId);
->>>>>>> main
         }
         $totalExpenses = (float) $expQ->sum('total_amount');
 
@@ -544,37 +518,7 @@ class FinancialCommandCenterController extends Controller
      */
     private function computeBomItemsCost($bomItems): float
     {
-<<<<<<< HEAD
         return app(\App\Services\ProductCostService::class)->computeBomItemsCost($bomItems);
-=======
-        $cost = 0.0;
-
-        foreach ($bomItems as $bItem) {
-            $qty = (float)($bItem->qty_per_unit ?? $bItem->qty ?? 0);
-            if ($qty <= 0) {
-                continue;
-            }
-
-            if ($bItem->rawMaterial) {
-                static $rmCostCache = [];
-                $rmId = $bItem->rawMaterial->id;
-                if (!array_key_exists($rmId, $rmCostCache)) {
-                    $rmCostCache[$rmId] = (float)$bItem->rawMaterial->lastPurchaseCost();
-                }
-                $rmCost = $rmCostCache[$rmId];
-                $factor = (float)($bItem->rawMaterial->conversion_factor ?? 1);
-                if ($factor <= 0) {
-                    $factor = 1;
-                }
-                $cost += ($qty * ($rmCost / $factor));
-            } elseif ($bItem->ingredientProduct) {
-                $ingCost = (float)($bItem->ingredientProduct->wholesale_price ?: $bItem->ingredientProduct->price ?: 0);
-                $cost += ($qty * $ingCost);
-            }
-        }
-
-        return $cost;
->>>>>>> main
     }
 
     /**
