@@ -3,7 +3,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 class ApiService {
   // Change this to your live HTTPS domain before building for Play Store
-  static const String baseUrl = 'https://your-domain.com/api/booker';
+static const String baseUrl = 'http://192.168.100.182:8000/api/booker';
 
   final Dio _dio = Dio(BaseOptions(
     baseUrl: baseUrl,

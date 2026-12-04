@@ -177,13 +177,16 @@
 
 <div class="phone">
   <div class="topbar">
-    <div>
-      <span class="title" id="topTitle">Memon Nimko</span>
-      <span class="sub" id="topSub">Order Booker App</span>
+    <div style="display:flex; align-items:center; gap:10px;">
+      <button class="pill-btn" id="backArrowBtn" onclick="goBack()" style="display:none; padding:6px 11px; font-size:15px; line-height:1;">←</button>
+      <div>
+        <span class="title" id="topTitle">Memon Nimko</span>
+        <span class="sub" id="topSub">Order Booker App</span>
+      </div>
     </div>
     <div style="display:flex; gap:6px;">
       <button class="pill-btn" onclick="toggleOnline()" id="netToggleBtn">● Online</button>
-      <button class="pill-btn" onclick="go('home')" id="backHomeBtn" style="display:none;">Home</button>
+      <button class="pill-btn" onclick="go('home')" id="backHomeBtn" style="display:none;">🏠</button>
     </div>
   </div>
 
@@ -317,6 +320,27 @@
     </div>
   </div>
 
+  <!-- Order Details Sheet -->
+  <div class="sheet-backdrop" id="orderDetailSheet">
+    <div class="sheet">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong style="font-size:17px;" id="odTitle">Order Details</strong>
+        <button onclick="document.getElementById('orderDetailSheet').classList.remove('show')" style="border:none;background:#f1f5f9;border-radius:99px;width:30px;height:30px;cursor:pointer;">✕</button>
+      </div>
+      <div id="odMeta" style="font-size:12px; color:#64748b;"></div>
+      <div id="odItems" style="display:flex; flex-direction:column; gap:8px; max-height:240px; overflow-y:auto;"></div>
+      <div id="odNotes" style="font-size:12px; color:#475569; background:#f8fafc; padding:8px 10px; border-radius:8px; display:none;"></div>
+      <div style="display:flex; justify-content:space-between; font-size:13px; color:#475569;">
+        <span>Subtotal: <strong id="odSub">Rs 0</strong></span>
+        <span>Discount: <strong id="odDisc">Rs 0</strong></span>
+      </div>
+      <div style="display:flex; justify-content:space-between; font-size:17px; font-weight:800;">
+        <span>Net Total</span>
+        <span style="color:#0f766e;" id="odNet">Rs 0</span>
+      </div>
+    </div>
+  </div>
+
   <!-- 5. MY ORDERS SCREEN -->
   <div class="screen" id="screen-orders" style="padding:14px; gap:10px;">
     <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -334,6 +358,8 @@ let isOnline = true;
 let payType = 'cash';
 let activeCat = 'All';
 let mapInstance = null;
+let currentScreen = 'login';
+let navHistory = [];
 
 const shops = [
   { id: 1, name: 'Al-Madina General Store', area: 'Gulshan', discount: 5, lat: 24.9204, lng: 67.0920, bal: 12500 },
@@ -353,7 +379,24 @@ const products = [
 
 let cart = {}; // productId -> { ...product, qty, to }
 let orders = [
-  { no: 'BK-0104', shop: 'Al-Madina General Store', total: 4560, status: 'booked', offline: false }
+  {
+    no: 'BK-0104',
+    shop: 'Al-Madina General Store',
+    area: 'Gulshan',
+    payType: 'cash',
+    date: '2026-12-04',
+    sub: 4800,
+    disc: 240,
+    total: 4560,
+    status: 'booked',
+    offline: false,
+    notes: 'Deliver before 4 PM',
+    items: [
+      { name: 'Special Mix Nimko (500g)', qty: 10, price: 320 },
+      { name: 'Daal Moth Classic (1 KG)', qty: 2, price: 600 },
+      { name: 'Spicy Barik Sev (250g)', qty: 2, price: 200 }
+    ]
+  }
 ];
 
 function showToast(msg) {
@@ -362,13 +405,30 @@ function showToast(msg) {
   setTimeout(() => t.style.display = 'none', 2400);
 }
 
-function go(name) {
+function go(name, isBack = false) {
+  if (!isBack && currentScreen !== name && currentScreen !== 'login') {
+    navHistory.push(currentScreen);
+  }
+  if (name === 'home') {
+    navHistory = [];
+  }
+  currentScreen = name;
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   document.getElementById('screen-' + name).classList.add('active');
-  document.getElementById('backHomeBtn').style.display = (name === 'login' || name === 'home') ? 'none' : 'inline-block';
+  const isSubPage = (name !== 'login' && name !== 'home');
+  document.getElementById('backArrowBtn').style.display = isSubPage ? 'inline-block' : 'none';
+  document.getElementById('backHomeBtn').style.display = isSubPage ? 'inline-block' : 'none';
   document.getElementById('cartDock').classList.toggle('show', name === 'order' && Object.keys(cart).length > 0);
   const titles = { login: 'Memon Nimko', home: 'Memon Nimko', map: 'Area Shops Map', order: 'POS Order Booking', orders: 'My Orders' };
   document.getElementById('topTitle').innerText = titles[name] || 'Memon Nimko';
+}
+
+function goBack() {
+  const prev = navHistory.pop() || 'home';
+  go(prev, true);
+  if (prev === 'map' && mapInstance) {
+    setTimeout(() => mapInstance.invalidateSize(), 100);
+  }
 }
 
 function doLogin() {
@@ -515,14 +575,22 @@ function closeCheckoutSheet() {
 }
 
 function submitOrder() {
-  const { shop, net } = calcTotals();
+  const { shop, sub, disc, net } = calcTotals();
   orders.unshift({
     no: isOnline ? 'BK-' + (105 + orders.length) : 'OFFLINE-' + (orders.length + 1),
     shop: shop.name,
+    area: shop.area,
+    payType: payType,
+    date: new Date().toISOString().slice(0, 10),
+    sub: sub,
+    disc: disc,
     total: net,
     status: isOnline ? 'booked' : 'pending_sync',
-    offline: !isOnline
+    offline: !isOnline,
+    notes: (document.getElementById('orderNotes').value || '').trim(),
+    items: Object.values(cart).map(c => ({ name: `${c.name} (${c.variant})`, qty: c.qty, price: c.price }))
   });
+  document.getElementById('orderNotes').value = '';
   closeCheckoutSheet();
   cart = {};
   updateKPIs();
@@ -531,18 +599,46 @@ function submitOrder() {
 }
 
 function openOrdersScreen() {
-  document.getElementById('ordersList').innerHTML = orders.map(o => `
-    <div class="card" style="display:flex; justify-content:space-between; align-items:center;">
+  document.getElementById('ordersList').innerHTML = orders.map((o, idx) => `
+    <div class="card" style="display:flex; justify-content:space-between; align-items:center; cursor:pointer;" onclick="openOrderDetail(${idx})">
       <div>
         <div style="font-weight:700; font-size:14px;">${o.no} — ${o.shop}</div>
-        <div style="margin-top:4px;">
+        <div style="margin-top:4px; display:flex; gap:6px; align-items:center;">
           <span class="badge ${o.offline ? 'badge-warn' : 'badge-ok'}">${o.offline ? 'Pending Offline Sync' : 'Synced (' + o.status + ')'}</span>
+          <span style="font-size:11px; color:#64748b;">Tap to view ›</span>
         </div>
       </div>
       <strong style="color:#0f766e; font-size:15px;">Rs ${o.total.toLocaleString()}</strong>
     </div>
   `).join('');
   go('orders');
+}
+
+function openOrderDetail(idx) {
+  const o = orders[idx];
+  if (!o) return;
+  document.getElementById('odTitle').innerText = o.no;
+  document.getElementById('odMeta').innerText = `${o.shop} (${o.area || '-'}) • ${(o.payType || 'cash').toUpperCase()} • ${o.date || ''}`;
+  const items = o.items || [];
+  document.getElementById('odItems').innerHTML = items.length
+    ? items.map(it => `
+        <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f1f5f9;font-size:13px;">
+          <div><strong>${it.name}</strong><br><span style="color:#64748b;font-size:11px;">${it.qty} × Rs ${it.price}</span></div>
+          <strong>Rs ${(it.qty * it.price).toLocaleString()}</strong>
+        </div>
+      `).join('')
+    : '<div style="color:#94a3b8;font-size:12px;">No item breakdown</div>';
+  const notesEl = document.getElementById('odNotes');
+  if (o.notes) {
+    notesEl.innerText = 'Notes: ' + o.notes;
+    notesEl.style.display = 'block';
+  } else {
+    notesEl.style.display = 'none';
+  }
+  document.getElementById('odSub').innerText = 'Rs ' + (o.sub ?? o.total).toLocaleString();
+  document.getElementById('odDisc').innerText = 'Rs ' + (o.disc ?? 0).toLocaleString();
+  document.getElementById('odNet').innerText = 'Rs ' + o.total.toLocaleString();
+  document.getElementById('orderDetailSheet').classList.add('show');
 }
 
 function syncOffline() {
