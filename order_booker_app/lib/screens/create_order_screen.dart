@@ -47,7 +47,8 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
     final products = await LocalDb.getProducts();
     Map<String, dynamic>? pre;
     if (widget.preselectedShopId != null) {
-      pre = shops.where((s) => s['id'] == widget.preselectedShopId).firstOrNull;
+      final matches = shops.where((s) => s['id'] == widget.preselectedShopId);
+      pre = matches.isNotEmpty ? matches.first : null;
     } else if (shops.isNotEmpty) {
       pre = shops.first;
     }
