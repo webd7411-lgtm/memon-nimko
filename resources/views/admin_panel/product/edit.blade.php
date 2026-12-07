@@ -1411,7 +1411,7 @@ $(document).ready(function() {
                 </label>
             </div>
             <div class="row g-2">
-                <div class="col-md-3">
+                <div class="col-md-2">
                     <label class="pz-label small fw-bold">Variant Name <span class="pz-req">*</span></label>
                     <input type="text" name="variant_name[]" class="pz-control variant-name-input"
                         placeholder="${getVariantPlaceholder(unitType)}" value="${data.variant_name || ''}" required>
@@ -1424,14 +1424,19 @@ $(document).ready(function() {
                     <input type="hidden" name="variant_id[]" value="${data.id || ''}">
                     <div class="gram-display" id="gramDisplay_${idx}"></div>
                 </div>
-                <div class="col-md-3">
+                <div class="col-md-2">
                     <label class="pz-label small fw-bold">Sale Price <span class="pz-req">*</span></label>
-                    <input type="number" name="variant_price[]" class="pz-control"
+                    <input type="number" name="variant_price[]" class="pz-control variant-sale-price-input"
                         placeholder="0" step="0.01" min="0" value="${data.price || 0}" required>
                 </div>
                 <div class="col-md-2">
+                    <label class="pz-label small fw-bold">Purchase %</label>
+                    <input type="number" class="pz-control variant-purchase-pct-input"
+                        placeholder="0" step="0.01" min="0" max="100" value="${(data.price > 0 && data.cost_price >= 0 && data.cost_price <= data.price) ? parseFloat((((data.price - data.cost_price) / data.price) * 100).toFixed(2)) : ''}">
+                </div>
+                <div class="col-md-2">
                     <label class="pz-label small fw-bold">Purchase Price</label>
-                    <input type="number" name="variant_cost_price[]" class="pz-control"
+                    <input type="number" name="variant_cost_price[]" class="pz-control variant-purchase-price-input"
                         placeholder="0" step="0.01" min="0" value="${data.cost_price || 0}">
                 </div>
                 <div class="col-md-2 variant-stock-col" style="display: block">
@@ -1535,6 +1540,30 @@ $(document).ready(function() {
         });
 
         sizeInput.dispatchEvent(new Event('input'));
+
+        const saleInput = row.querySelector('.variant-sale-price-input');
+        const pctInput = row.querySelector('.variant-purchase-pct-input');
+        const costInput = row.querySelector('.variant-purchase-price-input');
+
+        function recalcPurchasePrice() {
+            if (pctInput.value === '') return;
+            const sale = parseFloat(saleInput.value) || 0;
+            const pct = Math.min(100, Math.max(0, parseFloat(pctInput.value) || 0));
+            const purchase = sale - (sale * pct / 100);
+            costInput.value = parseFloat(purchase.toFixed(2));
+        }
+
+        saleInput.addEventListener('input', recalcPurchasePrice);
+        pctInput.addEventListener('input', recalcPurchasePrice);
+        costInput.addEventListener('input', function() {
+            const sale = parseFloat(saleInput.value) || 0;
+            const cost = parseFloat(costInput.value);
+            if (sale > 0 && !isNaN(cost) && cost >= 0 && cost <= sale) {
+                pctInput.value = parseFloat((((sale - cost) / sale) * 100).toFixed(2));
+            } else {
+                pctInput.value = '';
+            }
+        });
     }
 
     // Initialize existing variants
