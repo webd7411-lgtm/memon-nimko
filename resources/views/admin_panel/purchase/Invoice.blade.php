@@ -165,14 +165,14 @@
                 <td>{{ $purchase->purchase_date ? \Carbon\Carbon::parse($purchase->purchase_date)->format('d M Y') : 'N/A' }}</td>
             </tr>
             <tr>
-                <th>Vendor Name</th>
-                <td>{{ $purchase->vendor->name ?? 'N/A' }}</td>
-                <th>Vendor Contact</th>
-                <td>{{ $purchase->vendor->phone ?? 'N/A' }}</td>
+                <th>Party Name</th>
+                <td>{{ $purchase->vendor->name ?? $purchase->customer->customer_name ?? 'N/A' }}</td>
+                <th>Party Contact</th>
+                <td>{{ $purchase->vendor->phone ?? $purchase->customer->mobile ?? 'N/A' }}</td>
             </tr>
             <tr>
                 <th>Address</th>
-                <td colspan="3">{{ $purchase->vendor->address ?? 'N/A' }}</td>
+                <td colspan="3">{{ $purchase->vendor->address ?? $purchase->customer->address ?? 'N/A' }}</td>
             </tr>
             <tr>
                 <th>Warehouse</th>

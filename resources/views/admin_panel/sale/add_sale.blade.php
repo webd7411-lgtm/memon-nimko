@@ -341,6 +341,13 @@
                 @foreach($Customer as $c)
                 <option value="{{ $c->id }}" data-credit="{{ $c->credit_allowed ? '1' : '0' }}">{{ $c->customer_name }}</option>
                 @endforeach
+                @if(isset($vendors) && $vendors->count())
+                <optgroup label="Vendors">
+                    @foreach($vendors as $vendor)
+                    <option value="vendor_{{ $vendor->id }}" data-credit="0">{{ $vendor->name }} (Vendor)</option>
+                    @endforeach
+                </optgroup>
+                @endif
             </select>
             <input type="text" name="reference" id="refInput" placeholder="Ref #" style="flex:1;max-width:85px">
         </div>

@@ -719,7 +719,7 @@
                   @endif
                 </td>
 
-                <td data-label="Vendor" class="fw-semibold">{{ $purchase->vendor->name ?? 'N/A' }}</td>
+                <td data-label="Vendor / Customer" class="fw-semibold">{{ $purchase->vendor->name ?? $purchase->customer->customer_name ?? 'N/A' }}</td>
 
                 {{-- Products stacked with qty badges --}}
                 <td data-label="Products" class="text-start">

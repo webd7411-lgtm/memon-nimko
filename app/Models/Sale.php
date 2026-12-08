@@ -34,6 +34,11 @@ class Sale extends Model
         if (empty($this->customer) || $this->customer === "Walk-in Customer") {
             return "Walk-in Customer";
         }
+        if (str_starts_with((string) $this->customer, "vendor_")) {
+            $id = (int) str_replace("vendor_", "", $this->customer);
+            $vendor = \App\Models\Vendor::find($id);
+            return $vendor ? $vendor->name . " (Vendor)" : "Vendor #" . $id;
+        }
         if ($this->customer_relation) {
             return $this->customer_relation->customer_name;
         }

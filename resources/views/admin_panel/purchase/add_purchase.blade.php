@@ -695,12 +695,17 @@ select.pp-fld { appearance: none; background-image: url("data:image/svg+xml,%3Cs
               <input type="text" name="purchase_order_no" class="pp-fld" placeholder="e.g. INV-001">
             </div>
             <div class="col-12 col-md-3 order-md-2">
-              <label class="pp-lbl"><i class="bi bi-building"></i>Vendor</label>
+              <label class="pp-lbl"><i class="bi bi-building"></i>Vendor / Customer</label>
               <select name="vendor_id" class="pp-fld select2">
-                <option disabled selected>Select Vendor</option>
+                <option value="" disabled selected>Select Vendor or Customer</option>
                 @foreach($Vendor as $v)
-                <option value="{{ $v->id }}">{{ $v->name }}</option>
+                <option value="vendor_{{ $v->id }}">{{ $v->name }} (Vendor)</option>
                 @endforeach
+                @if(isset($Customer))
+                @foreach($Customer as $customer)
+                <option value="customer_{{ $customer->id }}">{{ $customer->customer_name }} (Customer)</option>
+                @endforeach
+                @endif
               </select>
             </div>
             <div class="col-12 col-md-2 order-md-4">
@@ -1175,7 +1180,7 @@ $(document).ready(function() {
   $('#svBtn').on('click', function() {
     if (!items.length) { Swal.fire({ icon: 'warning', title: 'Empty', text: 'Add at least one product', timer: 1800, showConfirmButton: false }); return; }
     let vd = $('select[name="vendor_id"]').val();
-    if (!vd) { Swal.fire({ icon: 'warning', title: 'Vendor Required', text: 'Please select a vendor', timer: 1800, showConfirmButton: false }); return; }
+    if (!vd) { Swal.fire({ icon: 'warning', title: 'Party Required', text: 'Please select a vendor or customer', timer: 1800, showConfirmButton: false }); return; }
     let pt = $('input[name="purchase_to"]:checked').val();
     if (!pt) { Swal.fire({ icon: 'warning', title: 'Type', text: 'Select Shop or Warehouse', timer: 1800, showConfirmButton: false }); return; }
     if (pt === 'warehouse' && !$('select[name="warehouse_id"]').val()) { Swal.fire({ icon: 'warning', title: 'Warehouse', text: 'Select a warehouse', timer: 1800, showConfirmButton: false }); return; }

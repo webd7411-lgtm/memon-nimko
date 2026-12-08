@@ -8,6 +8,8 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\ProductDiscount;
 use App\Models\Customer;
+use App\Models\Vendor;
+use App\Models\VendorLedger;
 use App\Models\SalesReturn;
 use Illuminate\Http\Request;
 
@@ -544,10 +546,11 @@ class SaleController extends Controller
             $customerQuery->where('branch_id', active_branch_id());
         }
         $Customer = $customerQuery->get();
+        $vendors = Vendor::orderBy('name')->get();
         $categories = \App\Models\Category::orderBy('name')->get();
         $tables = \App\Models\Table::orderBy('table_name')->get();
         $bankAccounts = $this->getPaymentAccounts();
-        return view('admin_panel.sale.add_sale', compact('Customer', 'categories', 'tables', 'bankAccounts'));
+        return view('admin_panel.sale.add_sale', compact('Customer', 'vendors', 'categories', 'tables', 'bankAccounts'));
     }
 
     /**
@@ -594,6 +597,7 @@ class SaleController extends Controller
             $customerQuery->where('branch_id', $branchId);
         }
         $customers = $customerQuery->orderBy('customer_name')->get();
+        $vendors = Vendor::orderBy('name')->get();
 
         // 🔹 Fetch Active Distributors
         $distributors = \App\Models\Distributor::where('status', 'active')
@@ -712,6 +716,7 @@ class SaleController extends Controller
 
         return view('admin_panel.sale.sale_screen', compact(
             'customers',
+            'vendors',
             'distributors',
             'orderBookers',
             'salesOfficers',
@@ -1642,7 +1647,14 @@ class SaleController extends Controller
 
         // --- Basic validation: require customer, reference, and at least one valid product row ---
         $validator = \Validator::make($request->all(), [
-            'customer' => 'required',
+            'customer' => ['required', function ($attribute, $value, $fail) {
+                if (str_starts_with((string) $value, 'vendor_')) {
+                    $vendorId = substr($value, 7);
+                    if (!ctype_digit($vendorId) || !Vendor::whereKey($vendorId)->exists()) {
+                        $fail('The selected vendor does not exist.');
+                    }
+                }
+            }],
             // We'll validate products manually below (because arrays mixed)
         ]);
 
@@ -2042,7 +2054,24 @@ class SaleController extends Controller
                     $net = floatval($request->total_net ?? 0);
                     $paidAmount = floatval($request->cash ?? 0) + floatval($request->card ?? 0);
 
-                    if (str_starts_with($customer_id, 'dist_') || str_starts_with($customer_id, 'booker_')) {
+                    if (str_starts_with($customer_id, 'vendor_')) {
+                        $vendorId = (int) str_replace('vendor_', '', $customer_id);
+                        $vendor = Vendor::find($vendorId);
+                        if ($vendor) {
+                            $ledger = VendorLedger::where('vendor_id', $vendor->id)->latest('id')->first()
+                                ?? new VendorLedger(['vendor_id' => $vendor->id]);
+                            if (!$ledger->exists) {
+                                $openingBalance = (float) ($vendor->opening_balance ?? 0);
+                                $ledger->opening_balance = $openingBalance;
+                                $ledger->closing_balance = $openingBalance;
+                                $ledger->previous_balance = 0;
+                            }
+                            $ledger->admin_or_user_id = auth()->id();
+                            $ledger->previous_balance = (float) $ledger->closing_balance;
+                            $ledger->closing_balance = (float) $ledger->closing_balance - max(0, $net - min($paidAmount, $net));
+                            $ledger->save();
+                        }
+                    } elseif (str_starts_with($customer_id, 'dist_') || str_starts_with($customer_id, 'booker_')) {
                         // 🚚 DISTRIBUTOR / ORDER BOOKER LEDGER
                         $distId = (int) str_replace(['dist_', 'booker_'], '', $customer_id);
                         $distributor = \App\Models\Distributor::find($distId);
@@ -2712,7 +2741,16 @@ class SaleController extends Controller
         ];
 
         $rawCust = (string)($sale->customer ?? '');
-        if (str_starts_with($rawCust, 'dist_')) {
+        if (str_starts_with($rawCust, 'vendor_')) {
+            $vendorId = (int) str_replace('vendor_', '', $rawCust);
+            $vendor = Vendor::find($vendorId);
+            if ($vendor) {
+                $customerInfo['name'] = $vendor->name;
+                $customerInfo['type'] = 'Vendor';
+                $customerInfo['phone'] = $vendor->phone ?: '-';
+                $customerInfo['code'] = 'VEND-' . $vendor->id;
+            }
+        } elseif (str_starts_with($rawCust, 'dist_')) {
             $distId = (int) str_replace('dist_', '', $rawCust);
             $dist = \App\Models\Distributor::find($distId);
             if ($dist) {
@@ -3666,7 +3704,14 @@ class SaleController extends Controller
             'address' => '-',
         ];
 
-        if ($sale->customer_relation) {
+        if (str_starts_with((string) $sale->customer, 'vendor_')) {
+            $vendor = Vendor::find((int) str_replace('vendor_', '', $sale->customer));
+            if ($vendor) {
+                $customerInfo['type'] = 'Vendor';
+                $customerInfo['phone'] = $vendor->phone ?: '-';
+                $customerInfo['address'] = $vendor->address ?: '-';
+            }
+        } elseif ($sale->customer_relation) {
             $customerInfo['type'] = 'Registered Customer';
             $customerInfo['phone'] = $sale->customer_relation->mobile_no ?: ($sale->customer_relation->phone ?: '-');
             $customerInfo['address'] = $sale->customer_relation->address ?: '-';
@@ -3964,6 +4009,7 @@ class SaleController extends Controller
             });
         }
         $customers = $customerQuery->orderBy('customer_name')->get();
+        $vendors = Vendor::orderBy('name')->get();
 
         // 2. Fetch Active Distributors
         $distributors = \App\Models\Distributor::where('status', 'active')
@@ -4181,6 +4227,7 @@ class SaleController extends Controller
             'sale',
             'items',
             'customers',
+            'vendors',
             'distributors',
             'orderBookers',
             'salesOfficers',
@@ -4195,6 +4242,17 @@ class SaleController extends Controller
 
     public function updatesale(Request $request, $id)
     {
+        $request->validate([
+            'customer' => ['required', function ($attribute, $value, $fail) {
+                if (str_starts_with((string) $value, 'vendor_')) {
+                    $vendorId = substr($value, 7);
+                    if (!ctype_digit($vendorId) || !Vendor::whereKey($vendorId)->exists()) {
+                        $fail('The selected vendor does not exist.');
+                    }
+                }
+            }],
+        ]);
+
         DB::beginTransaction();
         try {
             // --- Arrays from request ---
@@ -4532,7 +4590,15 @@ class SaleController extends Controller
             $difference = $new_total - $old_total;
 
             if ($customer_id !== 'Walk-in Customer' && !empty($customer_id)) {
-                if (str_starts_with($customer_id, 'dist_') || str_starts_with($customer_id, 'booker_')) {
+                if (str_starts_with($customer_id, 'vendor_')) {
+                    $vendorId = (int) str_replace('vendor_', '', $customer_id);
+                    $vendorLedger = VendorLedger::where('vendor_id', $vendorId)->latest('id')->first();
+                    if ($vendorLedger) {
+                        $vendorLedger->previous_balance = (float) $vendorLedger->closing_balance;
+                        $vendorLedger->closing_balance = (float) $vendorLedger->closing_balance - $difference;
+                        $vendorLedger->save();
+                    }
+                } elseif (str_starts_with($customer_id, 'dist_') || str_starts_with($customer_id, 'booker_')) {
                     $distId = (int) str_replace(['dist_', 'booker_'], '', $customer_id);
                     $distributor = \App\Models\Distributor::find($distId);
                     if ($distributor) {

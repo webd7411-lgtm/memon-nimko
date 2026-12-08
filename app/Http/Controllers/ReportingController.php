@@ -2137,6 +2137,12 @@ class ReportingController extends Controller
             ->where('payment_date', '<', $start)
             ->sum('amount');
 
+        // Purchases from this customer reduce the receivable; paid amounts offset that reduction.
+        $prevPurchases = DB::table('purchases')
+            ->where('customer_id', $customerId)
+            ->where('purchase_date', '<', $start)
+            ->sum(DB::raw('net_amount - paid_amount'));
+
         // 4. Returns that happened ON/AFTER StartDate, but belong to Prior Sales.
         // These need to be added back because the Prior Sales Sum is already reduced by them,
         // but the credit event hasn't happened yet in this timeline.
@@ -2147,7 +2153,7 @@ class ReportingController extends Controller
             ->where('sales.created_at', '<', $start)
             ->sum('sales_returns.total_net');
 
-        $opening = $initial + $prevSales - $prevPayments + $addBackReturns;
+        $opening = $initial + $prevSales - $prevPayments + $addBackReturns - $prevPurchases;
 
         // 5. Prior Payment Vouchers (Payment Out to customer - Debit / increases balance)
         $prevPayVouchers = (float) DB::table('payment_vouchers')
@@ -2191,6 +2197,23 @@ class ReportingController extends Controller
                     'debit' => $debitAmount,
                     'credit' => 0,
                     'original_sale_id' => $s->id
+                ];
+            });
+
+        // ---------------- PURCHASES FROM CUSTOMER ----------------
+        $purchases = DB::table('purchases')
+            ->where('customer_id', $customerId)
+            ->whereBetween('purchase_date', [$start, $end])
+            ->get()
+            ->map(function ($purchase) {
+                return [
+                    'date' => $purchase->purchase_date,
+                    'sort_type' => 5,
+                    'invoice' => $purchase->invoice_no,
+                    'reference' => null,
+                    'description' => 'Purchase from Customer',
+                    'debit' => (float) $purchase->paid_amount,
+                    'credit' => (float) $purchase->net_amount,
                 ];
             });
 
@@ -2249,6 +2272,7 @@ class ReportingController extends Controller
         // ---------------- MERGE + SORT ----------------
         $transactions = collect()
             ->merge($sales)
+            ->merge($purchases)
             ->merge($saleReturns)
             ->merge($payments)
             ->merge($paymentOuts)
@@ -2348,13 +2372,22 @@ class ReportingController extends Controller
             ->where('payment_date', '<', $start)
             ->sum('amount');
 
+        // Prior sales to this vendor reduce the payable balance; sale receipts offset that reduction.
+        $prevVendorSales = DB::table('sales')
+            ->where('customer', 'vendor_' . $vendorId)
+            ->where('created_at', '<', $start)
+            ->get(['total_net', 'cash', 'card'])
+            ->sum(function ($sale) {
+                return max(0, (float) $sale->total_net - (float) $sale->cash - (float) $sale->card);
+            });
+
         // 5. Prior Bilties (Debit: We owe more)
         $prevBilties = DB::table('vendor_bilties')
             ->where('vendor_id', $vendorId)
             ->where('delivery_date', '<', $start)
             ->sum('amount');
 
-        $opening = $initial + $prevPurchases + $prevInwards + $prevRawMaterialPurchases + $prevBilties - $prevReturns - $prevRawMaterialReturns - $prevPayments;
+        $opening = $initial + $prevPurchases + $prevInwards + $prevRawMaterialPurchases + $prevBilties - $prevReturns - $prevRawMaterialReturns - $prevPayments - $prevVendorSales;
 
         // 🔹 1. Purchases → Debit (we owe vendor)
         $purchases = DB::table('purchases')
@@ -2465,6 +2498,24 @@ class ReportingController extends Controller
                 ];
             });
 
+        // Sales to vendors are credits against payable; any amount received is shown as a debit.
+        $vendorSales = DB::table('sales')
+            ->where('customer', 'vendor_' . $vendorId)
+            ->whereBetween('created_at', [$start, $end])
+            ->get(['created_at', 'invoice_no', 'total_net', 'cash', 'card'])
+            ->map(function ($sale) {
+                $net = (float) $sale->total_net;
+                $paid = min($net, (float) $sale->cash + (float) $sale->card);
+                return [
+                    'date' => $sale->created_at,
+                    'invoice' => $sale->invoice_no,
+                    'description' => 'Sale to Vendor',
+                    'debit' => $paid,
+                    'credit' => $net,
+                    'sort_date' => $sale->created_at,
+                ];
+            });
+
         // 🔹 4. Vendor Bilties → Debit (we owe vendor for freight/logistics)
         $bilties = DB::table('vendor_bilties')
             ->where('vendor_id', $vendorId)
@@ -2488,6 +2539,7 @@ class ReportingController extends Controller
             ->merge($returns)
             ->merge($rmReturns)
             ->merge($payments)
+            ->merge($vendorSales)
             ->merge($bilties)
             ->sortBy('sort_date')
             ->values()

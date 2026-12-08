@@ -6,12 +6,14 @@ use App\Models\Purchase;
 use App\Models\Product;
 use Illuminate\Http\Request;
 use App\Models\Vendor;
+use App\Models\Customer;
 use App\Models\Warehouse;
 use App\Models\PurchaseItem;
 use App\Models\Stock;
 use Illuminate\Support\Facades\DB;
 use App\Models\VendorLedger;
 use App\Models\VendorPayment;
+use App\Models\CustomerLedger;
 use App\Models\InwardGatepass;
 use App\Models\PurchaseReturn;
 use App\Models\WarehouseStock;
@@ -25,6 +27,7 @@ class PurchaseController extends Controller
             'branch',
             'warehouse',
             'vendor',
+            'customer',
             'items.product',
             'return'
         ]);
@@ -102,15 +105,28 @@ class PurchaseController extends Controller
         // $userId = Auth::id();
         $Purchase = Purchase::get();
         $Vendor = Vendor::get();
+        $Customer = Customer::orderBy('customer_name')->get();
         $Warehouse = Warehouse::get();
-        return view('admin_panel.purchase.add_purchase', compact('Vendor', "Warehouse", 'Purchase'));
+        return view('admin_panel.purchase.add_purchase', compact('Vendor', 'Customer', 'Warehouse', 'Purchase'));
     }
 
 
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'vendor_id'       => 'required|exists:vendors,id',
+            'vendor_id'       => ['required', 'string', function ($attribute, $value, $fail) {
+                if (preg_match('/^customer_(\d+)$/', $value, $matches)) {
+                    if (!Customer::whereKey($matches[1])->exists()) {
+                        $fail('The selected customer does not exist.');
+                    }
+                    return;
+                }
+
+                $vendorId = preg_replace('/^vendor_/', '', $value);
+                if (!ctype_digit($vendorId) || !Vendor::whereKey($vendorId)->exists()) {
+                    $fail('The selected vendor does not exist.');
+                }
+            }],
             'purchase_date'   => 'nullable|date',
             'purchase_to'     => 'required|in:shop,warehouse',
             'warehouse_id'    => 'nullable|required_if:purchase_to,warehouse|exists:warehouses,id',
@@ -145,6 +161,13 @@ class PurchaseController extends Controller
         ]);
 
         DB::transaction(function () use ($validated, $request) {
+            $partyValue = $validated['vendor_id'];
+            $customerId = str_starts_with($partyValue, 'customer_')
+                ? (int) str_replace('customer_', '', $partyValue)
+                : null;
+            $vendorId = $customerId
+                ? null
+                : (int) preg_replace('/^vendor_/', '', $partyValue);
 
             /* ================= PURCHASE MASTER ================= */
 
@@ -154,7 +177,8 @@ class PurchaseController extends Controller
 
             $purchase = Purchase::create([
                 'branch_id'     => $currentBranchId,
-                'vendor_id'     => $validated['vendor_id'] ?? null,
+                'vendor_id'     => $vendorId,
+                'customer_id'   => $customerId,
                 'purchase_date' => $validated['purchase_date'] ?? now(),
                 'invoice_no'    => $invoiceNo,
 
@@ -292,9 +316,21 @@ class PurchaseController extends Controller
 
             /* ================= VENDOR LEDGER & PAYMENT ================= */
 
-            $vendorId = $validated['vendor_id'] ?? null;
-            
-            if ($vendorId) {
+            if ($customerId) {
+                $ledger = CustomerLedger::firstOrNew(['customer_id' => $customerId]);
+                if (!$ledger->exists) {
+                    $customer = Customer::findOrFail($customerId);
+                    $openingBalance = (float) ($customer->opening_balance ?? 0);
+                    $ledger->opening_balance = $openingBalance;
+                    $ledger->closing_balance = $openingBalance;
+                    $ledger->previous_balance = 0;
+                }
+
+                $ledger->admin_or_user_id = auth()->id();
+                $ledger->previous_balance = (float) $ledger->closing_balance;
+                $ledger->closing_balance = (float) $ledger->closing_balance - $netAmount + $paidAmount;
+                $ledger->save();
+            } elseif ($vendorId) {
                 $ledger = VendorLedger::firstOrNew(['vendor_id' => $vendorId]);
                 
                 // If new ledger (shouldn't happen if vendor created properly, but safety fallback)
@@ -682,11 +718,12 @@ class PurchaseController extends Controller
 
     public function edit($id)
     {
-        $purchase   = Purchase::with('items.product')->findOrFail($id);
+        $purchase   = Purchase::with('items.product', 'customer')->findOrFail($id);
         $Vendor     = Vendor::all();
+        $Customer   = Customer::orderBy('customer_name')->get();
         $Warehouse  = Warehouse::all();
 
-        return view('admin_panel.purchase.edit', compact('purchase', 'Vendor', 'Warehouse'));
+        return view('admin_panel.purchase.edit', compact('purchase', 'Vendor', 'Customer', 'Warehouse'));
     }
 
 
@@ -694,7 +731,23 @@ class PurchaseController extends Controller
     {
         $validated = $request->validate([
             'invoice_no'      => 'nullable|string',
-            'vendor_id'       => 'nullable|exists:vendors,id',
+            'vendor_id'       => ['nullable', 'string', function ($attribute, $value, $fail) {
+                if ($value === null || $value === '') {
+                    return;
+                }
+
+                if (preg_match('/^customer_(\d+)$/', $value, $matches)) {
+                    if (!Customer::whereKey($matches[1])->exists()) {
+                        $fail('The selected customer does not exist.');
+                    }
+                    return;
+                }
+
+                $vendorId = preg_replace('/^vendor_/', '', $value);
+                if (!ctype_digit($vendorId) || !Vendor::whereKey($vendorId)->exists()) {
+                    $fail('The selected vendor does not exist.');
+                }
+            }],
             'purchase_date'   => 'nullable|date',
             'warehouse_id'    => 'nullable|exists:warehouses,id',
             'note'            => 'nullable|string',
@@ -719,6 +772,10 @@ class PurchaseController extends Controller
 
         DB::transaction(function () use ($validated, $request, $id) {
             $purchase = Purchase::findOrFail($id);
+            $oldVendorId = $purchase->vendor_id;
+            $oldCustomerId = $purchase->customer_id;
+            $oldNetAmount = (float) $purchase->net_amount;
+            $paidAmount = (float) $purchase->paid_amount;
 
             // Pehle purchase ke purane items delete karenge
             $purchase->items()->delete();
@@ -756,10 +813,18 @@ class PurchaseController extends Controller
             $extraCost = (float) ($request->extra_cost ?? 0);
 
             $netAmount = ($subtotal - $discount) + $extraCost;
+            $partyValue = $validated['vendor_id'] ?? null;
+            $customerId = $partyValue && str_starts_with($partyValue, 'customer_')
+                ? (int) str_replace('customer_', '', $partyValue)
+                : null;
+            $vendorId = $partyValue && !$customerId
+                ? (int) preg_replace('/^vendor_/', '', $partyValue)
+                : null;
 
             // Purchase table update
             $purchase->update([
-                'vendor_id'     => $validated['vendor_id'] ?? null,
+                'vendor_id'     => $vendorId,
+                'customer_id'   => $customerId,
                 'warehouse_id'  => $validated['warehouse_id'] ?? null,
                 'purchase_date' => $validated['purchase_date'] ?? now(),
                 'invoice_no'    => $validated['invoice_no'] ?? null,
@@ -768,30 +833,43 @@ class PurchaseController extends Controller
                 'discount'      => $discount,
                 'extra_cost'    => $extraCost,
                 'net_amount'    => $netAmount,
-                'due_amount'    => $netAmount,
+                'due_amount'    => max(0, $netAmount - $paidAmount),
             ]);
 
-            // Vendor Ledger Update
-            $vendorId = $validated['vendor_id'] ?? null;
-            if ($vendorId) {
-            $previousLedger = VendorLedger::where('vendor_id', $vendorId)->first();
-            $openingBalance = $previousLedger ? $previousLedger->closing_balance : 0;
-            $newClosingBalance = $openingBalance + $netAmount;
-
-            VendorLedger::updateOrCreate(
-                ['vendor_id' => $vendorId],
-                [
-                    'vendor_id'         => $vendorId,
-                    'admin_or_user_id'  => auth()->id(),
-                    'previous_balance'  => $subtotal,
-                    'closing_balance'   => $newClosingBalance,
-                    'opening_balance'   => $openingBalance,
-                ]
-            );
-            }
+            $this->adjustPurchasePartyLedger($oldVendorId, $oldCustomerId, -($oldNetAmount - $paidAmount));
+            $this->adjustPurchasePartyLedger($vendorId, $customerId, $netAmount - $paidAmount);
         });
 
         return redirect()->route('Purchase.home')->with('success', 'Purchase updated successfully!');
+    }
+
+    private function adjustPurchasePartyLedger(?int $vendorId, ?int $customerId, float $purchaseBalanceChange): void
+    {
+        if ($vendorId) {
+            $ledger = VendorLedger::firstOrNew(['vendor_id' => $vendorId]);
+            if (!$ledger->exists) {
+                $openingBalance = (float) (Vendor::find($vendorId)?->opening_balance ?? 0);
+                $ledger->opening_balance = $openingBalance;
+                $ledger->closing_balance = $openingBalance;
+                $ledger->previous_balance = 0;
+            }
+        } elseif ($customerId) {
+            $ledger = CustomerLedger::firstOrNew(['customer_id' => $customerId]);
+            if (!$ledger->exists) {
+                $openingBalance = (float) (Customer::find($customerId)?->opening_balance ?? 0);
+                $ledger->opening_balance = $openingBalance;
+                $ledger->closing_balance = $openingBalance;
+                $ledger->previous_balance = 0;
+            }
+        } else {
+            return;
+        }
+
+        $ledger->admin_or_user_id = auth()->id();
+        $ledger->previous_balance = (float) $ledger->closing_balance;
+        $ledger->closing_balance = (float) $ledger->closing_balance
+            + ($customerId ? -$purchaseBalanceChange : $purchaseBalanceChange);
+        $ledger->save();
     }
 
     public function Invoice($id)
