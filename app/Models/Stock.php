@@ -14,6 +14,7 @@ class Stock extends Model
     
     protected $casts = [
         'qty' => 'float',
+        'cost_price' => 'float',
     ];
 
 

@@ -31,6 +31,7 @@ use App\Http\Controllers\ProductBookingController;
 use App\Http\Controllers\WarehouseStockController;
 use App\Http\Controllers\ProductionController;
 use App\Http\Controllers\BatchRoutingController;
+use App\Http\Controllers\ManufacturingReportController;
 use App\Http\Controllers\TableController;
 use App\Http\Controllers\StockAdjustmentController;
 use App\Http\Controllers\SettingController;
@@ -39,6 +40,8 @@ use App\Http\Controllers\DistributorAdminController;
 use App\Http\Controllers\DistributorPortalController;
 use App\Http\Controllers\AssetController;
 use App\Http\Controllers\AssetCategoryController;
+use App\Http\Controllers\DepartmentController;
+use App\Http\Controllers\MaterialIssueController;
 
 /*
     |--------------------------------------------------------------------------
@@ -168,6 +171,21 @@ Route::middleware('auth')->group(function () {
     Route::post('/warehouse/store', [WarehouseController::class, 'store'])->middleware('permission:List Warehouse');
     Route::delete('/warehouse/delete/{id}', [WarehouseController::class, 'delete'])->middleware('permission:List Warehouse');
 
+    // Department Routes (Manufacturing / Processing Units)
+    Route::get('/departments', [DepartmentController::class, 'index'])->name('departments.index')->middleware('permission:Production|Purchase');
+    Route::post('/departments', [DepartmentController::class, 'store'])->name('departments.store')->middleware('permission:Production|Purchase');
+    Route::put('/departments/{department}', [DepartmentController::class, 'update'])->name('departments.update')->middleware('permission:Production|Purchase');
+    Route::delete('/departments/{department}', [DepartmentController::class, 'destroy'])->name('departments.destroy')->middleware('permission:Production|Purchase');
+
+    // Material Issue (Warehouse -> Department) & Department Raw Material Stock
+    Route::get('/material-issues', [MaterialIssueController::class, 'index'])->name('material-issues.index')->middleware('permission:Production|Purchase');
+    Route::get('/material-issues/create', [MaterialIssueController::class, 'create'])->name('material-issues.create')->middleware('permission:Production|Purchase');
+    Route::get('/material-issues/available-stock', [MaterialIssueController::class, 'availableStock'])->name('material-issues.available-stock')->middleware('permission:Production|Purchase');
+    Route::post('/material-issues', [MaterialIssueController::class, 'store'])->name('material-issues.store')->middleware('permission:Production|Purchase');
+    Route::get('/material-issues/{issue}', [MaterialIssueController::class, 'show'])->name('material-issues.show')->middleware('permission:Production|Purchase');
+    Route::delete('/material-issues/{issue}', [MaterialIssueController::class, 'destroy'])->name('material-issues.destroy')->middleware('permission:Production|Purchase');
+    Route::get('/department-stock', [MaterialIssueController::class, 'departmentStock'])->name('department-stock.index')->middleware('permission:Production|Purchase');
+
     // Branches
     Route::resource('branch', BranchController::class)->names('branch')->only(['index', 'store'])->middleware('permission:Branch');
     Route::delete('/branch/delete/{id}', [BranchController::class, 'delete'])->name('branch.delete')->middleware('permission:Branch');
@@ -219,12 +237,16 @@ Route::middleware('auth')->group(function () {
     // Batch Routing & Custom Containers Routes
     Route::get('/production/batch-routing', [BatchRoutingController::class, 'index'])->name('production.batch-routing.index')->middleware('permission:Production|Purchase');
     Route::post('/production/batch-routing/{id}/transition', [BatchRoutingController::class, 'transition'])->name('production.batch-routing.transition')->middleware('permission:Production|Purchase');
+    Route::post('/production/batch-routing/{id}/consume-materials', [BatchRoutingController::class, 'consumeMaterials'])->name('production.batch-routing.consume-materials')->middleware('permission:Production|Purchase');
     Route::post('/production/batch-routing/{id}/add-cost', [BatchRoutingController::class, 'addCost'])->name('production.batch-routing.add-cost')->middleware('permission:Production|Purchase');
     Route::get('/production/batch-routing/{id}/history', [BatchRoutingController::class, 'history'])->name('production.batch-routing.history')->middleware('permission:Production|Purchase');
     Route::get('/production/containers', [BatchRoutingController::class, 'containersList'])->name('production.containers.list')->middleware('permission:Production|Purchase');
     Route::post('/production/containers', [BatchRoutingController::class, 'storeContainer'])->name('production.containers.store')->middleware('permission:Production|Purchase');
     Route::put('/production/containers/{id}', [BatchRoutingController::class, 'updateContainer'])->name('production.containers.update')->middleware('permission:Production|Purchase');
     Route::delete('/production/containers/{id}', [BatchRoutingController::class, 'destroyContainer'])->name('production.containers.destroy')->middleware('permission:Production|Purchase');
+
+    // Manufacturing Department & Batch Costing Reports
+    Route::get('/manufacturing-reports', [ManufacturingReportController::class, 'index'])->name('manufacturing-reports.index')->middleware('permission:Production Report|Purchase');
 
     // Raw Material Routes (old - to be removed after migration)
     Route::get('/raw-materials', [RawMaterialController::class, 'index'])->name('raw-materials.index')->middleware('permission:Raw Materials|Purchase');

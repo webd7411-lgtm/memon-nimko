@@ -486,8 +486,11 @@
               <td>
                 <span class="stage-pill stage-{{ $b->current_stage }}">
                   <i class="bi bi-circle-fill" style="font-size:0.45rem;"></i>
-                  {{ $b->stageLabel() }}
+                  {{ $b->currentDepartment->name ?? $b->stageLabel() }}
                 </span>
+                @if($b->currentDepartment)
+                  <small class="d-block text-muted mt-1">{{ $b->currentDepartment->typeLabel() }}</small>
+                @endif
               </td>
               <td>
                 @if($b->container)
@@ -503,16 +506,16 @@
                 @endif
               </td>
               <td>
-                @if($b->total_routing_cost > 0)
-                  <div class="fw-bold text-dark">Rs {{ number_format($b->total_routing_cost, 2) }}</div>
-                  <small class="text-muted">
-                    @if($b->finishing_cost > 0) Fin: {{ number_format($b->finishing_cost, 0) }} @endif
-                    @if($b->packing_cost > 0) Pack: {{ number_format($b->packing_cost, 0) }} @endif
-                    @if($b->other_routing_cost > 0) Oth: {{ number_format($b->other_routing_cost, 0) }} @endif
-                  </small>
-                @else
-                  <span class="text-muted">Rs 0</span>
-                @endif
+                <div class="fw-bold text-dark">Rs {{ number_format((float)$b->total_cost, 2) }}</div>
+                <small class="text-muted d-block">
+                  Cost/Unit: Rs {{ number_format((float)$b->cost_per_unit, 2) }}
+                </small>
+                <small class="text-muted">
+                  Mat: {{ number_format($b->material_cost, 0) }}
+                  &middot; Lab: {{ number_format($b->labour_cost, 0) }}
+                  &middot; Dept: {{ number_format($b->department_costs, 0) }}
+                  @if($b->extra_cost > 0) &middot; Extra: {{ number_format($b->extra_cost, 0) }} @endif
+                </small>
               </td>
               <td>{{ $b->warehouse ? $b->warehouse->warehouse_name : 'Branch / Default' }}</td>
               <td class="text-end text-nowrap">
@@ -532,6 +535,14 @@
                     <i class="bi bi-arrow-right-circle me-1"></i> Move Stage
                   </button>
                 @endif
+                <button type="button"
+                        class="btn btn-sm btn-outline-dark btn-consume-material"
+                        data-id="{{ $b->id }}"
+                        data-batch="{{ $b->batch_no }}"
+                        data-department-id="{{ $b->current_department_id }}"
+                        title="Consume raw materials inside this department">
+                  <i class="bi bi-box-seam"></i> RM
+                </button>
                 <button type="button"
                         class="btn btn-sm btn-outline-primary btn-add-cost"
                         data-id="{{ $b->id }}"
@@ -588,12 +599,11 @@
 
           <div class="row g-3">
             <div class="col-md-6">
-              <label class="br-filter-label">Target Stage <span class="text-danger">*</span></label>
-              <select name="to_stage" id="trToStage" class="form-select" required>
-                <option value="floor_hold">Floor Hold / Bulk</option>
-                <option value="finishing">Finishing</option>
-                <option value="packing">Packing</option>
-                <option value="warehouse">Warehouse (Adds to Finished Stock)</option>
+              <label class="br-filter-label">Target Department / Output <span class="text-danger">*</span></label>
+              <select name="destination" id="trToStage" class="form-select" required>
+                <option value="department">Transfer to Department</option>
+                <option value="warehouse">Send to Warehouse (Finished Goods)</option>
+                <option value="shop">Send to Shop / Branch</option>
               </select>
             </div>
 
@@ -601,6 +611,19 @@
               <label class="br-filter-label">Quantity to Move (<span id="trUnitLabel">Unit</span>) <span class="text-danger">*</span></label>
               <input type="number" step="0.001" min="0.001" name="qty_moved" id="trQtyMoved" class="form-control" required>
               <small class="text-muted" id="trSplitHint">Enter less than remaining WIP to split a partial batch.</small>
+            </div>
+
+            <div class="col-12" id="trDepartmentWrap">
+              <label class="br-filter-label">Target Department <span class="text-danger">*</span></label>
+              <select name="to_department_id" id="trToDepartmentId" class="form-select">
+                <option value="">Select next department...</option>
+                @foreach($departments as $department)
+                  <option value="{{ $department->id }}">
+                    {{ $department->name }} ({{ $department->typeLabel() }})
+                  </option>
+                @endforeach
+              </select>
+              <small class="text-muted">Raw material + accumulated cost + quantity transfer hoga. Har department ki cost optional hai.</small>
             </div>
 
             <div class="col-md-5">
@@ -640,19 +663,33 @@
               <div class="p-3 rounded border" style="background:#f8fafc;">
                 <div class="fw-bold small text-dark mb-2"><i class="bi bi-cash-coin me-1 text-success"></i> Stage Costing (Optional — Finishing / Packing Charges)</div>
                 <div class="row g-2">
-                  <div class="col-md-4">
+                  <div class="col-md-3">
                     <label class="br-filter-label">Cost Type</label>
                     <select name="cost_type" id="trCostType" class="form-select form-select-sm">
-                      <option value="finishing">Finishing Cost</option>
-                      <option value="packing">Packing Cost</option>
-                      <option value="other">Other Routing Cost</option>
+                      <option value="labour">Department Labour</option>
+                      <option value="material">Department Material</option>
+                      <option value="packing">Packing</option>
+                      <option value="finishing">Finishing</option>
+                      <option value="utility">Utility / Power</option>
+                      <option value="processing">Processing</option>
+                      <option value="extra">Extra</option>
+                      <option value="other">Other</option>
+                    </select>
+                  </div>
+                  <div class="col-md-3">
+                    <label class="br-filter-label">Cost Department</label>
+                    <select name="department_id" id="trCostDepartmentId" class="form-select form-select-sm">
+                      <option value="">Current / Infer</option>
+                      @foreach($departments as $department)
+                        <option value="{{ $department->id }}">{{ $department->name }}</option>
+                      @endforeach
                     </select>
                   </div>
                   <div class="col-md-3">
                     <label class="br-filter-label">Amount (Rs)</label>
                     <input type="number" step="0.01" min="0" name="stage_cost" id="trStageCost" class="form-control form-control-sm" placeholder="0.00">
                   </div>
-                  <div class="col-md-5">
+                  <div class="col-md-3">
                     <label class="br-filter-label">Cost Note</label>
                     <input type="text" name="cost_notes" id="trCostNotes" class="form-control form-control-sm" placeholder="e.g. Packing labour / wrappers">
                   </div>
@@ -663,7 +700,7 @@
 
           <div id="trWarehouseNotice" class="alert alert-success mt-3 mb-0 py-2 small d-none">
             <i class="bi bi-info-circle-fill me-1"></i>
-            Moving to <strong>Warehouse</strong> will automatically add this quantity to your Finished Goods Stock.
+            <strong id="trOutputNoticeTitle">Output</strong> will automatically add this quantity to Finished Goods Stock with accumulated per-unit cost.
           </div>
         </div>
         <div class="modal-footer bg-light" style="border-radius:0 0 12px 12px;">
@@ -678,6 +715,8 @@
 </div>
 
 {{-- ══════════ MODAL 2: ADD STAGE COST ══════════ --}}
+@include('admin_panel.production.partials.consume_materials_modal')
+
 <div class="modal fade" id="addCostModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content" style="border-radius:12px;border:none;box-shadow:0 20px 50px rgba(0,0,0,0.18);">
@@ -696,9 +735,23 @@
           <div class="mb-3">
             <label class="br-filter-label">Cost Category <span class="text-danger">*</span></label>
             <select name="cost_type" id="acCostType" class="form-select" required>
-              <option value="finishing">Finishing Cost (Labour / Material / Process)</option>
-              <option value="packing">Packing Cost (Labour / Boxes / Bags / Tape)</option>
-              <option value="other">Other Routing Cost</option>
+              <option value="labour">Department Labour</option>
+              <option value="material">Department Material</option>
+              <option value="finishing">Finishing Cost</option>
+              <option value="packing">Packing Cost</option>
+              <option value="utility">Utility / Power</option>
+              <option value="processing">Processing Cost</option>
+              <option value="extra">Extra Cost</option>
+              <option value="other">Other Department Cost</option>
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="br-filter-label">Cost Department</label>
+            <select name="department_id" id="acDepartmentId" class="form-select">
+              <option value="">Current Department / Infer</option>
+              @foreach($departments as $department)
+                <option value="{{ $department->id }}">{{ $department->name }}</option>
+              @endforeach
             </select>
           </div>
           <div class="mb-3">
@@ -828,7 +881,15 @@ $(document).ready(function() {
     $('#trWipLabel').text(btn.data('wip') + ' ' + btn.data('unit'));
     $('#trUnitLabel').text(btn.data('unit'));
     $('#trQtyMoved').val(btn.data('wip')).attr('max', btn.data('wip'));
-    $('#trToStage').val(btn.data('next-stage')).trigger('change');
+
+    let nextStage = btn.data('next-stage') || 'department';
+    if (nextStage === 'warehouse') {
+      $('#trToStage').val('warehouse');
+    } else {
+      $('#trToStage').val('department');
+    }
+    $('#trToStage').trigger('change');
+    $('#trToDepartmentId').val('');
     $('#trContainerId').val(btn.data('container-id') || '');
     $('#trContainerQty').val(btn.data('container-qty') || '');
     $('#trWarehouseId').val(btn.data('warehouse-id') || '');
@@ -840,15 +901,60 @@ $(document).ready(function() {
 
   $('#trToStage').on('change', function() {
     const val = $(this).val();
-    if (val === 'warehouse') {
-      $('#trWarehouseNotice').removeClass('d-none');
-      $('#trCostType').val('packing');
-    } else {
+
+    if (val === 'department') {
+      $('#trDepartmentWrap').removeClass('d-none');
       $('#trWarehouseNotice').addClass('d-none');
+    } else {
+      $('#trDepartmentWrap').addClass('d-none');
+      $('#trWarehouseNotice').removeClass('d-none');
+      $('#trOutputNoticeTitle').text(val === 'shop' ? 'Shop / Branch' : 'Warehouse');
+      if (val === 'shop') $('#trWarehouseId').val('');
       if (val === 'packing') $('#trCostType').val('packing');
-      else if (val === 'finishing') $('#trCostType').val('finishing');
-      else $('#trCostType').val('other');
+      if (val === 'finishing') $('#trCostType').val('finishing');
+      if (val === 'warehouse' || val === 'shop') $('#trCostType').val('packing');
     }
+  });
+
+  // Open Add Cost Modal
+  $(document).on('click', '.btn-consume-material', function() {
+    const btn = $(this);
+    $('#cmBatchId').val(btn.data('id'));
+    $('#cmBatchTitle').text(btn.data('batch'));
+    $('#cmDepartmentId').val(btn.data('department-id') || '');
+    $('#cmRawMaterialId').val('');
+    $('#cmQty').val('');
+    $('#cmNotes').val('');
+    new bootstrap.Modal(document.getElementById('consumeMaterialsModal')).show();
+  });
+
+  $('#consumeMaterialsForm').on('submit', function(e) {
+    e.preventDefault();
+    const id = $('#cmBatchId').val();
+    const btn = $('#cmSubmitBtn');
+    btn.prop('disabled', true);
+
+    $.ajax({
+      url: "{{ url('/production/batch-routing') }}/" + id + "/consume-materials",
+      type: "POST",
+      data: $(this).serialize(),
+      success: function(res) {
+        if (res.success) {
+          Swal.fire({ icon: 'success', title: 'Materials Consumed', text: res.message, timer: 1600, showConfirmButton: false })
+            .then(() => location.reload());
+        } else {
+          Swal.fire('Warning', res.message, 'warning');
+        }
+      },
+      error: function(xhr) {
+        let msg = xhr.responseJSON?.message || 'Failed to consume materials.';
+        if (xhr.responseJSON?.errors) {
+          msg = Object.values(xhr.responseJSON.errors).flat().join('<br>');
+        }
+        Swal.fire('Error', msg, 'error');
+      },
+      complete: function() { btn.prop('disabled', false); }
+    });
   });
 
   // Open Add Cost Modal
@@ -893,6 +999,12 @@ $(document).ready(function() {
   $('#transitionForm').on('submit', function(e) {
     e.preventDefault();
     const id = $('#trBatchId').val();
+
+    if ($('#trToStage').val() === 'department' && !$('#trToDepartmentId').val()) {
+      Swal.fire('Warning', 'Please select target department.', 'warning');
+      return;
+    }
+
     const btn = $('#trSubmitBtn');
     btn.prop('disabled', true);
 
@@ -934,7 +1046,8 @@ $(document).ready(function() {
           <div class="text-end small">
             <div>Total: <strong>${b.qty_total} ${b.unit}</strong></div>
             <div>WIP: <strong class="text-danger">${b.qty_wip}</strong> | Warehouse: <strong class="text-success">${b.qty_warehouse}</strong></div>
-            <div class="mt-1">Routing Cost: <strong class="text-primary">Rs ${Number(b.total_routing_cost || 0).toLocaleString()}</strong> <span class="text-muted">(Fin: ${Number(b.finishing_cost || 0).toLocaleString()} | Pack: ${Number(b.packing_cost || 0).toLocaleString()})</span></div>
+            <div class="mt-1">Total Cost: <strong class="text-primary">Rs ${Number(b.total_cost || 0).toLocaleString()}</strong> <span class="text-muted">(Unit: Rs ${Number(b.cost_per_unit || 0).toLocaleString()})</span></div>
+            <div class="small mt-1 text-muted">Material: ${Number(b.material_cost || 0).toLocaleString()} &middot; Labour: ${Number(b.labour_cost || 0).toLocaleString()} &middot; Dept Costs: ${Number(b.department_costs || 0).toLocaleString()}</div>
           </div>
         </div>
       `);
@@ -952,6 +1065,7 @@ $(document).ready(function() {
               <div class="br-tl-dot"></div>
               <div class="d-flex justify-content-between flex-wrap">
                 <div class="fw-bold text-dark">${l.from_stage} &rarr; ${l.to_stage} ${costBadge}</div>
+                ${(l.from_department || l.to_department) ? `<div class="small text-primary">${l.from_department || ''} &rarr; ${l.to_department || l.to_stage}</div>` : ''}
                 <small class="text-muted">${l.moved_at}</small>
               </div>
               <div class="small text-secondary mt-1">
@@ -960,6 +1074,7 @@ $(document).ready(function() {
                 &bull; By: ${l.moved_by}
               </div>
               ${l.cost_notes ? `<div class="small text-primary mt-1">Cost Note: ${l.cost_notes}</div>` : ''}
+              ${l.department ? `<div class="small text-muted mt-1">Cost Department: <strong>${l.department}</strong></div>` : ''}
               ${l.remarks ? `<div class="small text-muted fst-italic mt-1">"${l.remarks}"</div>` : ''}
             </div>
           `;

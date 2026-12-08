@@ -10,8 +10,11 @@ use App\Models\RawMaterialStock;
 use App\Models\ProductRawMaterialBom;
 use App\Models\ProductVariant;
 use App\Models\BatchContainer;
+use App\Models\BatchCostEntry;
 use App\Models\ProductionBatch;
 use App\Models\BatchRoutingLog;
+use App\Models\Department;
+use App\Models\DepartmentRawMaterialStock;
 use App\Services\ProductCostService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
@@ -85,13 +88,21 @@ class ProductionController extends Controller
         $this->attachResolvedLabourCosts($products);
         $rawMaterials = RawMaterial::with('stock')->orderBy('name')->get();
         $containers = BatchContainer::active()->orderBy('name')->get();
-        return view('admin_panel.production.create', compact('products', 'rawMaterials', 'containers'));
+        $departments = Department::active()
+            ->where('branch_id', active_branch_id())
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get();
+
+        return view('admin_panel.production.create', compact('products', 'rawMaterials', 'containers', 'departments'));
     }
 
     public function store(Request $request)
     {
         $request->validate([
             'production_date' => 'required|date',
+            'department_id' => 'nullable|exists:departments,id',
+            'initial_department_id' => 'nullable|exists:departments,id',
             'product_id' => 'required|array',
             'qty' => 'required|array',
         ]);
@@ -101,6 +112,7 @@ class ProductionController extends Controller
 
             $currentBranchId = active_branch_id();
             $targetWarehouseId = !empty($request->warehouse_id) ? (int)$request->warehouse_id : null;
+            $departmentId = $this->resolveDepartmentId($request, (int)$currentBranchId);
 
             $baseEntryNo = 'PROD-' . date('Ymd-His');
             $entryNo = $baseEntryNo;
@@ -111,6 +123,7 @@ class ProductionController extends Controller
 
             $entryId = DB::table('production_entries')->insertGetId([
                 'branch_id' => $currentBranchId,
+                'department_id' => $departmentId,
                 'entry_no' => $entryNo,
                 'production_date' => $request->production_date,
                 'source' => $request->source ?? 'kitchen',
@@ -125,7 +138,7 @@ class ProductionController extends Controller
                 'updated_at' => now(),
             ]);
 
-            $costs = $this->syncProductionItemsAndMaterials($entryId, $request, $currentBranchId, $targetWarehouseId, true);
+            $costs = $this->syncProductionItemsAndMaterials($entryId, $request, $currentBranchId, $targetWarehouseId, true, $departmentId);
 
             DB::table('production_entries')->where('id', $entryId)->update([
                 'raw_material_cost' => $costs['raw_material_cost'],
@@ -164,13 +177,21 @@ class ProductionController extends Controller
         $this->attachResolvedLabourCosts($products);
         $rawMaterials = RawMaterial::with('stock')->orderBy('name')->get();
 
-        return view('admin_panel.production.edit', compact('entry', 'items', 'products', 'rawMaterials', 'rawMaterialUsage'));
+        $departments = Department::active()
+            ->where('branch_id', active_branch_id())
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get();
+
+        return view('admin_panel.production.edit', compact('entry', 'items', 'products', 'rawMaterials', 'rawMaterialUsage', 'departments'));
     }
 
     public function update(Request $request, $id)
     {
         $request->validate([
             'production_date' => 'required|date',
+            'department_id' => 'nullable|exists:departments,id',
+            'initial_department_id' => 'nullable|exists:departments,id',
             'product_id' => 'required|array',
             'qty' => 'required|array',
         ]);
@@ -244,7 +265,18 @@ class ProductionController extends Controller
                         ]);
                     }
                 } elseif ($rmu->raw_material_id) {
-                    if (!empty($oldWarehouseId)) {
+                    if (($rmu->stock_source ?? 'warehouse') === 'department' && !empty($rmu->department_id)) {
+                        $deptStock = DepartmentRawMaterialStock::firstOrCreate(
+                            [
+                                'raw_material_id' => $rmu->raw_material_id,
+                                'department_id' => $rmu->department_id,
+                                'branch_id' => $oldBranchId,
+                            ],
+                            ['qty' => 0]
+                        );
+                        $deptStock->qty += $rmu->qty_used;
+                        $deptStock->save();
+                    } elseif (!empty($oldWarehouseId)) {
                         $rmStock = RawMaterialStock::firstOrCreate(
                             [
                                 'raw_material_id' => $rmu->raw_material_id,
@@ -255,6 +287,8 @@ class ProductionController extends Controller
                                 'qty' => 0
                             ]
                         );
+                        $rmStock->qty += $rmu->qty_used;
+                        $rmStock->save();
                     } else {
                         $rmStock = RawMaterialStock::firstOrCreate(
                             [
@@ -264,9 +298,9 @@ class ProductionController extends Controller
                             ],
                             ['qty' => 0]
                         );
+                        $rmStock->qty += $rmu->qty_used;
+                        $rmStock->save();
                     }
-                    $rmStock->qty += $rmu->qty_used;
-                    $rmStock->save();
                 }
             }
 
@@ -275,11 +309,13 @@ class ProductionController extends Controller
             DB::table('production_raw_material_usage')->where('production_entry_id', $id)->delete();
 
             // 4. Re-insert items, RM consumption & compute RM + Labour costs
-            $costs = $this->syncProductionItemsAndMaterials((int)$id, $request, $currentBranchId, $targetWarehouseId);
+            $departmentId = $this->resolveDepartmentId($request, (int)$currentBranchId);
+            $costs = $this->syncProductionItemsAndMaterials((int)$id, $request, $currentBranchId, $targetWarehouseId, false, $departmentId);
 
             // 5. Update entry header
             DB::table('production_entries')->where('id', $id)->update([
                 'production_date' => $request->production_date,
+                'department_id' => $departmentId,
                 'source' => $request->source ?? 'kitchen',
                 'warehouse_id' => $targetWarehouseId,
                 'notes' => $request->notes,
@@ -298,6 +334,32 @@ class ProductionController extends Controller
         }
     }
 
+    private function recordProductionCosts(ProductionBatch $batch, ?int $departmentId, int $sourceId, float $materialCost, float $labourCost, float $extraCost): void
+    {
+        $rows = [
+            'material' => $materialCost,
+            'labour'   => $labourCost,
+            'extra'    => $extraCost,
+        ];
+
+        foreach ($rows as $costType => $amount) {
+            if ($amount <= 0) {
+                continue;
+            }
+
+            BatchCostEntry::create([
+                'batch_id'     => $batch->id,
+                'department_id'=> $departmentId,
+                'cost_type'    => $costType,
+                'amount'       => round($amount, 4),
+                'notes'        => 'Production input cost',
+                'source_type'  => 'production_entry_item',
+                'source_id'    => $sourceId,
+                'created_by'   => Auth::id(),
+            ]);
+        }
+    }
+
     private function attachResolvedLabourCosts($products): void
     {
         $costService = app(ProductCostService::class);
@@ -309,10 +371,29 @@ class ProductionController extends Controller
         }
     }
 
+    private function resolveDepartmentId(Request $request, int $currentBranchId): ?int
+    {
+        if (!$request->filled('department_id')) {
+            return null;
+        }
+
+        $department = Department::findOrFail((int) $request->department_id);
+
+        if ($department->branch_id && (int) $department->branch_id !== $currentBranchId) {
+            throw new \Exception('Selected production department does not belong to the active branch.');
+        }
+
+        if (!$department->is_active) {
+            throw new \Exception('Selected production department is inactive.');
+        }
+
+        return (int) $department->id;
+    }
+
     /**
      * Persist finished goods, raw material usage, and per-item/batch RM + labour costs.
      */
-    private function syncProductionItemsAndMaterials(int $entryId, Request $request, $currentBranchId, ?int $targetWarehouseId, bool $isCreate = false): array
+    private function syncProductionItemsAndMaterials(int $entryId, Request $request, $currentBranchId, ?int $targetWarehouseId, bool $isCreate = false, ?int $departmentId = null): array
     {
         $costService = app(ProductCostService::class);
 
@@ -337,6 +418,33 @@ class ProductionController extends Controller
                 }
                 $factor = isset($request->rm_factor[$ri]) ? (float)$request->rm_factor[$ri] : 1;
                 if ($factor <= 0) $factor = 1;
+
+                // When production happens inside a department, raw materials are consumed
+                // from what was issued to that department. Cost comes from department stock
+                // (weighted issue rate) when it is available, else existing request rate.
+                $deptStock = null;
+                if ($departmentId && $rmType !== 'product') {
+                    $deptStock = DepartmentRawMaterialStock::where('raw_material_id', $rmId)
+                        ->where('department_id', $departmentId)
+                        ->where('branch_id', $currentBranchId)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if ((float)($deptStock->avg_rate ?? 0) > 0) {
+                        $costPerUnit = (float)$deptStock->avg_rate;
+                    }
+
+                    $availableStock = $deptStock ? (float)$deptStock->qty : 0;
+                    if ($availableStock + 0.0001 < $qtyUsed) {
+                        $materialName = RawMaterial::find($rmId)?->name ?? ('Material #' . $rmId);
+                        throw new \Exception(
+                            'Insufficient department stock for ' . $materialName . '. Available: '
+                            . number_format($availableStock, 4) . ', required: ' . number_format($qtyUsed, 4)
+                            . '. Please issue raw material to the department first.'
+                        );
+                    }
+                }
+
                 $rowRmCost = $qtyUsed * ($costPerUnit / $factor);
                 $totalRmCost += $rowRmCost;
 
@@ -349,6 +457,8 @@ class ProductionController extends Controller
                         'cost_per_unit' => $costPerUnit,
                         'total_cost' => $rowRmCost,
                         'branch_id' => $currentBranchId,
+                        'department_id' => $departmentId,
+                        'stock_source' => $departmentId ? 'department' : 'warehouse',
                         'created_at' => now(),
                         'updated_at' => now(),
                     ]);
@@ -377,11 +487,16 @@ class ProductionController extends Controller
                         'cost_per_unit' => $costPerUnit,
                         'total_cost' => $rowRmCost,
                         'branch_id' => $currentBranchId,
+                        'department_id' => $departmentId,
+                        'stock_source' => $departmentId ? 'department' : 'warehouse',
                         'created_at' => now(),
                         'updated_at' => now(),
                     ]);
 
-                    if ($targetWarehouseId) {
+                    if ($departmentId) {
+                        $deptStock->qty = max(0, (float)$deptStock->qty - $qtyUsed);
+                        $deptStock->save();
+                    } elseif ($targetWarehouseId) {
                         $rmStock = RawMaterialStock::firstOrCreate(
                             [
                                 'raw_material_id' => $rmId,
@@ -392,6 +507,8 @@ class ProductionController extends Controller
                                 'qty' => 0
                             ]
                         );
+                        $rmStock->qty -= $qtyUsed;
+                        $rmStock->save();
                     } else {
                         $rmStock = RawMaterialStock::firstOrCreate(
                             [
@@ -401,9 +518,9 @@ class ProductionController extends Controller
                             ],
                             ['qty' => 0]
                         );
+                        $rmStock->qty -= $qtyUsed;
+                        $rmStock->save();
                     }
-                    $rmStock->qty -= $qtyUsed;
-                    $rmStock->save();
                 }
             }
         }
@@ -487,6 +604,7 @@ class ProductionController extends Controller
                 'total_labour_cost' => $itemLabourTotal,
                 'extra_cost' => $itemExtraCost,
                 'extra_cost_remark' => $itemExtraRemark !== '' ? $itemExtraRemark : null,
+                'material_cost' => 0,
                 'notes' => $request->item_note[$index] ?? null,
                 'bom_weight' => $bomWeight,
             ];
@@ -503,8 +621,13 @@ class ProductionController extends Controller
 
             if ($routingMode === 'direct') {
                 $stockQuery = Stock::where('product_id', $productId)
-                    ->where('branch_id', $currentBranchId)
-                    ->where('warehouse_id', $targetWarehouseId);
+                    ->where('branch_id', $currentBranchId);
+
+                if ($targetWarehouseId) {
+                    $stockQuery->where('warehouse_id', $targetWarehouseId);
+                } else {
+                    $stockQuery->whereNull('warehouse_id');
+                }
 
                 if ($dbVariantId) {
                     $stockQuery->where('variant_id', $dbVariantId);
@@ -548,6 +671,9 @@ class ProductionController extends Controller
                 $rmShare = 0.0;
             }
 
+            $preparedItems[$idx]['material_cost'] = $rmShare;
+            $pi['material_cost'] = $rmShare;
+
             $entryItemId = DB::table('production_entry_items')->insertGetId([
                 'production_entry_id' => $entryId,
                 'product_id' => $pi['product_id'],
@@ -578,6 +704,24 @@ class ProductionController extends Controller
                 $containerQty = $request->filled('container_qty') ? (int)$request->container_qty : null;
                 $qtyToAdd = (float)($pi['qty_to_add'] ?? $pi['qty_entered']);
 
+                // Configurable department routing + actual batch costing (Step 4)
+                $initialDepartmentId = $request->filled('initial_department_id')
+                    ? (int) $request->initial_department_id
+                    : $departmentId;
+                $materialCost = round((float)($pi['material_cost'] ?? 0), 4);
+                $labourCost = round((float)($pi['total_labour_cost'] ?? 0), 4);
+                $extraCost = round((float)($pi['extra_cost'] ?? 0), 4);
+                $totalCost = round($materialCost + $labourCost + $extraCost, 4);
+                $qtyTotal = (float)($pi['qty_entered'] ?? 0);
+                $costPerUnit = $qtyTotal > 0 ? round($totalCost / $qtyTotal, 4) : 0;
+
+                if ($initialDepartmentId) {
+                    $initialDepartment = Department::find($initialDepartmentId);
+                    if ($initialDepartment && $initialDepartment->branch_id && (int) $initialDepartment->branch_id !== (int) $currentBranchId) {
+                        throw new \Exception('Selected first department does not belong to the active branch.');
+                    }
+                }
+
                 if ($routingMode === 'direct') {
                     $batch = ProductionBatch::create([
                         'branch_id'                => $currentBranchId,
@@ -595,6 +739,13 @@ class ProductionController extends Controller
                         'qty_warehouse'            => $pi['qty_entered'],
                         'qty_stock_warehouse'      => $qtyToAdd,
                         'current_stage'            => ProductionBatch::STAGE_WAREHOUSE,
+                        'current_department_id'    => $initialDepartmentId,
+                        'material_cost'            => $materialCost,
+                        'labour_cost'              => $labourCost,
+                        'extra_cost'               => $extraCost,
+                        'department_costs'         => 0,
+                        'total_cost'               => $totalCost,
+                        'cost_per_unit'            => $costPerUnit,
                         'container_id'             => $containerId,
                         'container_qty'            => $containerQty,
                         'status'                   => 'completed',
@@ -606,6 +757,9 @@ class ProductionController extends Controller
                         'batch_id'        => $batch->id,
                         'from_stage'      => null,
                         'to_stage'        => ProductionBatch::STAGE_WAREHOUSE,
+                        'from_department_id' => $initialDepartmentId,
+                        'to_department_id'   => null,
+                        'department_id'      => $initialDepartmentId,
                         'container_id'    => $containerId,
                         'container_qty'   => $containerQty,
                         'qty_moved'       => $pi['qty_entered'],
@@ -615,6 +769,43 @@ class ProductionController extends Controller
                         'moved_by'        => Auth::id(),
                         'moved_at'        => now(),
                     ]);
+
+                    $this->recordProductionCosts($batch, $initialDepartmentId, (int)$entryItemId, $materialCost, $labourCost, $extraCost);
+
+                    // Direct-to-stock output: merge accumulated production cost into stock cost_price.
+                    $addedStockQty = (float)($pi['qty_to_add'] ?? $pi['qty_entered'] ?? 0);
+                    if ($addedStockQty > 0 && $totalCost > 0) {
+                        $directStockQuery = Stock::where('product_id', $pi['product_id'])
+                            ->where('branch_id', $currentBranchId);
+
+                        if ($targetWarehouseId) {
+                            $directStockQuery->where('warehouse_id', $targetWarehouseId);
+                        } else {
+                            $directStockQuery->whereNull('warehouse_id');
+                        }
+
+                        if ($pi['variant_id']) {
+                            $directStockQuery->where('variant_id', $pi['variant_id']);
+                        } else {
+                            $directStockQuery->whereNull('variant_id');
+                        }
+
+                        $directStock = $directStockQuery->first();
+                        if ($directStock) {
+                            $currentStockQty = (float) $directStock->qty;
+                            $oldStockQty = max(0, $currentStockQty - $addedStockQty);
+                            $oldStockCost = (float) ($directStock->cost_price ?? 0);
+                            $incomingStockCost = $totalCost / $addedStockQty;
+
+                            if ($currentStockQty > 0) {
+                                $directStock->cost_price = round(
+                                    (($oldStockQty * $oldStockCost) + ($addedStockQty * $incomingStockCost)) / $currentStockQty,
+                                    4
+                                );
+                                $directStock->save();
+                            }
+                        }
+                    }
                 } else {
                     $batch = ProductionBatch::create([
                         'branch_id'                => $currentBranchId,
@@ -632,6 +823,13 @@ class ProductionController extends Controller
                         'qty_warehouse'            => 0,
                         'qty_stock_warehouse'      => 0,
                         'current_stage'            => $initialStage,
+                        'current_department_id'    => $initialDepartmentId,
+                        'material_cost'            => $materialCost,
+                        'labour_cost'              => $labourCost,
+                        'extra_cost'               => $extraCost,
+                        'department_costs'         => 0,
+                        'total_cost'               => $totalCost,
+                        'cost_per_unit'            => $costPerUnit,
                         'container_id'             => $containerId,
                         'container_qty'            => $containerQty,
                         'status'                   => 'in_progress',
@@ -643,6 +841,9 @@ class ProductionController extends Controller
                         'batch_id'        => $batch->id,
                         'from_stage'      => null,
                         'to_stage'        => $initialStage,
+                        'from_department_id' => null,
+                        'to_department_id'   => $initialDepartmentId,
+                        'department_id'      => $initialDepartmentId,
                         'container_id'    => $containerId,
                         'container_qty'   => $containerQty,
                         'qty_moved'       => $pi['qty_entered'],
@@ -652,6 +853,8 @@ class ProductionController extends Controller
                         'moved_by'        => Auth::id(),
                         'moved_at'        => now(),
                     ]);
+
+                    $this->recordProductionCosts($batch, $initialDepartmentId, (int)$entryItemId, $materialCost, $labourCost, $extraCost);
                 }
             }
         }

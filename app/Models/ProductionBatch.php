@@ -19,6 +19,12 @@ class ProductionBatch extends Model
         'packing_cost'        => 'float',
         'other_routing_cost'  => 'float',
         'total_routing_cost'  => 'float',
+        'material_cost'       => 'float',
+        'labour_cost'         => 'float',
+        'extra_cost'          => 'float',
+        'department_costs'    => 'float',
+        'total_cost'          => 'float',
+        'cost_per_unit'       => 'float',
     ];
 
     public const STAGE_FLOOR_HOLD = 'floor_hold';
@@ -87,6 +93,16 @@ class ProductionBatch extends Model
     public function productionEntry()
     {
         return $this->belongsTo(ProductionEntry::class, 'production_entry_id');
+    }
+
+    public function currentDepartment()
+    {
+        return $this->belongsTo(Department::class, 'current_department_id');
+    }
+
+    public function costEntries()
+    {
+        return $this->hasMany(BatchCostEntry::class, 'batch_id')->orderBy('id');
     }
 
     public function logs()

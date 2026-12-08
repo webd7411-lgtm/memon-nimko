@@ -302,6 +302,18 @@
         </div>
 
         <div class="col-12 col-sm-6 col-md-3">
+          <label class="pc-label"><i class="bi bi-diagram-3 me-1 text-success"></i> Production Department</label>
+          <select name="department_id" class="pc-select">
+            <option value="">No Department (Existing Stock Source)</option>
+            @foreach($departments as $department)
+              <option value="{{ $department->id }}" {{ (string)($entry->department_id ?? '') === (string)$department->id ? 'selected' : '' }}>
+                {{ $department->name }}
+              </option>
+            @endforeach
+          </select>
+        </div>
+
+        <div class="col-12 col-sm-6 col-md-3">
           <label class="pc-label"><i class="bi bi-hash me-1 text-success"></i> Batch / Entry #</label>
           <input type="text" name="entry_no" value="{{ $entry->entry_no }}" class="pc-input" readonly>
         </div>

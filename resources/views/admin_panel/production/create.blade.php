@@ -301,6 +301,18 @@
         </div>
 
         <div class="col-12 col-sm-6 col-md-3">
+          <label class="pc-label"><i class="bi bi-diagram-3 me-1 text-success"></i> Production Department</label>
+          <select name="department_id" id="productionDepartment" class="pc-select">
+            <option value="">No Department (Existing Stock Source)</option>
+            @foreach($departments as $department)
+              <option value="{{ $department->id }}" {{ old('department_id') == $department->id ? 'selected' : '' }}>
+                {{ $department->name }} ({{ $department->typeLabel() }})
+              </option>
+            @endforeach
+          </select>
+        </div>
+
+        <div class="col-12 col-sm-6 col-md-3">
           <label class="pc-label"><i class="bi bi-hash me-1 text-success"></i> Batch / Entry #</label>
           <input type="text" name="entry_no" value="PROD-{{ date('Ymd-His') }}" class="pc-input" readonly>
         </div>
@@ -335,6 +347,18 @@
           <select name="routing_mode" id="routingModeSelect" class="pc-select">
             <option value="wip" selected>Batch Routing (WIP — Finishing / Packing)</option>
             <option value="direct">Direct to Warehouse Stock</option>
+          </select>
+        </div>
+
+        <div class="col-12 col-sm-6 col-md-3 wip-routing-field">
+          <label class="pc-label"><i class="bi bi-diagram-3 me-1 text-success"></i> First Department</label>
+          <select name="initial_department_id" id="initialDepartmentSelect" class="pc-select">
+            <option value="">Same as production department / auto</option>
+            @foreach($departments as $department)
+              <option value="{{ $department->id }}" {{ old('initial_department_id') == $department->id ? 'selected' : '' }}>
+                {{ $department->name }}
+              </option>
+            @endforeach
           </select>
         </div>
 

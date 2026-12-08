@@ -420,6 +420,9 @@
                                         @canany(['Production','Purchase'])
                                         <li><a href="{{ route('production.index') }}"><i class="fas fa-industry"></i> Own Production</a></li>
                                         <li><a href="{{ route('production.batch-routing.index') }}"><i class="fas fa-route"></i> Batch Routing (WIP)</a></li>
+                                        <li><a href="{{ route('departments.index') }}"><i class="fas fa-sitemap"></i> Departments</a></li>
+                                        <li><a href="{{ route('material-issues.index') }}"><i class="fas fa-share-square"></i> Material Issue</a></li>
+                                        <li><a href="{{ route('department-stock.index') }}"><i class="fas fa-boxes"></i> Department Stock</a></li>
                                         @endcanany
                                         @canany(['Raw Materials','Purchase'])
                                         <li><a href="{{ route('raw-materials.index') }}"><i class="fas fa-cubes"></i> Raw Materials</a></li>
@@ -762,6 +765,10 @@
                                 @can('Purchase Report')
                                 <li><a href="{{ route('report.purchase') }}"><i class="fas fa-shopping-basket"></i> Purchase Report</a></li>
                                 @endcan
+
+                                @canany(['Production Report','Production','Purchase'])
+                                <li><a href="{{ route('manufacturing-reports.index') }}"><i class="fas fa-cogs"></i> Manufacturing Reports</a></li>
+                                @endcanany
 
                                 @can('Production Report')
                                 <li><a href="{{ route('report.production') }}"><i class="fas fa-industry"></i> Production Report</a></li>

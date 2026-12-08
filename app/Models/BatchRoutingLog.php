@@ -34,4 +34,19 @@ class BatchRoutingLog extends Model
     {
         return $this->belongsTo(User::class, 'moved_by');
     }
+
+    public function fromDepartment()
+    {
+        return $this->belongsTo(Department::class, 'from_department_id');
+    }
+
+    public function toDepartment()
+    {
+        return $this->belongsTo(Department::class, 'to_department_id');
+    }
+
+    public function department()
+    {
+        return $this->belongsTo(Department::class, 'department_id');
+    }
 }
