@@ -397,6 +397,12 @@
             <form method="POST" action="{{ route('login') }}">
                 @csrf
 
+                @if (session('warning') || session('error'))
+                    <ul class="alert-error">
+                        <li><i class="fas fa-circle-exclamation"></i> {{ session('warning') ?? session('error') }}</li>
+                    </ul>
+                @endif
+
                 @if ($errors->any())
                     <ul class="alert-error">
                         @foreach ($errors->all() as $error)
@@ -462,6 +468,12 @@
                     toggleIcon.classList.toggle('fa-eye', !isPassword);
                     toggleIcon.classList.toggle('fa-eye-slash', isPassword);
                 });
+            }
+        });
+
+        window.addEventListener('pageshow', function (event) {
+            if (event.persisted) {
+                window.location.reload();
             }
         });
     </script>

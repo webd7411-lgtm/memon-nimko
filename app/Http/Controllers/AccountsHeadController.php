@@ -6,6 +6,7 @@ use App\Models\Account;
 use App\Models\AccountHead;
 use App\Models\AccountLedger;
 use App\Models\ExpenseVoucher;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 
 class AccountsHeadController extends Controller
@@ -13,7 +14,9 @@ class AccountsHeadController extends Controller
     public function index()
     {
         $accounts = Account::whereNull('distributor_id')->with('head')->get();
-        $heads = AccountHead::all();
+        $heads = AccountHead::withCount(['accounts', 'expenseVouchers'])
+            ->orderBy('id', 'desc')
+            ->get();
         return view('admin_panel.chart_of_accounts', compact('accounts', 'heads'));
     }
 
@@ -116,10 +119,29 @@ class AccountsHeadController extends Controller
     public function storeHead(Request $request)
     {
         $request->validate(['name' => 'required|string|max:100']);
-        $head = AccountHead::create([
-            'name' => $request->name,
-            'type' => $request->type ?? 'Expense',
-        ]);
+        $name = trim((string) $request->input('name'));
+
+        $duplicate = AccountHead::whereRaw('LOWER(name) = ?', [strtolower($name)])->exists();
+        if ($duplicate) {
+            $msg = 'Expense Head "' . $name . '" already exists.';
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json(['success' => false, 'message' => $msg], 422);
+            }
+            return redirect()->back()->withInput()->with('error', $msg);
+        }
+
+        try {
+            $head = AccountHead::create([
+                'name' => $name,
+                'type' => $request->type ?? 'Expense',
+            ]);
+        } catch (QueryException $e) {
+            $msg = 'Expense Head "' . $name . '" already exists.';
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json(['success' => false, 'message' => $msg], 422);
+            }
+            return redirect()->back()->withInput()->with('error', $msg);
+        }
 
         if ($request->ajax() || $request->wantsJson()) {
             return response()->json([
@@ -140,11 +162,33 @@ class AccountsHeadController extends Controller
             'status' => 'nullable|in:0,1',
         ]);
 
-        $head->name = $request->name;
+        $name = trim((string) $request->input('name'));
+        $duplicate = AccountHead::whereRaw('LOWER(name) = ?', [strtolower($name)])
+            ->where('id', '!=', $id)
+            ->exists();
+
+        if ($duplicate) {
+            $msg = 'Expense Head "' . $name . '" already exists.';
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json(['success' => false, 'message' => $msg], 422);
+            }
+            return redirect()->back()->withInput()->with('error', $msg);
+        }
+
+        $head->name = $name;
         if ($request->has('status')) {
             $head->status = $request->status;
         }
-        $head->save();
+
+        try {
+            $head->save();
+        } catch (QueryException $e) {
+            $msg = 'Expense Head "' . $name . '" already exists.';
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json(['success' => false, 'message' => $msg], 422);
+            }
+            return redirect()->back()->withInput()->with('error', $msg);
+        }
 
         if ($request->ajax() || $request->wantsJson()) {
             return response()->json([

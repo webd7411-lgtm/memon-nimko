@@ -158,13 +158,22 @@ class ProductCostService
      */
     public function buildLatestProductionCostMap(): array
     {
-        if (!Schema::hasTable('production_entry_items') || !Schema::hasColumn('production_entry_items', 'labour_cost_per_pc')) {
+        static $hasColumns = null;
+        if ($hasColumns === null) {
+            $hasColumns = Schema::hasTable('production_entry_items') && Schema::hasColumn('production_entry_items', 'labour_cost_per_pc');
+        }
+        if (!$hasColumns) {
             return [];
         }
 
         $rows = DB::table('production_entry_items')
             ->select('product_id', 'variant_id', 'qty_entered', 'rm_cost', 'labour_cost_per_pc')
-            ->where('qty_entered', '>', 0)
+            ->whereIn('id', function ($sub) {
+                $sub->selectRaw('MAX(id)')
+                    ->from('production_entry_items')
+                    ->where('qty_entered', '>', 0)
+                    ->groupBy('product_id', 'variant_id');
+            })
             ->orderByDesc('id')
             ->get();
 

@@ -282,10 +282,16 @@ class FinancialCommandCenterController extends Controller
     {
         $productsWithBom = Product::with(['category_relation', 'variants', 'bom.rawMaterial', 'bom.ingredientProduct', 'unit'])->get()->keyBy('id');
         $bomProductCostMap = $this->buildBomProductCostMap($productsWithBom);
-        $variantsDict = ProductVariant::all()->keyBy('id');
+        $variantsDict = $productsWithBom->pluck('variants')->flatten()->keyBy('id');
 
         $purchaseItems = DB::table('purchase_items')
             ->select('product_id', 'variant_id', 'price')
+            ->whereIn('id', function ($sub) {
+                $sub->selectRaw('MAX(id)')
+                    ->from('purchase_items')
+                    ->where('price', '>', 0)
+                    ->groupBy('product_id', 'variant_id');
+            })
             ->orderBy('id', 'desc')
             ->get();
         $purchasePriceMap = [];

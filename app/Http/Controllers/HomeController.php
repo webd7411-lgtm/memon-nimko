@@ -259,8 +259,8 @@ class HomeController extends Controller
             $weeklyLabels = [];
             $weeklySales = [];
             $weeklyPurchases = [];
-            $wSalesMap = $getSalesData('YEARWEEK(sales.created_at, 1)');
-            $wPurchaseMap = $getPurchaseData('YEARWEEK(purchase_date, 1)');
+            $wSalesMap = ($granularity === 'weekly') ? $salesMap : $getSalesData('YEARWEEK(sales.created_at, 1)');
+            $wPurchaseMap = ($granularity === 'weekly') ? $purchaseMap : $getPurchaseData('YEARWEEK(purchase_date, 1)');
             $wCurrent = $chartStart->copy()->startOfWeek();
             $wEndWeek = $chartEnd->copy()->endOfWeek();
             while ($wCurrent <= $wEndWeek) {
@@ -277,8 +277,8 @@ class HomeController extends Controller
             $monthlyLabels = [];
             $monthlySales = [];
             $monthlyPurchases = [];
-            $mSalesMap = $getSalesData("DATE_FORMAT(sales.created_at, '%Y-%m')");
-            $mPurchaseMap = $getPurchaseData("DATE_FORMAT(purchase_date, '%Y-%m')");
+            $mSalesMap = ($granularity === 'monthly') ? $salesMap : $getSalesData("DATE_FORMAT(sales.created_at, '%Y-%m')");
+            $mPurchaseMap = ($granularity === 'monthly') ? $purchaseMap : $getPurchaseData("DATE_FORMAT(purchase_date, '%Y-%m')");
             $mCurrent = $chartStart->copy()->startOfMonth();
             $mEndMonth = $chartEnd->copy()->endOfMonth();
             while ($mCurrent <= $mEndMonth) {
