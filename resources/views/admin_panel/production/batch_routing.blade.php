@@ -321,6 +321,9 @@
     </div>
 
     <div class="br-actions">
+      <button type="button" class="br-btn br-btn-dark" data-bs-toggle="modal" data-bs-target="#stagesModal">
+        <i class="bi bi-signpost-split-fill"></i> Manage Stages
+      </button>
       <button type="button" class="br-btn br-btn-dark" data-bs-toggle="modal" data-bs-target="#containersModal">
         <i class="bi bi-box2-fill"></i> Manage Containers
       </button>
@@ -340,26 +343,16 @@
       <div class="br-kpi-val">{{ $kpis['total_wip'] }}</div>
       <div class="br-kpi-sub">In production setup</div>
     </a>
-    <a href="{{ route('production.batch-routing.index', ['stage' => 'floor_hold']) }}" class="br-kpi">
-      <div class="br-kpi-label">Floor Hold / Bulk</div>
-      <div class="br-kpi-val text-warning">{{ $kpis['floor_hold'] }}</div>
-      <div class="br-kpi-sub">In containers / bulk</div>
-    </a>
-    <a href="{{ route('production.batch-routing.index', ['stage' => 'finishing']) }}" class="br-kpi">
-      <div class="br-kpi-label">In Finishing</div>
-      <div class="br-kpi-val text-info">{{ $kpis['finishing'] }}</div>
-      <div class="br-kpi-sub">Finishing process</div>
-    </a>
-    <a href="{{ route('production.batch-routing.index', ['stage' => 'packing']) }}" class="br-kpi">
-      <div class="br-kpi-label">In Packing</div>
-      <div class="br-kpi-val" style="color:#6d28d9;">{{ $kpis['packing'] }}</div>
-      <div class="br-kpi-sub">Ready / packing section</div>
-    </a>
-    <a href="{{ route('production.batch-routing.index', ['stage' => 'warehouse']) }}" class="br-kpi">
-      <div class="br-kpi-label">In Warehouse</div>
-      <div class="br-kpi-val text-success">{{ $kpis['warehouse'] }}</div>
-      <div class="br-kpi-sub">Stocked finished goods</div>
-    </a>
+    @foreach($stageStats as $st)
+      <a href="{{ route('production.batch-routing.index', ['stage' => $st['code']]) }}" class="br-kpi">
+        <div class="br-kpi-label">
+          <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:{{ $st['colour'] }};border:1px solid rgba(15,23,42,.15);margin-right:4px;"></span>
+          {{ $st['name'] }}
+        </div>
+        <div class="br-kpi-val">{{ $st['count'] }}</div>
+        <div class="br-kpi-sub">{{ $st['final'] ? 'Finished stock' : 'Batches in this stage' }}</div>
+      </a>
+    @endforeach
     <div class="br-kpi">
       <div class="br-kpi-label">Aging (2+ Days)</div>
       <div class="br-kpi-val text-danger">{{ $kpis['aging_2plus'] }}</div>
@@ -378,14 +371,10 @@
     <div class="br-stage-tabs">
       <a href="{{ route('production.batch-routing.index', array_merge(request()->except('stage'), ['stage' => 'all'])) }}"
          class="br-stage-tab {{ $activeStage === 'all' ? 'active' : '' }}">All Batches</a>
-      <a href="{{ route('production.batch-routing.index', array_merge(request()->except('stage'), ['stage' => 'floor_hold'])) }}"
-         class="br-stage-tab {{ $activeStage === 'floor_hold' ? 'active' : '' }}">Floor Hold / Bulk ({{ $kpis['floor_hold'] }})</a>
-      <a href="{{ route('production.batch-routing.index', array_merge(request()->except('stage'), ['stage' => 'finishing'])) }}"
-         class="br-stage-tab {{ $activeStage === 'finishing' ? 'active' : '' }}">Finishing ({{ $kpis['finishing'] }})</a>
-      <a href="{{ route('production.batch-routing.index', array_merge(request()->except('stage'), ['stage' => 'packing'])) }}"
-         class="br-stage-tab {{ $activeStage === 'packing' ? 'active' : '' }}">Packing ({{ $kpis['packing'] }})</a>
-      <a href="{{ route('production.batch-routing.index', array_merge(request()->except('stage'), ['stage' => 'warehouse'])) }}"
-         class="br-stage-tab {{ $activeStage === 'warehouse' ? 'active' : '' }}">Warehouse ({{ $kpis['warehouse'] }})</a>
+      @foreach($stageStats as $st)
+        <a href="{{ route('production.batch-routing.index', array_merge(request()->except('stage'), ['stage' => $st['code']])) }}"
+           class="br-stage-tab {{ $activeStage === $st['code'] ? 'active' : '' }}">{{ $st['name'] }} ({{ $st['count'] }})</a>
+      @endforeach
     </div>
 
     <form method="GET" action="{{ route('production.batch-routing.index') }}" class="row g-2 align-items-end mb-3">
@@ -484,7 +473,7 @@
                 @endif
               </td>
               <td>
-                <span class="stage-pill stage-{{ $b->current_stage }}">
+                <span class="stage-pill" style="background:{{ $b->stageColour() }};border:1px solid rgba(15,23,42,.08);color:#1e293b;">
                   <i class="bi bi-circle-fill" style="font-size:0.45rem;"></i>
                   {{ $b->stageLabel() }}
                 </span>
@@ -523,7 +512,7 @@
                           data-batch="{{ $b->batch_no }}"
                           data-product="{{ $productTitle }}"
                           data-stage="{{ $b->current_stage }}"
-                          data-next-stage="{{ $b->nextStage() ?? 'warehouse' }}"
+                          data-next-stage="{{ $b->nextStage() ?? '' }}"
                           data-wip="{{ $b->qty_wip }}"
                           data-unit="{{ $b->unit }}"
                           data-container-id="{{ $b->container_id }}"
@@ -590,12 +579,13 @@
             <div class="col-md-6">
               <label class="br-filter-label">Target Stage <span class="text-danger">*</span></label>
               <select name="to_stage" id="trToStage" class="form-select" required>
-                <option value="floor_hold">Floor Hold / Bulk</option>
-                <option value="finishing">Finishing</option>
-                <option value="packing">Packing</option>
-                <option value="warehouse">Warehouse (Adds to Finished Stock)</option>
+                @foreach($stageStats as $st)
+                  <option value="{{ $st['code'] }}">{{ $st['name'] }}{{ $st['final'] ? ' (Adds to Finished Stock)' : '' }}</option>
+                @endforeach
               </select>
             </div>
+
+            <div class="col-md-6">
 
             <div class="col-md-6">
               <label class="br-filter-label">Quantity to Move (<span id="trUnitLabel">Unit</span>) <span class="text-danger">*</span></label>
@@ -735,6 +725,74 @@
   </div>
 </div>
 
+{{-- ══════════ MODAL 4: PRODUCTION STAGES MANAGER ══════════ --}}
+<div class="modal fade" id="stagesModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content" style="border-radius:12px;border:none;box-shadow:0 20px 50px rgba(0,0,0,0.18);">
+      <div class="modal-header" style="background:linear-gradient(135deg,#090d16,#0f766e);color:#fff;border-radius:12px 12px 0 0;">
+        <h5 class="modal-title fw-bold"><i class="bi bi-signpost-split-fill me-2"></i>Manage Production Stages</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-4">
+        <form id="stageCrudForm" class="row g-2 align-items-end p-3 bg-light border rounded mb-3">
+          @csrf
+          <input type="hidden" id="sEditId" value="">
+          <div class="col-md-4">
+            <label class="br-filter-label">Stage Name <span class="text-danger">*</span></label>
+            <input type="text" id="sName" name="name" class="form-control form-control-sm" placeholder="e.g. Cutting, Printing" required>
+          </div>
+          <div class="col-md-2">
+            <label class="br-filter-label">Colour</label>
+            <input type="color" id="sColour" name="colour" class="form-control form-control-sm" value="#e2e8f0">
+          </div>
+          <div class="col-md-2">
+            <label class="br-filter-label">Order</label>
+            <input type="number" id="sOrder" name="sort_order" class="form-control form-control-sm" min="0" max="999" placeholder="auto">
+          </div>
+          <div class="col-md-2">
+            <label class="br-filter-label">Cost Bucket</label>
+            <select id="sCostType" name="cost_type" class="form-select form-select-sm">
+              <option value="other">Other</option>
+              <option value="finishing">Finishing</option>
+              <option value="packing">Packing</option>
+            </select>
+          </div>
+          <div class="col-md-2">
+            <input type="hidden" name="is_active" value="0">
+            <div class="form-check mb-1">
+              <input class="form-check-input" type="checkbox" id="sActive" name="is_active" value="1" checked>
+              <label class="form-check-label small" for="sActive">Active</label>
+            </div>
+            <button type="submit" class="btn btn-sm btn-success fw-bold w-100" id="sSaveBtn">Add Stage</button>
+          </div>
+        </form>
+
+        <div class="table-responsive">
+          <table class="table table-sm table-hover align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>#</th>
+                <th>Stage</th>
+                <th>Cost Bucket</th>
+                <th>Batches</th>
+                <th>Status</th>
+                <th class="text-end">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="stagesTableBody">
+              <tr><td colspan="6" class="text-center text-muted py-3">Loading...</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="small text-muted mt-2">
+          The final stage (Warehouse) always adds stock to finished goods and cannot be deleted.
+          A stage used by batches is deactivated, not deleted.
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
 {{-- ══════════ MODAL 3: CUSTOM CONTAINERS MANAGER ══════════ --}}
 <div class="modal fade" id="containersModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered modal-lg">
@@ -828,7 +886,9 @@ $(document).ready(function() {
     $('#trWipLabel').text(btn.data('wip') + ' ' + btn.data('unit'));
     $('#trUnitLabel').text(btn.data('unit'));
     $('#trQtyMoved').val(btn.data('wip')).attr('max', btn.data('wip'));
-    $('#trToStage').val(btn.data('next-stage')).trigger('change');
+    const nextStage = btn.data('next-stage');
+    if (nextStage) $('#trToStage').val(nextStage);
+    $('#trToStage').trigger('change');
     $('#trContainerId').val(btn.data('container-id') || '');
     $('#trContainerQty').val(btn.data('container-qty') || '');
     $('#trWarehouseId').val(btn.data('warehouse-id') || '');
@@ -1058,6 +1118,97 @@ $(document).ready(function() {
         success: function(res) {
           refreshContainersUI();
           Swal.fire({ icon: 'success', title: 'Done', text: res.message, timer: 1500, showConfirmButton: false });
+        }
+      });
+    });
+  });
+
+  // ══════════ PRODUCTION STAGES MODAL CRUD ══════════
+  function renderStageRows(stages) {
+    let html = '';
+    stages.forEach(s => {
+      html += `
+        <tr data-id="${s.id}">
+          <td class="text-muted">${s.sort_order}</td>
+          <td>
+            <span class="stage-pill" style="background:${s.colour};border:1px solid rgba(15,23,42,.08);color:#1e293b;">${s.name}</span>
+            <div class="small text-muted mt-1"><code>${s.code}</code>${s.is_final ? ' &bull; Final / adds stock' : ''}</div>
+          </td>
+          <td>${s.cost_type ? s.cost_type : '&mdash;'}</td>
+          <td>${s.in_use ? '<span class="badge bg-info text-dark">In use</span>' : '<span class="text-muted">&mdash;</span>'}</td>
+          <td><span class="badge ${s.is_active ? 'bg-success' : 'bg-secondary'}">${s.is_active ? 'Active' : 'Inactive'}</span></td>
+          <td class="text-end">
+            <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 btn-edit-stage"
+              data-id="${s.id}" data-name="${s.name}" data-colour="${s.colour}" data-order="${s.sort_order}"
+              data-cost="${s.cost_type || ''}" data-active="${s.is_active ? 1 : 0}">Edit</button>
+            <button type="button" class="btn btn-xs btn-outline-danger py-0 px-2 btn-del-stage" data-id="${s.id}">Delete</button>
+          </td>
+        </tr>
+      `;
+    });
+    $('#stagesTableBody').html(html);
+  }
+
+  function loadStages() {
+    $.get("{{ route('production.stages.list') }}", function (res) {
+      if (res.success) renderStageRows(res.stages);
+    });
+  }
+
+  $('#stagesModal').on('shown.bs.modal', loadStages);
+
+  $('#stageCrudForm').on('submit', function (e) {
+    e.preventDefault();
+    const editId = $('#sEditId').val();
+    const url = editId ? "{{ url('/production/stages') }}/" + editId : "{{ route('production.stages.store') }}";
+
+    $.ajax({
+      url: url,
+      type: editId ? 'PUT' : 'POST',
+      data: $(this).serialize(),
+      success: function (res) {
+        if (res.success) {
+          Swal.fire({ icon: 'success', title: 'Saved', text: res.message, timer: 1200, showConfirmButton: false })
+            .then(() => location.reload());
+        }
+      },
+      error: function (xhr) {
+        Swal.fire('Error', xhr.responseJSON?.message || 'Failed to save stage.', 'error');
+      }
+    });
+  });
+
+  $(document).on('click', '.btn-edit-stage', function () {
+    const b = $(this);
+    $('#sEditId').val(b.data('id'));
+    $('#sName').val(b.data('name'));
+    $('#sColour').val(b.data('colour'));
+    $('#sOrder').val(b.data('order'));
+    $('#sCostType').val(b.data('cost') || 'other');
+    $('#sActive').prop('checked', b.data('active') == 1);
+    $('#sSaveBtn').text('Update');
+  });
+
+  $(document).on('click', '.btn-del-stage', function () {
+    const id = $(this).data('id');
+    Swal.fire({
+      title: 'Delete Stage?',
+      text: 'If batches use this stage, it will be deactivated instead.',
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Yes, proceed'
+    }).then((result) => {
+      if (!result.isConfirmed) return;
+      $.ajax({
+        url: "{{ url('/production/stages') }}/" + id,
+        type: 'DELETE',
+        data: { _token: "{{ csrf_token() }}" },
+        success: function (res) {
+          Swal.fire({ icon: 'success', title: 'Done', text: res.message, timer: 1400, showConfirmButton: false })
+            .then(() => location.reload());
+        },
+        error: function (xhr) {
+          Swal.fire('Error', xhr.responseJSON?.message || 'Failed to delete stage.', 'error');
         }
       });
     });

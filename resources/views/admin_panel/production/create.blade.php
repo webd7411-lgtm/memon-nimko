@@ -341,9 +341,9 @@
         <div class="col-12 col-sm-6 col-md-3 wip-routing-field">
           <label class="pc-label"><i class="bi bi-layers me-1 text-success"></i> Initial Stage</label>
           <select name="initial_stage" class="pc-select">
-            <option value="floor_hold" selected>Floor Hold / Bulk</option>
-            <option value="finishing">Finishing</option>
-            <option value="packing">Packing</option>
+            @foreach($stages ?? [] as $stage)
+              <option value="{{ $stage->code }}" {{ $loop->first ? 'selected' : '' }}>{{ $stage->name }}</option>
+            @endforeach
           </select>
         </div>
 

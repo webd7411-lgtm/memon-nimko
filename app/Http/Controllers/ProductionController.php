@@ -11,6 +11,7 @@ use App\Models\ProductRawMaterialBom;
 use App\Models\ProductVariant;
 use App\Models\BatchContainer;
 use App\Models\ProductionBatch;
+use App\Models\ProductionStage;
 use App\Models\BatchRoutingLog;
 use App\Services\ProductCostService;
 use Illuminate\Support\Facades\DB;
@@ -85,7 +86,8 @@ class ProductionController extends Controller
         $this->attachResolvedLabourCosts($products);
         $rawMaterials = RawMaterial::with('stock')->orderBy('name')->get();
         $containers = BatchContainer::active()->orderBy('name')->get();
-        return view('admin_panel.production.create', compact('products', 'rawMaterials', 'containers'));
+        $stages = ProductionStage::wipStages();
+        return view('admin_panel.production.create', compact('products', 'rawMaterials', 'containers', 'stages'));
     }
 
     public function store(Request $request)
@@ -569,11 +571,11 @@ class ProductionController extends Controller
 
             if ($isCreate) {
                 $routingMode = $request->input('routing_mode', 'wip');
-                $initialStage = in_array($request->input('initial_stage'), [
-                    ProductionBatch::STAGE_FLOOR_HOLD,
-                    ProductionBatch::STAGE_FINISHING,
-                    ProductionBatch::STAGE_PACKING,
-                ], true) ? $request->input('initial_stage') : ProductionBatch::STAGE_FLOOR_HOLD;
+                $allowedInitialStages = ProductionStage::wipStages()->pluck('code')->all();
+                $requestedInitial = (string) $request->input('initial_stage');
+                $initialStage = in_array($requestedInitial, $allowedInitialStages, true)
+                    ? $requestedInitial
+                    : (ProductionStage::defaultWipCode() ?? ProductionBatch::STAGE_FLOOR_HOLD);
                 $containerId = $request->filled('container_id') ? (int)$request->container_id : null;
                 $containerQty = $request->filled('container_qty') ? (int)$request->container_qty : null;
                 $qtyToAdd = (float)($pi['qty_to_add'] ?? $pi['qty_entered']);

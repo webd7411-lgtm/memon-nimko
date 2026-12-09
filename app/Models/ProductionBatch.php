@@ -50,18 +50,17 @@ class ProductionBatch extends Model
 
     public function stageLabel(?string $stage = null): string
     {
-        $key = $stage ?? $this->current_stage;
-        return self::STAGES[$key] ?? ucfirst(str_replace('_', ' ', (string) $key));
+        return ProductionStage::nameOf($stage ?? $this->current_stage);
+    }
+
+    public function stageColour(?string $stage = null): string
+    {
+        return ProductionStage::colourOf($stage ?? $this->current_stage);
     }
 
     public function nextStage(): ?string
     {
-        return match ($this->current_stage) {
-            self::STAGE_FLOOR_HOLD => self::STAGE_FINISHING,
-            self::STAGE_FINISHING  => self::STAGE_PACKING,
-            self::STAGE_PACKING    => self::STAGE_WAREHOUSE,
-            default                => null,
-        };
+        return ProductionStage::nextCodeOf($this->current_stage);
     }
 
     public function product()

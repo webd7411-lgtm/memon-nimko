@@ -20,19 +20,19 @@ class ManuallController extends Controller
             $category = Category::findOrFail($request->edit_id);
             $category->name = $request->name;
             $category->save();
-
-            return redirect()
-                ->back()
-                ->with('success', 'Category Updated Successfully');
+            $msg = 'Category Updated Successfully';
         } else {
             $category = new Category;
             $category->name = $request->name;
             $category->save();
-
-            return redirect()
-                ->back()
-                ->with('success', 'Category created Successfully');
+            $msg = 'Category created Successfully';
         }
+
+        if ($request->ajax() || $request->wantsJson()) {
+            return response()->json(['success' => true, 'item' => $category, 'message' => $msg]);
+        }
+
+        return redirect()->back()->with('success', $msg);
     }
 
     public function subcategory(Request $request)
@@ -47,16 +47,20 @@ class ManuallController extends Controller
             $subcategory->name = $request->sub_category;
             $subcategory->category_id = $request->category_id;
             $subcategory->save();
-
-            return redirect()->back()->with('success', 'Subcategory Updated Successfully');
+            $msg = 'Subcategory Updated Successfully';
         } else {
             $subcategory = new Subcategory;
             $subcategory->name = $request->sub_category;
             $subcategory->category_id = $request->category_id;
             $subcategory->save();
-
-            return redirect()->back()->with('success', 'Subcategory created Successfully');
+            $msg = 'Subcategory created Successfully';
         }
+
+        if ($request->ajax() || $request->wantsJson()) {
+            return response()->json(['success' => true, 'item' => $subcategory, 'message' => $msg]);
+        }
+
+        return redirect()->back()->with('success', $msg);
     }
 
     public function unit(Request $request)
@@ -94,18 +98,18 @@ class ManuallController extends Controller
             $brand = Brand::findOrFail($request->edit_id);
             $brand->name = $request->name;
             $brand->save();
-
-            return redirect()
-                ->back()
-                ->with('success', 'Brand Updated Successfully');
+            $msg = 'Brand Updated Successfully';
         } else {
             $brand = new Brand;
             $brand->name = $request->name;
             $brand->save();
-
-            return redirect()
-                ->back()
-                ->with('success', 'Brand created Successfully');
+            $msg = 'Brand created Successfully';
         }
+
+        if ($request->ajax() || $request->wantsJson()) {
+            return response()->json(['success' => true, 'item' => $brand, 'message' => $msg]);
+        }
+
+        return redirect()->back()->with('success', $msg);
     }
 }

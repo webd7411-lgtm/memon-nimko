@@ -258,10 +258,11 @@ class RawMaterialController extends Controller
             ->get();
 
         $paymentAccounts = \App\Models\Account::whereNull('distributor_id')->where('status', 1)->with('head')->orderBy('title')->get();
+        $units = \App\Models\Unit::orderBy('name')->get();
 
         return view('admin_panel.raw_material.index', compact(
             'materials', 'purchases', 'purchaseReturns', 'vendors', 'warehouses', 'productsWithBom', 'warehouseStocks',
-            'startDate', 'startTime', 'endDate', 'endTime', 'paymentAccounts'
+            'startDate', 'startTime', 'endDate', 'endTime', 'paymentAccounts', 'units'
         ));
     }
 
@@ -399,6 +400,77 @@ class RawMaterialController extends Controller
         }
 
         return response()->json($msg);
+    }
+
+    public function storeUnit(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'name'     => 'required|string|max:50',
+            'edit_id'  => 'nullable|integer',
+            'old_name' => 'nullable|string|max:50',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => $validator->errors()->first('name') ?: 'Invalid unit name.',
+            ], 422);
+        }
+
+        $newName = trim((string) $request->input('name'));
+        $newSlug = strtolower($newName);
+        $editId  = $request->input('edit_id');
+        $oldName = trim((string) $request->input('old_name', ''));
+        $oldSlug = strtolower($oldName);
+
+        // Find existing unit by id or old_name when editing
+        $unit = null;
+        if (!empty($editId)) {
+            $unit = \App\Models\Unit::find($editId);
+        } elseif ($oldSlug !== '') {
+            $unit = \App\Models\Unit::whereRaw('LOWER(name) = ?', [$oldSlug])->first();
+        }
+
+        // Duplicate check (case-insensitive)
+        $dupQuery = \App\Models\Unit::whereRaw('LOWER(name) = ?', [$newSlug]);
+        if ($unit) {
+            $dupQuery->where('id', '!=', $unit->id);
+        }
+        if ($dupQuery->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unit "' . $newName . '" already exists.',
+            ], 422);
+        }
+
+        $isEdit = ($unit !== null || $oldSlug !== '');
+
+        if ($unit) {
+            $unit->name = $newName;
+            $unit->save();
+        } else {
+            $unit = new \App\Models\Unit();
+            $unit->name = $newName;
+            $unit->save();
+        }
+
+        // If editing an existing unit name, also update any raw_materials using the old unit name
+        if ($isEdit && $oldSlug !== '' && $oldSlug !== $newSlug) {
+            RawMaterial::whereRaw('LOWER(unit) = ?', [$oldSlug])->update(['unit' => $newSlug]);
+            RawMaterial::whereRaw('LOWER(consumption_unit) = ?', [$oldSlug])->update(['consumption_unit' => $newSlug]);
+        }
+
+        return response()->json([
+            'success'  => true,
+            'is_edit'  => $isEdit,
+            'old_slug' => $oldSlug,
+            'unit'     => [
+                'id'   => $unit->id,
+                'name' => $unit->name,
+                'slug' => $newSlug,
+            ],
+            'message'  => $isEdit ? 'Unit updated successfully.' : 'Unit added successfully.',
+        ]);
     }
 
     public function deleteRawMaterial($id)

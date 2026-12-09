@@ -225,6 +225,10 @@ Route::middleware('auth')->group(function () {
     Route::post('/production/containers', [BatchRoutingController::class, 'storeContainer'])->name('production.containers.store')->middleware('permission:Production|Purchase');
     Route::put('/production/containers/{id}', [BatchRoutingController::class, 'updateContainer'])->name('production.containers.update')->middleware('permission:Production|Purchase');
     Route::delete('/production/containers/{id}', [BatchRoutingController::class, 'destroyContainer'])->name('production.containers.destroy')->middleware('permission:Production|Purchase');
+    Route::get('/production/stages', [BatchRoutingController::class, 'stagesList'])->name('production.stages.list')->middleware('permission:Production|Purchase');
+    Route::post('/production/stages', [BatchRoutingController::class, 'storeStage'])->name('production.stages.store')->middleware('permission:Production|Purchase');
+    Route::put('/production/stages/{id}', [BatchRoutingController::class, 'updateStage'])->name('production.stages.update')->middleware('permission:Production|Purchase');
+    Route::delete('/production/stages/{id}', [BatchRoutingController::class, 'destroyStage'])->name('production.stages.destroy')->middleware('permission:Production|Purchase');
 
     // Raw Material Routes (old - to be removed after migration)
     Route::get('/raw-materials', [RawMaterialController::class, 'index'])->name('raw-materials.index')->middleware('permission:Raw Materials|Purchase');
@@ -450,6 +454,7 @@ Route::middleware('auth')->group(function () {
     Route::prefix('raw-materials')->middleware('permission:Raw Materials|Purchase')->group(function () {
         Route::get('/', [RawMaterialController::class, 'index'])->name('raw-materials.index');
         Route::post('/store', [RawMaterialController::class, 'storeRawMaterial'])->name('raw-materials.store');
+        Route::post('/unit/store', [RawMaterialController::class, 'storeUnit'])->name('raw-materials.unit.store');
         Route::match(['get', 'delete'], '/delete/{id}', [RawMaterialController::class, 'deleteRawMaterial'])->name('raw-materials.delete');
         Route::post('/purchase/store', [RawMaterialController::class, 'storePurchase'])->name('raw-materials.purchase.store');
         Route::match(['get', 'delete'], '/purchase/delete/{id}', [RawMaterialController::class, 'deletePurchase'])->name('raw-materials.purchase.delete');

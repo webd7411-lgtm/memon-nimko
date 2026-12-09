@@ -1305,30 +1305,80 @@
               <label class="lbl"><i class="bi bi-fonts"></i> Urdu Name (Optional)</label>
               <input type="text" name="urdu_name" id="materialUrduName" class="fld" placeholder="اردو نام" />
             </div>
+            @php
+              $defaultPurchaseUnits = [
+                'kg' => 'kg (Kilogram)',
+                'litre' => 'litre (Litre)',
+                'dozen' => 'dozen (Dozen)',
+                'piece' => 'piece (Piece)',
+                'gram' => 'gram (Gram)',
+                'bottle' => 'bottle (Bottle)',
+                'bag' => 'bag (Bag)',
+                'pack' => 'pack (Pack)',
+              ];
+              $defaultRecipeUnits = [
+                'gram' => 'gram (Grams)',
+                'ml' => 'ml (Milliliters)',
+                'piece' => 'piece (Pieces)',
+                'kg' => 'kg (Kilograms)',
+                'litre' => 'litre (Litres)',
+                'dozen' => 'dozen (Dozens)',
+              ];
+              $dbUnitsList = collect($units ?? [])->map(function($u) {
+                return ['id' => $u->id, 'slug' => strtolower(trim($u->name)), 'name' => trim($u->name)];
+              });
+              $dbUnitsBySlug = $dbUnitsList->keyBy('slug');
+            @endphp
             <div class="col-md-6">
-              <label class="lbl"><i class="bi bi-bag-check-fill"></i> Purchase Unit (Vendor)</label>
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <label class="lbl mb-0"><i class="bi bi-bag-check-fill"></i> Purchase Unit (Vendor)</label>
+                <div class="d-flex gap-1">
+                  <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none text-primary fw-semibold btn-quick-unit-add" data-target="#materialUnit" style="font-size:.73rem;">
+                    <i class="bi bi-plus-circle"></i> Add
+                  </button>
+                  <span class="text-muted" style="font-size:.7rem;">|</span>
+                  <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none text-secondary fw-semibold btn-quick-unit-edit" data-target="#materialUnit" style="font-size:.73rem;">
+                    <i class="bi bi-pencil-square"></i> Edit
+                  </button>
+                </div>
+              </div>
               <select name="unit" id="materialUnit" class="fld" required>
                 <option value="">Select Unit...</option>
-                <option value="kg">kg (Kilogram)</option>
-                <option value="litre">litre (Litre)</option>
-                <option value="dozen">dozen (Dozen)</option>
-                <option value="piece">piece (Piece)</option>
-                <option value="gram">gram (Gram)</option>
-                <option value="bottle">bottle (Bottle)</option>
-                <option value="bag">bag (Bag)</option>
-                <option value="pack">pack (Pack)</option>
+                @foreach($defaultPurchaseUnits as $uVal => $uLabel)
+                  @php $dbMatch = $dbUnitsBySlug->get($uVal); @endphp
+                  <option value="{{ $uVal }}" data-unit-id="{{ $dbMatch['id'] ?? '' }}">{{ $dbMatch ? $dbMatch['name'] : $uLabel }}</option>
+                @endforeach
+                @foreach($dbUnitsList as $u)
+                  @if(!array_key_exists($u['slug'], $defaultPurchaseUnits))
+                    <option value="{{ $u['slug'] }}" data-unit-id="{{ $u['id'] }}">{{ $u['name'] }}</option>
+                  @endif
+                @endforeach
               </select>
             </div>
             <div class="col-md-6">
-              <label class="lbl"><i class="bi bi-egg-fried"></i> Recipe / Usage Unit</label>
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <label class="lbl mb-0"><i class="bi bi-egg-fried"></i> Recipe / Usage Unit</label>
+                <div class="d-flex gap-1">
+                  <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none text-primary fw-semibold btn-quick-unit-add" data-target="#materialConsumptionUnit" style="font-size:.73rem;">
+                    <i class="bi bi-plus-circle"></i> Add
+                  </button>
+                  <span class="text-muted" style="font-size:.7rem;">|</span>
+                  <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none text-secondary fw-semibold btn-quick-unit-edit" data-target="#materialConsumptionUnit" style="font-size:.73rem;">
+                    <i class="bi bi-pencil-square"></i> Edit
+                  </button>
+                </div>
+              </div>
               <select name="consumption_unit" id="materialConsumptionUnit" class="fld" required>
                 <option value="">Select Recipe Unit...</option>
-                <option value="gram">gram (Grams)</option>
-                <option value="ml">ml (Milliliters)</option>
-                <option value="piece">piece (Pieces)</option>
-                <option value="kg">kg (Kilograms)</option>
-                <option value="litre">litre (Litres)</option>
-                <option value="dozen">dozen (Dozens)</option>
+                @foreach($defaultRecipeUnits as $uVal => $uLabel)
+                  @php $dbMatch = $dbUnitsBySlug->get($uVal); @endphp
+                  <option value="{{ $uVal }}" data-unit-id="{{ $dbMatch['id'] ?? '' }}">{{ $dbMatch ? $dbMatch['name'] : $uLabel }}</option>
+                @endforeach
+                @foreach($dbUnitsList as $u)
+                  @if(!array_key_exists($u['slug'], $defaultRecipeUnits))
+                    <option value="{{ $u['slug'] }}" data-unit-id="{{ $u['id'] }}">{{ $u['name'] }}</option>
+                  @endif
+                @endforeach
               </select>
             </div>
             <div class="col-md-6">
@@ -1362,6 +1412,35 @@
         <div class="modal-footer bg-light px-4 py-3">
           <button type="button" class="rm-btn" style="background:#fff;color:var(--text-sec);border:1px solid var(--border);" data-bs-dismiss="modal">Cancel</button>
           <button type="submit" id="materialModalSubmitBtn" class="rm-btn rm-btn-primary"><i class="bi bi-save me-1"></i> Save Material</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+{{-- QUICK ADD / EDIT UNIT MODAL --}}
+<div class="modal fade" id="quickUnitModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-sm">
+    <div class="modal-content" style="border:none;border-radius:var(--radius);box-shadow:0 20px 60px rgba(0,0,0,.18);overflow:hidden;">
+      <div class="modal-header" style="background:linear-gradient(135deg,#0f172a,#1e293b);color:#fff;border:none;">
+        <h5 class="modal-title fs-6" id="quickUnitModalTitle" style="font-weight:700;"><i class="bi bi-rulers me-1 text-primary"></i> Add Unit</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <form id="quickUnitForm">
+        @csrf
+        <input type="hidden" id="quickUnitEditId" name="edit_id" value="">
+        <input type="hidden" id="quickUnitOldName" name="old_name" value="">
+        <input type="hidden" id="quickUnitTargetSelect" value="#materialUnit">
+        <div class="modal-body p-4">
+          <div class="mb-2">
+            <label class="lbl">Unit Name <span class="text-danger">*</span></label>
+            <input type="text" name="name" id="quickUnitName" class="fld" placeholder="e.g. carton, tin, ml, box" required>
+          </div>
+          <div id="quickUnitAlert" class="alert d-none py-2 px-3 small rounded-2 mb-0 mt-2"></div>
+        </div>
+        <div class="modal-footer bg-light px-4 py-2">
+          <button type="button" class="rm-btn" style="background:#fff;color:var(--text-sec);border:1px solid var(--border);" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" id="quickUnitSaveBtn" class="rm-btn rm-btn-primary"><i class="bi bi-check-lg me-1"></i> Save Unit</button>
         </div>
       </form>
     </div>
@@ -2952,6 +3031,113 @@ $(document).ready(function() {
   $('#purchaseTable').DataTable({ pageLength: 10, order: [[0, 'desc']], language: { search: '_INPUT_', searchPlaceholder: 'Search purchases...' } });
   $('#recipesTable').DataTable({ pageLength: 10, order: [[0, 'asc']], language: { search: '_INPUT_', searchPlaceholder: 'Search recipes...' } });
   $('#returnsTable').DataTable({ pageLength: 10, order: [[0, 'desc']], language: { search: '_INPUT_', searchPlaceholder: 'Search returns...' } });
+});
+
+// ═══════ QUICK ADD / EDIT UNIT FROM RAW MATERIAL MODAL ═══════
+var reopenMaterialModal = false;
+
+$('#quickUnitModal').on('show.bs.modal', function() {
+  if ($('#materialModal').hasClass('show')) {
+    reopenMaterialModal = true;
+    $('#materialModal').modal('hide');
+  }
+});
+
+$('#quickUnitModal').on('hidden.bs.modal', function() {
+  if (reopenMaterialModal) {
+    $('#materialModal').modal('show');
+    reopenMaterialModal = false;
+  }
+});
+
+$(document).on('click', '.btn-quick-unit-add', function() {
+  var target = $(this).data('target') || '#materialUnit';
+  $('#quickUnitTargetSelect').val(target);
+  $('#quickUnitEditId').val('');
+  $('#quickUnitOldName').val('');
+  $('#quickUnitName').val('');
+  $('#quickUnitAlert').addClass('d-none').removeClass('alert-success alert-danger').text('');
+  $('#quickUnitModalTitle').html('<i class="bi bi-plus-circle me-1 text-primary"></i> Add New Unit');
+  $('#quickUnitSaveBtn').html('<i class="bi bi-check-lg me-1"></i> Save Unit');
+  $('#quickUnitModal').modal('show');
+  setTimeout(function() { $('#quickUnitName').focus(); }, 300);
+});
+
+$(document).on('click', '.btn-quick-unit-edit', function() {
+  var target = $(this).data('target') || '#materialUnit';
+  var $select = $(target);
+  var selectedVal = ($select.val() || '').trim();
+
+  if (!selectedVal) {
+    Swal.fire('Select Unit', 'Please select a unit from the dropdown first to edit it.', 'info');
+    return;
+  }
+
+  var $opt = $select.find('option:selected');
+  var unitId = $opt.data('unit-id') || '';
+
+  $('#quickUnitTargetSelect').val(target);
+  $('#quickUnitEditId').val(unitId);
+  $('#quickUnitOldName').val(selectedVal);
+  $('#quickUnitName').val(selectedVal);
+  $('#quickUnitAlert').addClass('d-none').removeClass('alert-success alert-danger').text('');
+  $('#quickUnitModalTitle').html('<i class="bi bi-pencil-square me-1 text-primary"></i> Edit Unit');
+  $('#quickUnitSaveBtn').html('<i class="bi bi-check-lg me-1"></i> Update Unit');
+  $('#quickUnitModal').modal('show');
+  setTimeout(function() { $('#quickUnitName').focus().select(); }, 300);
+});
+
+$(document).on('submit', '#quickUnitForm', function(e) {
+  e.preventDefault();
+  var $btn = $('#quickUnitSaveBtn');
+  var $alert = $('#quickUnitAlert');
+  var unitName = $('#quickUnitName').val().trim();
+  var target = $('#quickUnitTargetSelect').val() || '#materialUnit';
+
+  if (!unitName) return;
+
+  $btn.prop('disabled', true).text('Saving...');
+  $alert.addClass('d-none').removeClass('alert-success alert-danger').text('');
+
+  $.ajax({
+    url: '{{ route("raw-materials.unit.store") }}',
+    method: 'POST',
+    data: $(this).serialize(),
+    success: function(res) {
+      $btn.prop('disabled', false).html('<i class="bi bi-check-lg me-1"></i> Save Unit');
+      var u = res.unit || { id: '', name: unitName, slug: unitName.toLowerCase() };
+      var oldSlug = res.old_slug || '';
+
+      ['#materialUnit', '#materialConsumptionUnit'].forEach(function(sel) {
+        var $sel = $(sel);
+        if (res.is_edit && oldSlug) {
+          var $oldOpt = $sel.find('option[value="' + oldSlug + '"]');
+          if ($oldOpt.length) {
+            $oldOpt.val(u.slug).text(u.name).attr('data-unit-id', u.id).data('unit-id', u.id);
+          } else if ($sel.find('option[value="' + u.slug + '"]').length === 0) {
+            $sel.append($('<option>', { value: u.slug, text: u.name }).attr('data-unit-id', u.id));
+          }
+        } else {
+          if ($sel.find('option[value="' + u.slug + '"]').length === 0) {
+            $sel.append($('<option>', { value: u.slug, text: u.name }).attr('data-unit-id', u.id));
+          }
+        }
+      });
+
+      $(target).val(u.slug).trigger('change');
+      $alert.removeClass('d-none').addClass('alert-success').text(res.message || 'Unit saved!');
+
+      setTimeout(function() {
+        $('#quickUnitModal').modal('hide');
+      }, 500);
+    },
+    error: function(xhr) {
+      $btn.prop('disabled', false).html('<i class="bi bi-check-lg me-1"></i> Save Unit');
+      var msg = 'Failed to save unit.';
+      if (xhr.responseJSON && xhr.responseJSON.message) msg = xhr.responseJSON.message;
+      $alert.removeClass('d-none').addClass('alert-danger').text(msg);
+    }
+  });
 });
 </script>
 @endsection

@@ -1030,6 +1030,7 @@
                                                 <table class="pz-review-table">
                                                     <tr><th>Alert Qty</th><td id="revAlert">—</td></tr>
                                                     <tr><th>Unit Type</th><td id="revUnit">—</td></tr>
+                                                    <tr id="revBatchLabourRow" style="display:none;"><th>Batch Labour (Yield: <span id="revBatchYieldVal">1</span>)</th><td id="revBatchLabour">Rs 0.00</td></tr>
                                                     <tr><th>Labour / Pc (Default)</th><td id="revLabour">Rs 0.00</td></tr>
                                                 </table>
                                             </div>
@@ -1740,7 +1741,26 @@ function buildReview() {
     const unitMap = { kg: 'KG (Weight)', piece: 'Pieces', pound: 'Pound (Bakery)' };
     const unitText = unitChecked ? (unitMap[unitChecked.value] || unitChecked.value) : '—';
     document.getElementById('revUnit').textContent = unitText;
-    const defLabour = parseFloat(document.getElementById('defaultLabourCost')?.value) || 0;
+    const batchLabour = parseFloat(document.getElementById('batchLabourHelper')?.value || 0) || 0;
+    const batchYield = parseFloat(document.getElementById('recipeBatchYield')?.value || 1) || 1;
+    let defLabour = parseFloat(document.getElementById('defaultLabourCost')?.value) || 0;
+    const revBatchRow = document.getElementById('revBatchLabourRow');
+    const revBatchEl = document.getElementById('revBatchLabour');
+    const revBatchYieldEl = document.getElementById('revBatchYieldVal');
+
+    if (batchLabour > 0) {
+        if (revBatchRow) revBatchRow.style.display = '';
+        if (revBatchYieldEl) revBatchYieldEl.textContent = batchYield;
+        if (revBatchEl) revBatchEl.textContent = 'Rs ' + batchLabour.toFixed(2);
+        if (defLabour === 0) {
+            defLabour = batchLabour / (batchYield > 0 ? batchYield : 1);
+            const defEl = document.getElementById('defaultLabourCost');
+            if (defEl) defEl.value = defLabour.toFixed(2);
+        }
+    } else {
+        if (revBatchRow) revBatchRow.style.display = 'none';
+    }
+
     document.getElementById('revLabour').textContent = 'Rs ' + defLabour.toFixed(2);
 
     const heroMetaParts = [catText, brandText].filter(function(v) { return v !== '—'; });
@@ -1956,11 +1976,111 @@ $(document).on('change', '.custom-variant-select', function() {
     $(this).attr('data-selected-name', vName);
 });
 
-$(document).on('click', '#applyBatchLabourBtn', function() {
+function syncBatchLabourToPerPc() {
     var batchTotal = parseFloat($('#batchLabourHelper').val()) || 0;
     var yieldQty = parseFloat($('#recipeBatchYield').val()) || 1;
     if (yieldQty <= 0) yieldQty = 1;
-    $('#defaultLabourCost').val((batchTotal / yieldQty).toFixed(2));
+    if (batchTotal > 0) {
+        $('#defaultLabourCost').val((batchTotal / yieldQty).toFixed(2));
+    }
+}
+
+$(document).on('click', '#applyBatchLabourBtn', function() {
+    syncBatchLabourToPerPc();
+});
+
+$(document).on('input', '#batchLabourHelper, #recipeBatchYield', function() {
+    if ((parseFloat($('#batchLabourHelper').val()) || 0) > 0) {
+        syncBatchLabourToPerPc();
+    }
+});
+
+// ═══════ AJAX CATEGORY / SUBCATEGORY / BRAND CREATION (PRESERVE PRODUCT FORM DATA) ═══════
+function submitQuickMasterModal($form, $modal, onSuccess) {
+    var $btn = $form.find('button[type="submit"]');
+    var origText = $btn.html();
+    $btn.prop('disabled', true).html('Saving...');
+
+    $.ajax({
+        url: $form.attr('action'),
+        method: 'POST',
+        data: $form.serialize(),
+        dataType: 'json',
+        success: function(res) {
+            $btn.prop('disabled', false).html(origText);
+            if (res && res.success && res.item) {
+                onSuccess(res.item, res.message);
+                $form[0].reset();
+                $modal.modal('hide');
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire({
+                        toast: true,
+                        position: 'top-end',
+                        icon: 'success',
+                        title: res.message || 'Saved successfully!',
+                        showConfirmButton: false,
+                        timer: 2000
+                    });
+                }
+            }
+        },
+        error: function(xhr) {
+            $btn.prop('disabled', false).html(origText);
+            var msg = 'Failed to save.';
+            if (xhr.responseJSON && xhr.responseJSON.errors) {
+                msg = Object.values(xhr.responseJSON.errors).flat().join(' ');
+            } else if (xhr.responseJSON && xhr.responseJSON.message) {
+                msg = xhr.responseJSON.message;
+            }
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({ icon: 'error', title: 'Error', text: msg });
+            } else {
+                alert(msg);
+            }
+        }
+    });
+}
+
+$(document).on('submit', '#categoryModal form', function(e) {
+    e.preventDefault();
+    submitQuickMasterModal($(this), $('#categoryModal'), function(item) {
+        var $cat = $('#category-dropdown');
+        if ($cat.find('option[value="' + item.id + '"]').length === 0) {
+            $cat.append($('<option>', { value: item.id, text: item.name }));
+        }
+        $cat.val(item.id).trigger('change');
+
+        var $subModalCat = $('#subcategoryModal select[name="category_id"]');
+        if ($subModalCat.length && $subModalCat.find('option[value="' + item.id + '"]').length === 0) {
+            $subModalCat.append($('<option>', { value: item.id, text: item.name }));
+        }
+    });
+});
+
+$(document).on('submit', '#subcategoryModal form', function(e) {
+    e.preventDefault();
+    submitQuickMasterModal($(this), $('#subcategoryModal'), function(item) {
+        var $cat = $('#category-dropdown');
+        if (item.category_id && String($cat.val()) !== String(item.category_id)) {
+            $cat.val(item.category_id);
+        }
+        var $sub = $('#subcategory-dropdown');
+        if ($sub.find('option[value="' + item.id + '"]').length === 0) {
+            $sub.append($('<option>', { value: item.id, text: item.name }));
+        }
+        $sub.val(item.id).trigger('change');
+    });
+});
+
+$(document).on('submit', '#cuModal form', function(e) {
+    e.preventDefault();
+    submitQuickMasterModal($(this), $('#cuModal'), function(item) {
+        var $brand = $('.brand-select');
+        if ($brand.find('option[value="' + item.id + '"]').length === 0) {
+            $brand.append($('<option>', { value: item.id, text: item.name }));
+        }
+        $brand.val(item.id).trigger('change');
+    });
 });
 
 $(document).ready(function() {

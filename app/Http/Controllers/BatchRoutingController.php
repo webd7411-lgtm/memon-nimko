@@ -6,11 +6,13 @@ use App\Models\BatchContainer;
 use App\Models\BatchRoutingLog;
 use App\Models\Product;
 use App\Models\ProductionBatch;
+use App\Models\ProductionStage;
 use App\Models\Stock;
 use App\Models\Warehouse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class BatchRoutingController extends Controller
 {
@@ -24,15 +26,27 @@ class BatchRoutingController extends Controller
         // KPI counts & costing summary
         $kpis = [
             'total_wip'          => (clone $baseQuery)->where('status', 'in_progress')->count(),
-            'floor_hold'         => (clone $baseQuery)->where('status', 'in_progress')->where('current_stage', ProductionBatch::STAGE_FLOOR_HOLD)->count(),
-            'finishing'          => (clone $baseQuery)->where('status', 'in_progress')->where('current_stage', ProductionBatch::STAGE_FINISHING)->count(),
-            'packing'            => (clone $baseQuery)->where('status', 'in_progress')->where('current_stage', ProductionBatch::STAGE_PACKING)->count(),
-            'warehouse'          => (clone $baseQuery)->where('current_stage', ProductionBatch::STAGE_WAREHOUSE)->count(),
             'aging_2plus'        => (clone $baseQuery)->where('status', 'in_progress')->whereDate('produced_date', '<=', now()->subDays(2)->toDateString())->count(),
             'finishing_cost'     => round((float) (clone $baseQuery)->sum('finishing_cost'), 2),
             'packing_cost'       => round((float) (clone $baseQuery)->sum('packing_cost'), 2),
             'total_routing_cost' => round((float) (clone $baseQuery)->sum('total_routing_cost'), 2),
         ];
+
+        // One KPI card and one tab per active stage (stages are managed from the UI)
+        $stageStats = ProductionStage::ordered(true)->map(function ($stage) use ($baseQuery) {
+            $stageQuery = (clone $baseQuery)->where('current_stage', $stage->code);
+            if (!$stage->is_final) {
+                $stageQuery->where('status', 'in_progress');
+            }
+
+            return [
+                'code'   => $stage->code,
+                'name'   => $stage->name,
+                'colour' => $stage->colour ?: '#e2e8f0',
+                'final'  => (bool) $stage->is_final,
+                'count'  => $stageQuery->count(),
+            ];
+        })->values();
 
         $query = ProductionBatch::with([
             'product.unit',
@@ -89,6 +103,7 @@ class BatchRoutingController extends Controller
         return view('admin_panel.production.batch_routing', compact(
             'batches',
             'kpis',
+            'stageStats',
             'containers',
             'activeContainers',
             'warehouses',
@@ -99,7 +114,7 @@ class BatchRoutingController extends Controller
     public function transition(Request $request, $id)
     {
         $request->validate([
-            'to_stage'      => 'required|in:floor_hold,finishing,packing,warehouse',
+            'to_stage'      => ['required', 'string', Rule::in(ProductionStage::ordered(true)->pluck('code')->all())],
             'qty_moved'     => 'required|numeric|min:0.001',
             'container_id'  => 'nullable|exists:batch_containers,id',
             'container_qty' => 'nullable|integer|min:1',
@@ -141,7 +156,7 @@ class BatchRoutingController extends Controller
             $costType = $request->input('cost_type') ?: $this->inferCostType($fromStage, $toStage);
             $costNotes = $request->filled('cost_notes') ? trim($request->cost_notes) : null;
 
-            if ($toStage === ProductionBatch::STAGE_WAREHOUSE) {
+            if (ProductionStage::isFinalCode($toStage)) {
                 if ($isFullMove) {
                     $stockQtyToAdd = max(0, round($batch->qty_stock_total - $batch->qty_stock_warehouse, 3));
                 } else {
@@ -186,7 +201,7 @@ class BatchRoutingController extends Controller
 
                 if ($batch->qty_wip <= 0.0001) {
                     $batch->qty_wip = 0;
-                    $batch->current_stage = ProductionBatch::STAGE_WAREHOUSE;
+                    $batch->current_stage = $toStage;
                     $batch->status = 'completed';
                 }
 
@@ -406,13 +421,12 @@ class BatchRoutingController extends Controller
 
     private function inferCostType(?string $fromStage, string $toStage): string
     {
-        if ($toStage === ProductionBatch::STAGE_PACKING || ($fromStage === ProductionBatch::STAGE_PACKING && $toStage === ProductionBatch::STAGE_WAREHOUSE)) {
-            return 'packing';
+        // Moving into the final (stock) stage: keep the cost bucket of the stage we leave.
+        if (ProductionStage::isFinalCode($toStage)) {
+            return ProductionStage::costTypeOf($fromStage) ?: 'packing';
         }
-        if ($toStage === ProductionBatch::STAGE_FINISHING || $fromStage === ProductionBatch::STAGE_FINISHING) {
-            return 'finishing';
-        }
-        return 'other';
+
+        return ProductionStage::costTypeOf($toStage) ?: 'other';
     }
 
     private function applyStageCost(ProductionBatch $batch, float $amount, string $costType): void
@@ -613,6 +627,155 @@ class BatchRoutingController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Container deleted successfully.',
+        ]);
+    }
+
+    // ══════════ PRODUCTION STAGES CRUD ══════════
+
+    public function stagesList()
+    {
+        $stages = ProductionStage::ordered()->map(fn ($stage) => [
+            'id'         => $stage->id,
+            'name'       => $stage->name,
+            'code'       => $stage->code,
+            'colour'     => $stage->colour,
+            'sort_order' => $stage->sort_order,
+            'cost_type'  => $stage->cost_type,
+            'is_final'   => (bool) $stage->is_final,
+            'is_active'  => (bool) $stage->is_active,
+            'in_use'     => ProductionBatch::where('current_stage', $stage->code)->exists(),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'stages'  => $stages,
+        ]);
+    }
+
+    public function storeStage(Request $request)
+    {
+        $request->validate([
+            'name'       => 'required|string|max:100',
+            'colour'     => 'nullable|string|max:20',
+            'sort_order' => 'nullable|integer|min:0|max:999',
+            'cost_type'  => 'nullable|in:finishing,packing,other',
+        ]);
+
+        $name = trim($request->name);
+        $exists = ProductionStage::whereRaw('LOWER(name) = ?', [strtolower($name)])->exists();
+        if ($exists) {
+            return response()->json([
+                'success' => false,
+                'message' => 'A stage with this name already exists.',
+            ], 422);
+        }
+
+        $stage = ProductionStage::create([
+            'branch_id'  => active_branch_id(),
+            'name'       => $name,
+            'code'       => ProductionStage::makeCode($name),
+            'colour'     => $request->filled('colour') ? $request->colour : '#e2e8f0',
+            'sort_order' => $request->filled('sort_order')
+                ? (int) $request->sort_order
+                : ((int) ProductionStage::max('sort_order') + 1),
+            'cost_type'  => $request->filled('cost_type') ? $request->cost_type : 'other',
+            'is_final'   => false,
+            'is_active'  => true,
+            'created_by' => Auth::id(),
+        ]);
+        ProductionStage::flushCache();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Stage "' . $stage->name . '" added.',
+            'stage'   => $stage,
+        ]);
+    }
+
+    public function updateStage(Request $request, $id)
+    {
+        $request->validate([
+            'name'       => 'required|string|max:100',
+            'colour'     => 'nullable|string|max:20',
+            'sort_order' => 'nullable|integer|min:0|max:999',
+            'cost_type'  => 'nullable|in:finishing,packing,other',
+            'is_active'  => 'nullable|boolean',
+        ]);
+
+        $stage = ProductionStage::findOrFail($id);
+        $name = trim($request->name);
+
+        $exists = ProductionStage::where('id', '!=', $id)
+            ->whereRaw('LOWER(name) = ?', [strtolower($name)])
+            ->exists();
+        if ($exists) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Another stage with this name already exists.',
+            ], 422);
+        }
+
+        $isActive = $request->has('is_active') ? (bool) $request->is_active : $stage->is_active;
+        if ($stage->is_final && !$isActive) {
+            return response()->json([
+                'success' => false,
+                'message' => 'The final (stock) stage cannot be deactivated.',
+            ], 422);
+        }
+
+        $stage->update([
+            'name'       => $name,
+            'colour'     => $request->filled('colour') ? $request->colour : $stage->colour,
+            'sort_order' => $request->filled('sort_order') ? (int) $request->sort_order : $stage->sort_order,
+            'cost_type'  => $request->filled('cost_type') ? $request->cost_type : $stage->cost_type,
+            'is_active'  => $isActive,
+        ]);
+        ProductionStage::flushCache();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Stage "' . $stage->name . '" updated.',
+            'stage'   => $stage,
+        ]);
+    }
+
+    public function destroyStage($id)
+    {
+        $stage = ProductionStage::findOrFail($id);
+
+        if ($stage->is_final) {
+            return response()->json([
+                'success' => false,
+                'message' => 'The final (stock) stage cannot be deleted.',
+            ], 422);
+        }
+
+        $inUse = ProductionBatch::where('current_stage', $stage->code)->exists()
+            || BatchRoutingLog::where('from_stage', $stage->code)->orWhere('to_stage', $stage->code)->exists();
+
+        if ($inUse) {
+            $stage->update(['is_active' => false]);
+            ProductionStage::flushCache();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Stage is used by batches, so it has been deactivated instead of deleted.',
+            ]);
+        }
+
+        if ($stage->is_active && ProductionStage::wipStages()->count() <= 1) {
+            return response()->json([
+                'success' => false,
+                'message' => 'At least one active production stage must remain.',
+            ], 422);
+        }
+
+        $stage->delete();
+        ProductionStage::flushCache();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Stage deleted.',
         ]);
     }
 }
