@@ -1,6 +1,10 @@
 @extends('admin_panel.layout.app')
 
 @section('content')
+@php
+  if (!isset($branchId)) { $branchId = is_all_branches() ? null : active_branch_id(); }
+  if (!isset($packingMaterials)) { $packingMaterials = collect(); }
+@endphp
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
 :root {
@@ -364,6 +368,21 @@
         }
       }
 
+      foreach ($packingMaterials as $pm) {
+        $factor = (float)($pm->conversion_factor ?? 1);
+        $sQty = (float)($pm->calc_current_stock_consumption ?? 0);
+        $purQty = $factor > 0 ? ($sQty / $factor) : $sQty;
+        if ($purQty <= (float)($pm->alert_qty ?? 0)) {
+          $lowStockCount++;
+        }
+        if ($purQty > 0) {
+          $totalBranchStockValue += $purQty * (float)$pm->lastPurchaseCost();
+        }
+        $whQty = (float)($pm->calc_warehouse_stock_consumption ?? 0);
+        $whPurQty = $factor > 0 ? ($whQty / $factor) : $whQty;
+        $totalWarehouseStockValue += $whPurQty * (float)$pm->lastPurchaseCost();
+      }
+
       foreach ($warehouseStocks as $ws) {
         if ($ws->rawMaterial) {
           $f = (float)($ws->rawMaterial->conversion_factor ?? 1);
@@ -429,6 +448,7 @@
     @endphp
     <div class="rm-tabs">
       <button class="rm-tab {{ $activeTab === 'tab-materials' ? 'active' : '' }}" data-tab="tab-materials"><i class="bi bi-list-ul"></i> Materials List</button>
+      <button class="rm-tab {{ $activeTab === 'tab-packing' ? 'active' : '' }}" data-tab="tab-packing"><i class="bi bi-boxes"></i> Packing Materials</button>
       <button class="rm-tab {{ $activeTab === 'tab-purchase' ? 'active' : '' }}" data-tab="tab-purchase"><i class="bi bi-cart-plus-fill"></i> New Purchase</button>
       <button class="rm-tab {{ $activeTab === 'tab-history' ? 'active' : '' }}" data-tab="tab-history"><i class="bi bi-clock-history"></i> Purchase History</button>
       <button class="rm-tab {{ $activeTab === 'tab-returns' ? 'active' : '' }}" data-tab="tab-returns"><i class="bi bi-arrow-return-left"></i> Purchase Returns</button>
@@ -551,6 +571,61 @@
       </div>
     </div>
 
+    {{-- TAB: PACKING MATERIALS --}}
+    <div id="tab-packing" class="tab-content" style="display: {{ $activeTab === 'tab-packing' ? 'block' : 'none' }};">
+      <div class="rm-card">
+        <div class="rm-card-body">
+          <div class="d-flex justify-content-between align-items-center mb-3">
+            <h5 style="font-weight:700;font-size:1.05rem;margin:0;"><i class="bi bi-boxes me-2" style="color:var(--accent);"></i>Packing Materials List</h5>
+            <button class="rm-btn rm-btn-primary" data-bs-toggle="modal" data-bs-target="#packingMaterialModal" id="resetPackingMaterial"><i class="bi bi-plus-lg"></i> Add Packing Material</button>
+          </div>
+          <div style="overflow-x:auto;">
+            <table class="rm-tbl" id="packingMaterialTable">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Name</th>
+                  <th>Unit</th>
+                  <th>Conversion Factor</th>
+                  <th>Alert Qty</th>
+                  <th>Purchase Price / Unit</th>
+                  <th style="width:120px;" class="text-center">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                @forelse($packingMaterials as $pm)
+                <tr>
+                  <td class="mid fw-bold" data-label="#">{{ $pm->id }}</td>
+                  <td class="mname fw-bold text-dark" data-label="Name">{{ $pm->name }}</td>
+                  <td class="munit" data-label="Unit">
+                    <span class="badge bg-primary-subtle text-primary border">{{ strtoupper($pm->unit) }}</span>
+                  </td>
+                  <td data-label="Conversion Factor">{{ (float)($pm->conversion_factor ?? 1) }}</td>
+                  <td class="malert fw-semibold" data-label="Alert Qty">
+                    {{ format_stock_qty((float)($pm->alert_qty ?? 0)) }} {{ $pm->unit }}
+                  </td>
+                  <td class="mprice fw-bold text-success" data-label="Purchase Price">
+                    Rs {{ number_format($pm->lastPurchaseCost(), 2) }}
+                    <div style="font-size:.72rem;" class="text-muted">per {{ $pm->unit }}</div>
+                  </td>
+                  <td class="text-center" data-label="Actions">
+                    <div class="d-flex align-items-center justify-content-center gap-1">
+                      <button type="button" class="rm-btn rm-btn-danger rm-btn-sm" onclick="confirmDelete('{{ route('packing-materials.destroy', $pm->id) }}')" title="Delete">
+                        <i class="bi bi-trash"></i>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+                @empty
+                <tr><td colspan="6" style="text-align:center;padding:2rem;color:var(--text-muted);">No packing materials added yet</td></tr>
+                @endforelse
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
     {{-- TAB: NEW PURCHASE --}}
     <div id="tab-purchase" class="tab-content" style="display:none;">
       <div class="rm-card">
@@ -605,7 +680,10 @@
                       <select name="raw_material_id[]" class="fld select2-rm" required>
                         <option value="">Select Material...</option>
                         @foreach($materials as $m)
-                        <option value="{{ $m->id }}" data-price="{{ $m->lastPurchaseCost() > 0 ? $m->lastPurchaseCost() : ($m->initial_price ?? 0) }}">{{ $m->name }} ({{ $m->unit }})</option>
+                        <option value="raw:{{ $m->id }}" data-price="{{ $m->lastPurchaseCost() > 0 ? $m->lastPurchaseCost() : ($m->initial_price ?? 0) }}">[Raw] {{ $m->name }} ({{ $m->unit }})</option>
+                        @endforeach
+                        @foreach($packingMaterials as $pm)
+                        <option value="packing:{{ $pm->id }}" data-price="{{ $pm->lastPurchaseCost() > 0 ? $pm->lastPurchaseCost() : ($pm->initial_price ?? 0) }}">[Packing] {{ $pm->name }} ({{ $pm->unit }})</option>
                         @endforeach
                       </select>
                     </td>
@@ -654,6 +732,38 @@
               </thead>
               <tbody>
                 @forelse($purchases as $p)
+                @php
+                  $purchaseDisplayItems = $p->items->map(function($item) {
+                    return [
+                      'name' => $item->rawMaterial->name ?? '-',
+                      'qty' => (float)$item->qty,
+                      'unit' => $item->rawMaterial->unit ?? '',
+                      'price' => number_format((float)$item->price_per_unit, 2),
+                      'total' => number_format((float)$item->total, 2),
+                    ];
+                  })->concat($p->packingItems->map(function($item) {
+                    return [
+                      'name' => $item->packingMaterial->name ?? '-',
+                      'qty' => (float)$item->qty,
+                      'unit' => $item->packingMaterial->unit ?? '',
+                      'price' => number_format((float)$item->price_per_unit, 2),
+                      'total' => number_format((float)$item->total, 2),
+                    ];
+                  }));
+                  $purchaseEditItems = $p->items->map(function($item) {
+                    return [
+                      'raw_material_id' => 'raw:' . $item->raw_material_id,
+                      'qty' => (float)$item->qty,
+                      'price_per_unit' => (float)$item->price_per_unit,
+                    ];
+                  })->concat($p->packingItems->map(function($item) {
+                    return [
+                      'raw_material_id' => 'packing:' . $item->packing_material_id,
+                      'qty' => (float)$item->qty,
+                      'price_per_unit' => (float)$item->price_per_unit,
+                    ];
+                  }));
+                @endphp
                 <tr>
                   <td style="font-weight:700;" data-label="Invoice">
                     <span class="badge bg-light text-dark border font-monospace">{{ $p->invoice_no }}</span>
@@ -669,7 +779,7 @@
                   <td data-label="Items Breakdown">
                     <div class="d-flex align-items-center gap-2 flex-wrap">
                       <span class="badge bg-secondary-subtle text-secondary border fw-semibold">
-                        <i class="bi bi-box-seam me-1"></i>{{ count($p->items) }} {{ count($p->items) == 1 ? 'Item' : 'Items' }}
+                        <i class="bi bi-box-seam me-1"></i>{{ $purchaseDisplayItems->count() }} {{ $purchaseDisplayItems->count() == 1 ? 'Item' : 'Items' }}
                       </span>
                       <button type="button" class="rm-btn rm-btn-sm viewPurchaseItemsBtn"
                         style="font-size:.75rem;padding:2px 8px;min-height:26px;background:#eff6ff;color:var(--accent);border:1px solid #bfdbfe;"
@@ -677,38 +787,31 @@
                         data-date="{{ $p->date }}"
                         data-vendor="{{ $p->vendor_name ?? '-' }}"
                         data-warehouse="{{ $p->warehouse->warehouse_name ?? $p->warehouse->name ?? 'Main Stock' }}"
-                        data-total="Rs {{ number_format($p->total_cost, 0) }}"
-                        data-items="{{ json_encode($p->items->map(function($item) {
-                          return [
-                            'name' => $item->rawMaterial->name ?? '-',
-                            'qty' => (float)$item->qty,
-                            'unit' => $item->rawMaterial->unit ?? '',
-                            'price' => number_format((float)$item->price_per_unit, 2),
-                            'total' => number_format((float)$item->total, 2)
-                          ];
-                        })) }}"
+                        data-total="Rs {{ number_format($p->combined_purchase_cost, 0) }}"
+                        data-items="{{ json_encode($purchaseDisplayItems->values()) }}"
                         title="View Items Details">
                         <i class="bi bi-eye me-1"></i> View
                       </button>
                     </div>
                   </td>
-                  <td style="font-weight:700;" class="text-success" data-label="Total Cost">Rs {{ number_format($p->total_cost, 0) }}</td>
+                  <td style="font-weight:700;" class="text-success" data-label="Total Cost">Rs {{ number_format($p->combined_purchase_cost, 0) }}</td>
                   <td data-label="Created By"><span class="badge bg-secondary-subtle text-secondary">{{ $p->creator->name ?? '-' }}</span></td>
                   <td class="text-center" data-label="Actions">
                     <div class="d-flex align-items-center justify-content-center gap-1">
-                      {{-- Return Purchase Button --}}
-                      @if(!empty($p->is_fully_returned))
-                        <button type="button" class="rm-btn rm-btn-sm" style="background:#fee2e2;color:#991b1b;border:1px solid #fecaca;opacity:0.6;cursor:not-allowed;" title="Already Fully Returned" disabled>
-                          <i class="bi bi-arrow-return-left"></i>
-                        </button>
-                      @else
-                        <button type="button" class="rm-btn rm-btn-sm openReturnModalBtn"
-                          style="background:#fff7ed;color:#ea580c;border:1px solid #fed7aa;"
-                          data-id="{{ $p->id }}"
-                          data-invoice="{{ $p->invoice_no }}"
-                          title="Return Raw Material">
-                          <i class="bi bi-arrow-return-left"></i>
-                        </button>
+                      @if($p->items->isNotEmpty())
+                        @if(!empty($p->is_fully_returned))
+                          <button type="button" class="rm-btn rm-btn-sm" style="background:#fee2e2;color:#991b1b;border:1px solid #fecaca;opacity:0.6;cursor:not-allowed;" title="Already Fully Returned" disabled>
+                            <i class="bi bi-arrow-return-left"></i>
+                          </button>
+                        @else
+                          <button type="button" class="rm-btn rm-btn-sm openReturnModalBtn"
+                            style="background:#fff7ed;color:#ea580c;border:1px solid #fed7aa;"
+                            data-id="{{ $p->id }}"
+                            data-invoice="{{ $p->invoice_no }}"
+                            title="Return Raw Material">
+                            <i class="bi bi-arrow-return-left"></i>
+                          </button>
+                        @endif
                       @endif
                       <button type="button" class="rm-btn rm-btn-success rm-btn-sm editPurchaseBtn"
                         data-id="{{ $p->id }}"
@@ -718,14 +821,7 @@
                         data-vendor-name="{{ $p->vendor_name }}"
                         data-warehouse-id="{{ $p->warehouse_id }}"
                         data-notes="{{ $p->notes ?? '' }}"
-                        data-items="{{ json_encode($p->items->map(function($item) {
-                          return [
-                            'raw_material_id' => $item->raw_material_id,
-                            'qty' => (float)$item->qty,
-                            'price_per_unit' => (float)$item->price_per_unit,
-                            'total' => (float)$item->total,
-                          ];
-                        })) }}"
+                        data-items="{{ json_encode($purchaseEditItems->values()) }}"
                         title="Edit Purchase">
                         <i class="bi bi-pencil-square"></i>
                       </button>
@@ -853,7 +949,7 @@
           <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
             <div>
               <h5 style="font-weight:700;font-size:1.05rem;margin:0;"><i class="bi bi-shop me-2" style="color:var(--accent);"></i>Current Branch Stock & Movement Report</h5>
-              <div class="text-muted small mt-1" style="font-size:.78rem;">Shop floor inventory for active branch with opening stock, purchases, recipe usages, and current closing balance</div>
+              <div class="text-muted small mt-1" style="font-size:.78rem;">Raw and packing material inventory with opening stock, purchases, issues, and current closing balance</div>
             </div>
             <div class="d-flex align-items-center gap-2">
               <span class="badge px-3 py-2 border shadow-sm" style="background:#f0fdf4;color:#15803d;font-size:.85rem;font-weight:700;">
@@ -862,7 +958,7 @@
               <button type="button" class="rm-btn rm-btn-sm" style="background:#eff6ff;color:var(--accent);border:1px solid #bfdbfe;" onclick="switchTab('tab-warehouse-stock')">
                 <i class="bi bi-building me-1"></i> View Warehouse Stock
               </button>
-              <button class="rm-btn rm-btn-primary" onclick="printReportSection('stockTable', 'Raw Material Branch Stock Report')"><i class="bi bi-printer me-1"></i> Print Stock Report</button>
+              <button class="rm-btn rm-btn-primary" onclick="printReportSection('stockTable', 'Material Branch Stock Report')"><i class="bi bi-printer me-1"></i> Print Stock Report</button>
             </div>
           </div>
 
@@ -1054,8 +1150,72 @@
                   </td>
                 </tr>
                 @empty
+                @if($packingMaterials->isEmpty())
                 <tr><td colspan="11" style="text-align:center;padding:2rem;color:var(--text-muted);">No materials available</td></tr>
+                @endif
                 @endforelse
+                @foreach($packingMaterials as $pm)
+                  @php
+                    $factor = (float)($pm->conversion_factor ?? 1);
+                    if ($factor <= 0) $factor = 1;
+                    $cUnit = $pm->consumption_unit ?? $pm->unit;
+                    $openPur = (float)($pm->calc_opening_stock_purchase ?? 0);
+                    $openCons = (float)($pm->calc_opening_stock_consumption ?? 0);
+                    $purPur = (float)($pm->calc_purchase_qty_purchase ?? 0);
+                    $purCons = (float)($pm->calc_purchase_qty_consumption ?? 0);
+                    $usedPur = (float)($pm->calc_used_qty_purchase ?? 0);
+                    $usedCons = (float)($pm->calc_used_qty_consumption ?? 0);
+                    $currPur = (float)($pm->calc_current_stock_purchase ?? 0);
+                    $currCons = (float)($pm->calc_current_stock_consumption ?? 0);
+                    $whQty = (float)($pm->calc_warehouse_stock_consumption ?? 0);
+                    $whPurQty = $whQty / $factor;
+                    $statusStr = $pm->calc_status ?? 'In Stock';
+                  @endphp
+                  <tr class="stock-row" data-status="{{ strtolower($statusStr) }}">
+                    <td class="fw-bold" data-label="#">PM-{{ $pm->id }}</td>
+                    <td style="font-weight:700;" class="text-dark material-name-cell" data-label="Material">{{ $pm->name }} <span class="badge bg-info-subtle text-info border">Packing</span></td>
+                    <td data-label="Unit">
+                      <span class="badge bg-light text-dark border">{{ strtoupper($pm->unit) }}</span>
+                      @if($factor > 1)
+                        <div style="font-size:.7rem;" class="text-muted">1 {{ $pm->unit }} = {{ number_format($factor, 0) }} {{ $cUnit }}</div>
+                      @endif
+                    </td>
+                    <td class="open-stock-cell" data-label="Opening Stock">
+                      {{ format_stock_qty($openPur) }} {{ $pm->unit }}
+                      @if($factor > 1)<div class="small text-muted">({{ format_consumption_qty($openCons, $cUnit) }})</div>@endif
+                    </td>
+                    <td class="purchase-qty-cell" data-label="Purchase Qty">
+                      @if($purCons > 0)
+                        <span class="badge bg-success-subtle text-success border">+{{ format_stock_qty($purPur) }} {{ $pm->unit }}</span>
+                        @if($factor > 1)<div class="small text-muted">({{ format_consumption_qty($purCons, $cUnit) }})</div>@endif
+                      @else
+                        <span class="text-muted small">0.00</span>
+                      @endif
+                    </td>
+                    <td class="used-qty-cell" data-label="Used Qty">
+                      @if($usedCons > 0)
+                        <span class="badge bg-danger-subtle text-danger border">-{{ format_stock_qty($usedPur) }} {{ $pm->unit }}</span>
+                        @if($factor > 1)<div class="small text-muted">({{ format_consumption_qty($usedCons, $cUnit) }})</div>@endif
+                      @else
+                        <span class="text-muted small">0.00</span>
+                      @endif
+                    </td>
+                    <td class="current-stock-cell" data-label="Current Stock">
+                      <span class="stock-badge {{ $statusStr === 'In Stock' ? 'stock-ok' : 'stock-low' }}">{{ format_stock_qty($currPur) }} {{ $pm->unit }}</span>
+                      @if($factor > 1)<div class="small text-muted">({{ format_consumption_qty($currCons, $cUnit) }})</div>@endif
+                    </td>
+                    <td data-label="Alert Qty">{{ format_stock_qty((float)($pm->alert_qty ?? 0)) }} {{ $pm->unit }}</td>
+                    <td data-label="Status"><span class="stock-badge {{ $statusStr === 'In Stock' ? 'stock-ok' : 'stock-low' }}">{{ $statusStr }}</span></td>
+                    <td data-label="Warehouse Stock">
+                      @if($whQty > 0)
+                        <span class="badge bg-primary-subtle text-primary border">{{ format_stock_qty($whPurQty) }} {{ $pm->unit }}</span>
+                      @else
+                        <span class="text-muted small">None</span>
+                      @endif
+                    </td>
+                    <td class="text-center" data-label="Usage Detail"><span class="text-muted small">—</span></td>
+                  </tr>
+                @endforeach
               </tbody>
             </table>
           </div>
@@ -1362,6 +1522,54 @@
         <div class="modal-footer bg-light px-4 py-3">
           <button type="button" class="rm-btn" style="background:#fff;color:var(--text-sec);border:1px solid var(--border);" data-bs-dismiss="modal">Cancel</button>
           <button type="submit" id="materialModalSubmitBtn" class="rm-btn rm-btn-primary"><i class="bi bi-save me-1"></i> Save Material</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+{{-- PACKING MATERIAL MODAL --}}
+<div class="modal fade" id="packingMaterialModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content" style="border:none;border-radius:var(--radius);box-shadow:0 20px 60px rgba(0,0,0,.15);overflow:hidden;">
+      <div class="modal-header" style="background:linear-gradient(135deg,#0f172a,#1e293b);color:#fff;border:none;">
+        <h5 class="modal-title" id="packingMaterialModalLabel" style="font-weight:700;"><i class="bi bi-boxes me-1 text-primary"></i> Packing Material</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <form class="packingMaterial-form" action="{{ route('packing-materials.store') }}" method="POST">
+        @csrf
+        <input type="hidden" name="edit_id" id="packingMaterialEditId" />
+        <div class="modal-body p-4">
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="lbl"><i class="bi bi-tag-fill"></i> Material Name</label>
+              <input type="text" name="name" id="packingMaterialName" class="fld" required placeholder="e.g. Boxes, Bottles" />
+            </div>
+            <div class="col-md-6">
+              <label class="lbl"><i class="bi bi-bag-check-fill"></i> Unit</label>
+              <input type="text" name="unit" id="packingMaterialUnit" class="fld" required placeholder="e.g. box" />
+            </div>
+            <div class="col-md-6">
+              <label class="lbl"><i class="bi bi-gear-fill"></i> Conversion Factor</label>
+              <input type="number" step="any" name="conversion_factor" id="packingMaterialConversionFactor" class="fld" value="1" />
+            </div>
+            <div class="col-md-6">
+              <label class="lbl"><i class="bi bi-exclamation-triangle-fill"></i> Alert Qty</label>
+              <input type="number" name="alert_qty" id="packingMaterialAlert" class="fld" value="0" />
+            </div>
+            <div class="col-md-6">
+              <label class="lbl"><i class="bi bi-cash-stack"></i> Initial Price (Rs)</label>
+              <input type="number" step="any" name="initial_price" id="packingMaterialInitialPrice" class="fld" value="0" />
+            </div>
+            <div class="col-12">
+              <label class="lbl"><i class="bi bi-sticky-fill"></i> Notes</label>
+              <textarea name="notes" id="packingMaterialNotes" class="fld" placeholder="Optional description"></textarea>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer bg-light px-4 py-3">
+          <button type="button" class="rm-btn" style="background:#fff;color:var(--text-sec);border:1px solid var(--border);" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" id="packingMaterialModalSubmitBtn" class="rm-btn rm-btn-primary"><i class="bi bi-save me-1"></i> Save Packing Material</button>
         </div>
       </form>
     </div>
@@ -1818,7 +2026,10 @@
 <template id="materialOptionsTemplate">
   <option value="">Select Material...</option>
   @foreach($materials as $m)
-  <option value="{{ $m->id }}" data-price="{{ $m->lastPurchaseCost() > 0 ? $m->lastPurchaseCost() : ($m->initial_price ?? 0) }}">{{ $m->name }} ({{ $m->unit }})</option>
+  <option value="raw:{{ $m->id }}" data-price="{{ $m->lastPurchaseCost() > 0 ? $m->lastPurchaseCost() : ($m->initial_price ?? 0) }}">[Raw] {{ $m->name }} ({{ $m->unit }})</option>
+  @endforeach
+  @foreach($packingMaterials as $pm)
+  <option value="packing:{{ $pm->id }}" data-price="{{ $pm->lastPurchaseCost() > 0 ? $pm->lastPurchaseCost() : ($pm->initial_price ?? 0) }}">[Packing] {{ $pm->name }} ({{ $pm->unit }})</option>
   @endforeach
 </template>
 @endsection

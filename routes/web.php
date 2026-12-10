@@ -42,6 +42,8 @@ use App\Http\Controllers\AssetController;
 use App\Http\Controllers\AssetCategoryController;
 use App\Http\Controllers\DepartmentController;
 use App\Http\Controllers\MaterialIssueController;
+use App\Http\Controllers\LeftoverController;
+use App\Http\Controllers\PackingMaterialController;
 
 /*
     |--------------------------------------------------------------------------
@@ -186,6 +188,22 @@ Route::middleware('auth')->group(function () {
     Route::delete('/material-issues/{issue}', [MaterialIssueController::class, 'destroy'])->name('material-issues.destroy')->middleware('permission:Production|Purchase');
     Route::get('/department-stock', [MaterialIssueController::class, 'departmentStock'])->name('department-stock.index')->middleware('permission:Production|Purchase');
 
+    // Packing Materials (separate from raw materials)
+    Route::prefix('packing-materials')->middleware('permission:Raw Materials|Purchase|Production')->group(function () {
+        Route::post('/store', [PackingMaterialController::class, 'storeMaterial'])->name('packing-materials.store');
+        Route::put('/{id}', [PackingMaterialController::class, 'updateMaterial'])->name('packing-materials.update');
+        Route::delete('/{id}', [PackingMaterialController::class, 'destroyMaterial'])->name('packing-materials.destroy');
+        Route::post('/purchase', [PackingMaterialController::class, 'storePurchase'])->name('packing-materials.purchase.store');
+        Route::delete('/purchase/{id}', [PackingMaterialController::class, 'destroyPurchase'])->name('packing-materials.purchase.destroy');
+        Route::post('/issue', [PackingMaterialController::class, 'storeIssue'])->name('packing-materials.issue.store');
+        Route::delete('/issue/{id}', [PackingMaterialController::class, 'destroyIssue'])->name('packing-materials.issue.destroy');
+    });
+
+    // Leftover Ledger (batch / department wise)
+    Route::get('/leftovers', [LeftoverController::class, 'index'])->name('leftovers.index')->middleware('permission:Production|Purchase');
+    Route::post('/leftovers', [LeftoverController::class, 'store'])->name('leftovers.store')->middleware('permission:Production|Purchase');
+    Route::post('/leftovers/{id}/status', [LeftoverController::class, 'updateStatus'])->name('leftovers.status')->middleware('permission:Production|Purchase');
+
     // Branches
     Route::resource('branch', BranchController::class)->names('branch')->only(['index', 'store'])->middleware('permission:Branch');
     Route::delete('/branch/delete/{id}', [BranchController::class, 'delete'])->name('branch.delete')->middleware('permission:Branch');
@@ -238,6 +256,9 @@ Route::middleware('auth')->group(function () {
     Route::get('/production/batch-routing', [BatchRoutingController::class, 'index'])->name('production.batch-routing.index')->middleware('permission:Production|Purchase');
     Route::post('/production/batch-routing/{id}/transition', [BatchRoutingController::class, 'transition'])->name('production.batch-routing.transition')->middleware('permission:Production|Purchase');
     Route::post('/production/batch-routing/{id}/consume-materials', [BatchRoutingController::class, 'consumeMaterials'])->name('production.batch-routing.consume-materials')->middleware('permission:Production|Purchase');
+    Route::post('/production/batch-routing/{id}/consume-packing', [BatchRoutingController::class, 'consumePackingMaterials'])->name('production.batch-routing.consume-packing')->middleware('permission:Production|Purchase');
+    Route::get('/production/batch-routing/{id}/packing-materials', [BatchRoutingController::class, 'packingMaterialOptions'])->name('production.batch-routing.packing-materials')->middleware('permission:Production|Purchase');
+    Route::post('/production/batch-routing/{id}/leftover', [LeftoverController::class, 'moveFromBatch'])->name('production.batch-routing.leftover')->middleware('permission:Production|Purchase');
     Route::post('/production/batch-routing/{id}/add-cost', [BatchRoutingController::class, 'addCost'])->name('production.batch-routing.add-cost')->middleware('permission:Production|Purchase');
     Route::get('/production/batch-routing/{id}/history', [BatchRoutingController::class, 'history'])->name('production.batch-routing.history')->middleware('permission:Production|Purchase');
     Route::get('/production/containers', [BatchRoutingController::class, 'containersList'])->name('production.containers.list')->middleware('permission:Production|Purchase');

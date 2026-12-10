@@ -67,7 +67,7 @@ td { padding: 14px; font-size: .9rem; border-bottom: 1px solid #f1f5f9; color: #
   <div class="header">
     <div class="logo-title">
       <h2>{{ shop_name() }}</h2>
-      <p>Raw Material Purchase Voucher</p>
+      <p>Material Purchase Voucher</p>
     </div>
     <div class="inv-meta">
       <div class="inv-no">{{ $purchase->invoice_no }}</div>
@@ -100,7 +100,7 @@ td { padding: 14px; font-size: .9rem; border-bottom: 1px solid #f1f5f9; color: #
     <thead>
       <tr>
         <th style="width: 40px;" class="text-center">#</th>
-        <th>Raw Material Name</th>
+        <th>Material Name</th>
         <th class="text-end" style="width: 110px;">Qty</th>
         <th class="text-end" style="width: 130px;">Price / Unit</th>
         <th class="text-end" style="width: 140px;">Total (PKR)</th>
@@ -121,13 +121,27 @@ td { padding: 14px; font-size: .9rem; border-bottom: 1px solid #f1f5f9; color: #
         <td class="text-end" style="font-weight: 800; color: #0f172a;">Rs {{ number_format($item->total, 2) }}</td>
       </tr>
       @endforeach
+      @foreach($packingItems as $index => $item)
+      <tr>
+        <td class="text-center" style="font-weight: 600; color: #64748b;">{{ $purchase->items->count() + $index + 1 }}</td>
+        <td>
+          <strong style="color: #0f172a;">{{ $item->packingMaterial->name ?? 'Packing Material' }}</strong>
+          @if($item->packingMaterial)
+            <small style="color: #64748b; font-weight: 600; margin-left: 4px;">({{ $item->packingMaterial->unit }})</small>
+          @endif
+        </td>
+        <td class="text-end" style="font-weight: 600;">{{ number_format($item->qty, 2) }}</td>
+        <td class="text-end">Rs {{ number_format($item->price_per_unit, 2) }}</td>
+        <td class="text-end" style="font-weight: 800; color: #0f172a;">Rs {{ number_format($item->total, 2) }}</td>
+      </tr>
+      @endforeach
     </tbody>
   </table>
 
   <div class="total-box">
     <div class="total-row">
       <span>Grand Total:</span>
-      <span style="color: #2563eb;">Rs {{ number_format($purchase->total_cost, 2) }}</span>
+      <span style="color: #2563eb;">Rs {{ number_format($purchase->combined_purchase_cost, 2) }}</span>
     </div>
   </div>
 

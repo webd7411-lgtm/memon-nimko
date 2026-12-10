@@ -342,12 +342,9 @@
         </div>
 
         <div class="col-12 col-sm-6 col-md-3">
-          <label class="pc-label"><i class="bi bi-layers me-1 text-success"></i> Initial Stage</label>
-          <select name="initial_stage" class="pc-select">
-            <option value="floor_hold" selected>Floor Hold / Bulk</option>
-            <option value="finishing">Finishing</option>
-            <option value="packing">Packing</option>
-          </select>
+          <label class="pc-label"><i class="bi bi-layers me-1 text-success"></i> Routing Stage</label>
+          <input type="text" class="pc-input" value="Department type se auto" readonly>
+          <small class="text-muted d-block mt-1">Production / Packing / Finishing stage department create karte waqt set hota hai.</small>
         </div>
 
         <div class="col-12 col-sm-6 col-md-3">

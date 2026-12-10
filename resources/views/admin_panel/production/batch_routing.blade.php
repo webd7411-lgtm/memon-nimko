@@ -335,26 +335,25 @@
 
   {{-- ══════════ KPI SUMMARY ══════════ --}}
   <div class="br-kpi-grid">
-    <a href="{{ route('production.batch-routing.index', ['stage' => 'all']) }}" class="br-kpi">
+    <a href="{{ route('production.batch-routing.index') }}" class="br-kpi">
       <div class="br-kpi-label">Active WIP Batches</div>
       <div class="br-kpi-val">{{ $kpis['total_wip'] }}</div>
-      <div class="br-kpi-sub">In production setup</div>
+      <div class="br-kpi-sub">All departments</div>
     </a>
-    <a href="{{ route('production.batch-routing.index', ['stage' => 'floor_hold']) }}" class="br-kpi">
-      <div class="br-kpi-label">Floor Hold / Bulk</div>
-      <div class="br-kpi-val text-warning">{{ $kpis['floor_hold'] }}</div>
-      <div class="br-kpi-sub">In containers / bulk</div>
-    </a>
-    <a href="{{ route('production.batch-routing.index', ['stage' => 'finishing']) }}" class="br-kpi">
-      <div class="br-kpi-label">In Finishing</div>
-      <div class="br-kpi-val text-info">{{ $kpis['finishing'] }}</div>
-      <div class="br-kpi-sub">Finishing process</div>
-    </a>
-    <a href="{{ route('production.batch-routing.index', ['stage' => 'packing']) }}" class="br-kpi">
-      <div class="br-kpi-label">In Packing</div>
-      <div class="br-kpi-val" style="color:#6d28d9;">{{ $kpis['packing'] }}</div>
-      <div class="br-kpi-sub">Ready / packing section</div>
-    </a>
+    @foreach($departments as $department)
+      <a href="{{ route('production.batch-routing.index', ['department_id' => $department->id]) }}" class="br-kpi">
+        <div class="br-kpi-label">{{ $department->name }}</div>
+        <div class="br-kpi-val">{{ $departmentCounts[$department->id] ?? 0 }}</div>
+        <div class="br-kpi-sub">{{ $department->typeLabel() }} department</div>
+      </a>
+    @endforeach
+    @if(($kpis['unassigned'] ?? 0) > 0)
+      <a href="{{ route('production.batch-routing.index', ['department_id' => 'unassigned']) }}" class="br-kpi">
+        <div class="br-kpi-label">Unassigned WIP</div>
+        <div class="br-kpi-val text-warning">{{ $kpis['unassigned'] }}</div>
+        <div class="br-kpi-sub">No department linked</div>
+      </a>
+    @endif
     <a href="{{ route('production.batch-routing.index', ['stage' => 'warehouse']) }}" class="br-kpi">
       <div class="br-kpi-label">In Warehouse</div>
       <div class="br-kpi-val text-success">{{ $kpis['warehouse'] }}</div>
@@ -374,22 +373,43 @@
 
   {{-- ══════════ FILTERS & TABULAR DATA ══════════ --}}
   <div class="br-card">
-    @php $activeStage = request('stage', 'all'); @endphp
+    @php
+      $activeStage = request('stage');
+      $activeDepartment = request('department_id');
+    @endphp
+    @if($departments->isEmpty())
+      <div class="alert alert-warning d-flex align-items-center gap-2 mb-3">
+        <i class="bi bi-info-circle-fill"></i>
+        <div>
+          Abhi koi department create nahi hua. Batch routing tabs departments create karne ke baad show honge.
+          <a href="{{ route('departments.index') }}" class="fw-bold text-decoration-underline">Department create karein</a>.
+        </div>
+      </div>
+    @endif
     <div class="br-stage-tabs">
-      <a href="{{ route('production.batch-routing.index', array_merge(request()->except('stage'), ['stage' => 'all'])) }}"
-         class="br-stage-tab {{ $activeStage === 'all' ? 'active' : '' }}">All Batches</a>
-      <a href="{{ route('production.batch-routing.index', array_merge(request()->except('stage'), ['stage' => 'floor_hold'])) }}"
-         class="br-stage-tab {{ $activeStage === 'floor_hold' ? 'active' : '' }}">Floor Hold / Bulk ({{ $kpis['floor_hold'] }})</a>
-      <a href="{{ route('production.batch-routing.index', array_merge(request()->except('stage'), ['stage' => 'finishing'])) }}"
-         class="br-stage-tab {{ $activeStage === 'finishing' ? 'active' : '' }}">Finishing ({{ $kpis['finishing'] }})</a>
-      <a href="{{ route('production.batch-routing.index', array_merge(request()->except('stage'), ['stage' => 'packing'])) }}"
-         class="br-stage-tab {{ $activeStage === 'packing' ? 'active' : '' }}">Packing ({{ $kpis['packing'] }})</a>
-      <a href="{{ route('production.batch-routing.index', array_merge(request()->except('stage'), ['stage' => 'warehouse'])) }}"
+      <a href="{{ route('production.batch-routing.index', array_merge(request()->except(['stage', 'department_id']))) }}"
+         class="br-stage-tab {{ !$activeStage && !$activeDepartment ? 'active' : '' }}">All Batches</a>
+      @foreach($departments as $department)
+        <a href="{{ route('production.batch-routing.index', array_merge(request()->except(['stage', 'department_id']), ['department_id' => $department->id])) }}"
+           class="br-stage-tab {{ (string) $activeDepartment === (string) $department->id ? 'active' : '' }}">
+          {{ $department->name }} ({{ $departmentCounts[$department->id] ?? 0 }})
+        </a>
+      @endforeach
+      @if(($kpis['unassigned'] ?? 0) > 0)
+        <a href="{{ route('production.batch-routing.index', array_merge(request()->except(['stage', 'department_id']), ['department_id' => 'unassigned'])) }}"
+           class="br-stage-tab {{ $activeDepartment === 'unassigned' ? 'active' : '' }}">Unassigned ({{ $kpis['unassigned'] }})</a>
+      @endif
+      <a href="{{ route('production.batch-routing.index', array_merge(request()->except(['stage', 'department_id']), ['stage' => 'warehouse'])) }}"
          class="br-stage-tab {{ $activeStage === 'warehouse' ? 'active' : '' }}">Warehouse ({{ $kpis['warehouse'] }})</a>
     </div>
 
     <form method="GET" action="{{ route('production.batch-routing.index') }}" class="row g-2 align-items-end mb-3">
-      <input type="hidden" name="stage" value="{{ $activeStage }}">
+      @if($activeStage)
+        <input type="hidden" name="stage" value="{{ $activeStage }}">
+      @endif
+      @if($activeDepartment)
+        <input type="hidden" name="department_id" value="{{ $activeDepartment }}">
+      @endif
       <div class="col-md-3">
         <label class="br-filter-label">Search Batch / Product / Container</label>
         <input type="text" name="search" class="form-control form-control-sm" value="{{ request('search') }}" placeholder="BATCH-2026... or product">
@@ -543,6 +563,27 @@
                         title="Consume raw materials inside this department">
                   <i class="bi bi-box-seam"></i> RM
                 </button>
+                @if($b->status !== 'completed' && $b->qty_wip > 0)
+                  <button type="button"
+                          class="btn btn-sm btn-outline-warning btn-consume-packing"
+                          data-id="{{ $b->id }}"
+                          data-batch="{{ $b->batch_no }}"
+                          data-department-id="{{ $b->current_department_id }}"
+                          title="Packing material consume karein (separate packing stock)">
+                    <i class="bi bi-boxes"></i> Packing
+                  </button>
+                  <button type="button"
+                          class="btn btn-sm btn-outline-danger btn-move-leftover"
+                          data-id="{{ $b->id }}"
+                          data-batch="{{ $b->batch_no }}"
+                          data-product="{{ $productTitle }}"
+                          data-wip="{{ $b->qty_wip }}"
+                          data-unit="{{ $b->unit }}"
+                          data-department-id="{{ $b->current_department_id }}"
+                          title="Remaining qty ko Leftover Ledger me move karein">
+                    <i class="bi bi-archive"></i> Leftover
+                  </button>
+                @endif
                 <button type="button"
                         class="btn btn-sm btn-outline-primary btn-add-cost"
                         data-id="{{ $b->id }}"
@@ -716,6 +757,65 @@
 
 {{-- ══════════ MODAL 2: ADD STAGE COST ══════════ --}}
 @include('admin_panel.production.partials.consume_materials_modal')
+@include('admin_panel.production.partials.packing_materials_modal')
+
+{{-- ══════════ MODAL: MOVE TO LEFTOVER ══════════ --}}
+<div class="modal fade" id="moveLeftoverModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content" style="border-radius:12px;border:none;box-shadow:0 20px 50px rgba(0,0,0,0.18);">
+      <div class="modal-header" style="background:#7f1d1d;color:#fff;border-radius:12px 12px 0 0;">
+        <h5 class="modal-title fw-bold"><i class="bi bi-archive me-2"></i>Move to Leftover Ledger</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <form id="moveLeftoverForm">
+        @csrf
+        <input type="hidden" id="loBatchId">
+        <div class="modal-body p-4">
+          <div class="alert alert-light border mb-3 py-2">
+            <div class="fw-bold text-dark" id="loBatchTitle">—</div>
+            <small class="text-muted" id="loProductTitle">—</small>
+            <div class="mt-1 small">Remaining WIP: <span class="fw-bold text-danger" id="loWipLabel">—</span></div>
+          </div>
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="br-filter-label">Qty to Move <span class="text-danger">*</span></label>
+              <input type="number" step="0.001" min="0.001" name="qty" id="loQty" class="form-control" required>
+            </div>
+            <div class="col-md-6">
+              <label class="br-filter-label">Department</label>
+              <select name="department_id" id="loDepartmentId" class="form-select">
+                <option value="">Current department</option>
+                @foreach($departments as $department)
+                  <option value="{{ $department->id }}">{{ $department->name }}</option>
+                @endforeach
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="br-filter-label">Reason</label>
+              <select name="reason" id="loReason" class="form-select">
+                <option value="packing_remaining">Packing Remaining</option>
+                <option value="production_remaining">Production Remaining</option>
+                <option value="rejected">Rejected / QC</option>
+                <option value="wastage">Wastage</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+            <div class="col-12">
+              <label class="br-filter-label">Notes</label>
+              <input type="text" name="notes" id="loNotes" class="form-control" placeholder="e.g. 30 pcs packing se bachi hui qty">
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer bg-light">
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-danger fw-bold px-4" id="loSubmitBtn">
+            <i class="bi bi-archive me-1"></i>Move to Leftover
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
 
 <div class="modal fade" id="addCostModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
@@ -917,8 +1017,7 @@ $(document).ready(function() {
   });
 
   // Open Add Cost Modal
-  $(document).on('click', '.btn-consume-material', function() {
-    const btn = $(this);
+  $(document).on('click', '.btn-consume-material', function() {    const btn = $(this);
     $('#cmBatchId').val(btn.data('id'));
     $('#cmBatchTitle').text(btn.data('batch'));
     $('#cmDepartmentId').val(btn.data('department-id') || '');
@@ -951,6 +1050,150 @@ $(document).ready(function() {
         if (xhr.responseJSON?.errors) {
           msg = Object.values(xhr.responseJSON.errors).flat().join('<br>');
         }
+        Swal.fire('Error', msg, 'error');
+      },
+      complete: function() { btn.prop('disabled', false); }
+    });
+  });
+
+  // ── Packing material consume ──────────────────────────────────────────
+  function pcmAddRow(items) {
+    const opts = (items || []).map(it =>
+      `<option value="${it.id}" data-unit="${it.unit}" data-qty="${it.qty}" data-rate="${it.rate}">${it.name} (${it.unit})</option>`
+    ).join('');
+
+    const row = $(`
+      <tr>
+        <td>
+          <select name="packing_material_id[]" class="form-select form-select-sm pcm-material" required>
+            <option value="">Select packing material...</option>
+            ${opts}
+          </select>
+        </td>
+        <td><input type="number" name="qty[]" class="form-control form-control-sm pcm-qty" step="0.0001" min="0.0001" required></td>
+        <td><span class="badge bg-light text-dark pcm-stock">-</span></td>
+        <td><button type="button" class="btn btn-sm btn-outline-danger pcm-remove"><i class="bi bi-x-lg"></i></button></td>
+      </tr>
+    `);
+
+    $('#pcmRows').append(row);
+    return row;
+  }
+
+  $(document).on('click', '.btn-consume-packing', function() {
+    const btn = $(this);
+    const id = btn.data('id');
+    $('#pcmBatchId').val(id);
+    $('#pcmDepartmentId').val(btn.data('department-id') || '');
+    $('#pcmBatchTitle').text(btn.data('batch'));
+    $('#pcmRows').empty();
+    $('#pcmNotes').val('');
+    $('#pcmEmptyNotice').addClass('d-none');
+
+    $.get("{{ url('/production/batch-routing') }}/" + id + "/packing-materials", function(res) {
+      if (res.message && !res.items.length) {
+        $('#pcmEmptyNotice').removeClass('d-none').html('<i class="bi bi-exclamation-triangle-fill me-1"></i> ' + res.message);
+      } else if (!res.items.length) {
+        $('#pcmEmptyNotice').removeClass('d-none');
+      } else {
+        pcmAddRow(res.items);
+      }
+      new bootstrap.Modal(document.getElementById('consumePackingModal')).show();
+    });
+  });
+
+  $('#pcmAddRow').on('click', function() {
+    const firstSelect = $('#pcmRows .pcm-material').first();
+    if (firstSelect.length) {
+      const options = firstSelect.find('option').clone();
+      if (options.length <= 1) {
+        Swal.fire('Info', 'Koi packing material available nahi hai.', 'info');
+        return;
+      }
+      const row = pcmAddRow([]);
+      row.find('.pcm-material').html(options);
+    } else {
+      $('#pcmEmptyNotice').removeClass('d-none');
+    }
+  });
+
+  $(document).on('change', '.pcm-material', function() {
+    const opt = $(this).find('option:selected');
+    const stock = opt.data('qty');
+    const unit = opt.data('unit') || '';
+    $(this).closest('tr').find('.pcm-stock').text(stock !== undefined ? (stock + ' ' + unit) : '-');
+  });
+
+  $(document).on('click', '.pcm-remove', function() {
+    $(this).closest('tr').remove();
+  });
+
+  $('#consumePackingForm').on('submit', function(e) {
+    e.preventDefault();
+    const id = $('#pcmBatchId').val();
+    const btn = $('#pcmSubmitBtn');
+    if ($('#pcmRows .pcm-material').filter(function(){ return !$(this).val(); }).length) {
+      Swal.fire('Warning', 'Har row me packing material select karein.', 'warning');
+      return;
+    }
+    btn.prop('disabled', true);
+
+    $.ajax({
+      url: "{{ url('/production/batch-routing') }}/" + id + "/consume-packing",
+      type: "POST",
+      data: $(this).serialize(),
+      success: function(res) {
+        if (res.success) {
+          Swal.fire({ icon: 'success', title: 'Packing Material Consumed', text: res.message, timer: 1600, showConfirmButton: false })
+            .then(() => location.reload());
+        } else {
+          Swal.fire('Warning', res.message, 'warning');
+        }
+      },
+      error: function(xhr) {
+        let msg = xhr.responseJSON?.message || 'Failed to consume packing material.';
+        if (xhr.responseJSON?.errors) msg = Object.values(xhr.responseJSON.errors).flat().join('<br>');
+        Swal.fire('Error', msg, 'error');
+      },
+      complete: function() { btn.prop('disabled', false); }
+    });
+  });
+
+  // ── Move remaining qty to Leftover Ledger ─────────────────────────────
+  $(document).on('click', '.btn-move-leftover', function() {
+    const btn = $(this);
+    $('#loBatchId').val(btn.data('id'));
+    $('#loBatchTitle').text(btn.data('batch'));
+    $('#loProductTitle').text(btn.data('product'));
+    $('#loWipLabel').text(btn.data('wip') + ' ' + btn.data('unit'));
+    $('#loQty').val(btn.data('wip')).attr('max', btn.data('wip'));
+    $('#loDepartmentId').val(btn.data('department-id') || '');
+    $('#loReason').val('packing_remaining');
+    $('#loNotes').val('');
+    new bootstrap.Modal(document.getElementById('moveLeftoverModal')).show();
+  });
+
+  $('#moveLeftoverForm').on('submit', function(e) {
+    e.preventDefault();
+    const id = $('#loBatchId').val();
+    const btn = $('#loSubmitBtn');
+    btn.prop('disabled', true);
+
+    $.ajax({
+      url: "{{ url('/production/batch-routing') }}/" + id + "/leftover",
+      type: "POST",
+      data: $(this).serialize(),
+      success: function(res) {
+        if (res.success) {
+          Swal.fire({ icon: 'success', title: 'Moved to Leftover', text: res.message, timer: 1800, showConfirmButton: false })
+            .then(() => window.location.href = "{{ route('leftovers.index') }}");
+        } else {
+          Swal.fire('Warning', res.message, 'warning');
+        }
+      },
+      error: function(xhr) {
+        let msg = xhr.responseJSON?.message || 'Failed to move leftover.';
+        if (xhr.responseJSON?.errors) msg = Object.values(xhr.responseJSON.errors).flat().join('<br>');
         Swal.fire('Error', msg, 'error');
       },
       complete: function() { btn.prop('disabled', false); }

@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\PackingMaterial;
+use App\Models\PackingMaterialPurchase;
+use App\Models\PackingMaterialStock;
 use App\Models\RawMaterial;
 use App\Models\RawMaterialPurchase;
 use App\Models\RawMaterialPurchaseItem;
@@ -17,6 +20,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 use function active_branch_id;
 use function is_all_branches;
@@ -259,8 +263,22 @@ class RawMaterialController extends Controller
 
         $paymentAccounts = \App\Models\Account::whereNull('distributor_id')->where('status', 1)->with('head')->orderBy('title')->get();
 
+        $packingMaterials = PackingMaterial::orderBy('name')->get();
+        $this->attachPackingStockMetrics($packingMaterials, $branchId, $startDT, $endDT);
+
+        $packingPurchasesByInvoice = PackingMaterialPurchase::with('items.packingMaterial')
+            ->whereIn('invoice_no', $purchases->pluck('invoice_no'))
+            ->get()
+            ->keyBy('invoice_no');
+        foreach ($purchases as $purchase) {
+            $packingPurchase = $packingPurchasesByInvoice->get($purchase->invoice_no);
+            $purchase->packingItems = $packingPurchase ? $packingPurchase->items : collect();
+            $purchase->combined_purchase_cost = (float) $purchase->total_cost
+                + (float) ($packingPurchase->total_cost ?? 0);
+        }
+
         return view('admin_panel.raw_material.index', compact(
-            'materials', 'purchases', 'purchaseReturns', 'vendors', 'warehouses', 'productsWithBom', 'warehouseStocks',
+            'materials', 'purchases', 'purchaseReturns', 'vendors', 'warehouses', 'productsWithBom', 'warehouseStocks', 'packingMaterials',
             'startDate', 'startTime', 'endDate', 'endTime', 'paymentAccounts'
         ));
     }
@@ -430,7 +448,7 @@ class RawMaterialController extends Controller
             'vendor_name' => 'required|string|max:255',
             'warehouse_id' => 'nullable|exists:warehouses,id',
             'raw_material_id' => 'required|array',
-            'raw_material_id.*' => 'required|exists:raw_materials,id',
+            'raw_material_id.*' => 'required',
             'qty' => 'required|array',
             'qty.*' => 'required|numeric|min:0.0001',
             'price_per_unit' => 'required|array',
@@ -441,27 +459,27 @@ class RawMaterialController extends Controller
             return response()->json(['errors' => $validator->errors()]);
         }
 
+        $itemsData = [];
+        foreach ($request->raw_material_id as $i => $value) {
+            $reference = $this->resolveMaterialReference($value);
+            $qty = (float) ($request->qty[$i] ?? 0);
+            $price = (float) ($request->price_per_unit[$i] ?? 0);
+            $itemsData[] = [
+                'type' => $reference['type'],
+                'material_id' => $reference['id'],
+                'qty' => $qty,
+                'price_per_unit' => $price,
+                'total' => round($qty * $price, 2),
+            ];
+        }
+
         try {
             $branchId = is_all_branches() ? null : active_branch_id();
             DB::beginTransaction();
 
-            $totalCost = 0;
-            $itemsData = [];
-
-            foreach ($request->raw_material_id as $i => $rmId) {
-                $qty = (float)($request->qty[$i] ?? 0);
-                $price = (float)($request->price_per_unit[$i] ?? 0);
-                $total = $qty * $price;
-                $totalCost += $total;
-
-                $itemsData[] = [
-                    'raw_material_id' => $rmId,
-                    'qty' => $qty,
-                    'price_per_unit' => $price,
-                    'total' => $total,
-                    'branch_id' => $branchId,
-                ];
-            }
+            $totalCost = round(collect($itemsData)->sum('total'), 2);
+            $rawTotal = round(collect($itemsData)->where('type', 'raw')->sum('total'), 2);
+            $packingTotal = round(collect($itemsData)->where('type', 'packing')->sum('total'), 2);
 
             // Find vendor
             $vendor = null;
@@ -473,6 +491,9 @@ class RawMaterialController extends Controller
 
             if ($request->filled('edit_id')) {
                 $purchase = RawMaterialPurchase::with('items')->findOrFail($request->edit_id);
+                $packingPurchase = PackingMaterialPurchase::with('items')
+                    ->where('invoice_no', $purchase->invoice_no)
+                    ->first();
 
                 if (!is_all_branches() && $purchase->branch_id && $purchase->branch_id != active_branch_id()) {
                     return response()->json(['error' => 'Unauthorized!']);
@@ -482,27 +503,45 @@ class RawMaterialController extends Controller
                     return response()->json(['error' => 'Cannot edit this purchase because return records exist for it. Please delete the return(s) first.']);
                 }
 
-                // 1. Reverse old stock
+                // Reverse old raw-material stock.
                 foreach ($purchase->items as $item) {
                     $rawMat = RawMaterial::find($item->raw_material_id);
-                    $factor = ($rawMat && (float)$rawMat->conversion_factor > 0) ? (float)$rawMat->conversion_factor : 1;
-                    $deductQty = $item->qty * $factor;
-
+                    $factor = ($rawMat && (float) $rawMat->conversion_factor > 0) ? (float) $rawMat->conversion_factor : 1;
+                    $stockQuery = RawMaterialStock::where('raw_material_id', $item->raw_material_id);
+                    $stockQuery->where('branch_id', $purchase->branch_id);
                     if ($purchase->warehouse_id) {
-                        $stock = RawMaterialStock::where('raw_material_id', $item->raw_material_id)
-                            ->where('warehouse_id', $purchase->warehouse_id)
-                            ->first();
+                        $stockQuery->where('warehouse_id', $purchase->warehouse_id);
                     } else {
-                        $stock = RawMaterialStock::where('raw_material_id', $item->raw_material_id)
-                            ->whereNull('warehouse_id');
-                        if (!is_all_branches()) {
-                            $stock->where('branch_id', active_branch_id());
-                        }
-                        $stock = $stock->first();
+                        $stockQuery->where(function ($q) {
+                            $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0);
+                        });
                     }
+                    $stock = $stockQuery->first();
                     if ($stock) {
-                        $stock->qty = $stock->qty - $deductQty;
+                        $stock->qty -= (float) $item->qty * $factor;
                         $stock->save();
+                    }
+                }
+
+                // Reverse packing-material stock from its own purchase record.
+                if ($packingPurchase) {
+                    foreach ($packingPurchase->items as $item) {
+                        $material = PackingMaterial::find($item->packing_material_id);
+                        $factor = ($material && (float) $material->conversion_factor > 0) ? (float) $material->conversion_factor : 1;
+                        $stockQuery = PackingMaterialStock::where('packing_material_id', $item->packing_material_id)
+                            ->where('branch_id', $packingPurchase->branch_id);
+                        if ($packingPurchase->warehouse_id) {
+                            $stockQuery->where('warehouse_id', $packingPurchase->warehouse_id);
+                        } else {
+                            $stockQuery->where(function ($q) {
+                                $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0);
+                            });
+                        }
+                        $stock = $stockQuery->first();
+                        if ($stock) {
+                            $stock->qty -= (float) $item->qty * $factor;
+                            $stock->save();
+                        }
                     }
                 }
 
@@ -516,20 +555,25 @@ class RawMaterialController extends Controller
                     $ledger = VendorLedger::where('vendor_id', $oldVendorId)->first();
                     if ($ledger) {
                         $ledger->previous_balance = $ledger->closing_balance;
-                        $ledger->closing_balance -= (float)$purchase->total_cost;
+                        $ledger->closing_balance -= (float) $purchase->total_cost
+                            + (float) ($packingPurchase->total_cost ?? 0);
                         $ledger->save();
                     }
                 }
 
                 // 3. Remove old items
                 $purchase->items()->delete();
+                if ($packingPurchase) {
+                    $packingPurchase->delete();
+                }
+                $packingPurchase = null;
 
                 // 4. Update purchase
                 $purchase->date = $request->date;
                 $purchase->vendor_id = $vendor ? $vendor->id : null;
                 $purchase->vendor_name = $vendor ? $vendor->name : $request->vendor_name;
                 $purchase->warehouse_id = $request->warehouse_id ?: null;
-                $purchase->total_cost = $totalCost;
+                $purchase->total_cost = $rawTotal;
                 $purchase->notes = $request->notes;
                 $purchase->save();
 
@@ -541,12 +585,27 @@ class RawMaterialController extends Controller
                     'vendor_id' => $vendor ? $vendor->id : null,
                     'vendor_name' => $vendor ? $vendor->name : $request->vendor_name,
                     'warehouse_id' => $request->warehouse_id ?: null,
-                    'total_cost' => $totalCost,
+                    'total_cost' => $rawTotal,
                     'notes' => $request->notes,
                     'created_by' => Auth::id(),
                     'branch_id' => $branchId,
                 ]);
                 $successMsg = 'Raw Material Purchase Saved Successfully';
+            }
+
+            $packingPurchase = null;
+            if (collect($itemsData)->contains('type', 'packing')) {
+                $packingPurchase = PackingMaterialPurchase::create([
+                    'date' => $purchase->date,
+                    'invoice_no' => $purchase->invoice_no,
+                    'vendor_id' => $purchase->vendor_id,
+                    'vendor_name' => $purchase->vendor_name,
+                    'warehouse_id' => $purchase->warehouse_id,
+                    'total_cost' => $packingTotal,
+                    'notes' => $purchase->notes,
+                    'created_by' => $purchase->created_by,
+                    'branch_id' => $purchase->branch_id,
+                ]);
             }
 
             // 🔹 Update Vendor Ledger closing balance
@@ -564,38 +623,78 @@ class RawMaterialController extends Controller
             }
 
             foreach ($itemsData as $item) {
-                $rmId = $item['raw_material_id'];
-                $item['purchase_id'] = $purchase->id;
-                RawMaterialPurchaseItem::create($item);
+                if ($item['type'] === 'raw') {
+                    $rawMat = RawMaterial::findOrFail($item['material_id']);
+                    $factor = (float) $rawMat->conversion_factor > 0 ? (float) $rawMat->conversion_factor : 1;
+                    RawMaterialPurchaseItem::create([
+                        'purchase_id' => $purchase->id,
+                        'raw_material_id' => $rawMat->id,
+                        'qty' => $item['qty'],
+                        'price_per_unit' => $item['price_per_unit'],
+                        'total' => $item['total'],
+                        'branch_id' => $branchId,
+                    ]);
 
-                // Update stock in consumption/recipe units
-                $rawMat = RawMaterial::find($rmId);
-                $factor = ($rawMat && (float)$rawMat->conversion_factor > 0) ? (float)$rawMat->conversion_factor : 1;
-                $addQty = $item['qty'] * $factor;
-                $warehouseId = $request->warehouse_id ?: null;
-
-                if ($warehouseId) {
-                    $stock = RawMaterialStock::firstOrCreate(
-                        [
-                            'raw_material_id' => $rmId,
-                            'warehouse_id' => $warehouseId,
-                        ],
-                        [
+                    $stockQuery = RawMaterialStock::where('raw_material_id', $rawMat->id)
+                        ->where('branch_id', $branchId);
+                    if ($purchase->warehouse_id) {
+                        $stockQuery->where('warehouse_id', $purchase->warehouse_id);
+                    } else {
+                        $stockQuery->where(function ($q) {
+                            $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0);
+                        });
+                    }
+                    $stock = $stockQuery->first();
+                    if (!$stock) {
+                        $stock = RawMaterialStock::create([
+                            'raw_material_id' => $rawMat->id,
                             'branch_id' => $branchId,
-                            'qty' => 0
-                        ]
-                    );
-                } else {
-                    $stock = RawMaterialStock::firstOrCreate(
-                        [
-                            'raw_material_id' => $rmId,
-                            'warehouse_id' => null,
-                            'branch_id' => $branchId,
-                        ],
-                        ['qty' => 0]
-                    );
+                            'warehouse_id' => $purchase->warehouse_id,
+                            'qty' => 0,
+                        ]);
+                    }
+                    $stock->qty += $item['qty'] * $factor;
+                    $stock->save();
+                    continue;
                 }
-                $stock->qty += $addQty;
+
+                $packingMaterial = PackingMaterial::findOrFail($item['material_id']);
+                $factor = (float) $packingMaterial->conversion_factor > 0 ? (float) $packingMaterial->conversion_factor : 1;
+                $packingPurchase->items()->create([
+                    'packing_material_id' => $packingMaterial->id,
+                    'branch_id' => $branchId,
+                    'qty' => $item['qty'],
+                    'price_per_unit' => $item['price_per_unit'],
+                    'total' => $item['total'],
+                ]);
+
+                $stockQuery = PackingMaterialStock::where('packing_material_id', $packingMaterial->id)
+                    ->where('branch_id', $branchId);
+                if ($purchase->warehouse_id) {
+                    $stockQuery->where('warehouse_id', $purchase->warehouse_id);
+                } else {
+                    $stockQuery->where(function ($q) {
+                        $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0);
+                    });
+                }
+                $stock = $stockQuery->first();
+                if (!$stock) {
+                    $stock = PackingMaterialStock::create([
+                        'packing_material_id' => $packingMaterial->id,
+                        'branch_id' => $branchId,
+                        'warehouse_id' => $purchase->warehouse_id,
+                        'qty' => 0,
+                        'avg_rate' => 0,
+                    ]);
+                }
+                $factor = $factor > 0 ? $factor : 1;
+                $oldQtyPurchase = (float) $stock->qty / $factor;
+                $oldValue = $oldQtyPurchase * (float) ($stock->avg_rate ?? 0);
+                $stock->qty += $item['qty'] * $factor;
+                $newQtyPurchase = (float) $stock->qty / $factor;
+                $stock->avg_rate = $newQtyPurchase > 0
+                    ? round(($oldValue + $item['total']) / $newQtyPurchase, 4)
+                    : 0;
                 $stock->save();
             }
 
@@ -624,28 +723,48 @@ class RawMaterialController extends Controller
                 return response()->json(['error' => 'Cannot delete this purchase because return records exist for it. Please delete the return(s) first.']);
             }
 
-            // Reverse stock
             foreach ($purchase->items as $item) {
-                $rawMat = RawMaterial::find($item->raw_material_id);
-                $factor = ($rawMat && (float)$rawMat->conversion_factor > 0) ? (float)$rawMat->conversion_factor : 1;
-                $deductQty = $item->qty * $factor;
-
+                $material = RawMaterial::find($item->raw_material_id);
+                $factor = ($material && (float) $material->conversion_factor > 0) ? (float) $material->conversion_factor : 1;
+                $stockQuery = RawMaterialStock::where('raw_material_id', $item->raw_material_id)
+                    ->where('branch_id', $purchase->branch_id);
                 if ($purchase->warehouse_id) {
-                    $stock = RawMaterialStock::where('raw_material_id', $item->raw_material_id)
-                        ->where('warehouse_id', $purchase->warehouse_id)
-                        ->first();
+                    $stockQuery->where('warehouse_id', $purchase->warehouse_id);
                 } else {
-                    $stock = RawMaterialStock::where('raw_material_id', $item->raw_material_id)
-                        ->whereNull('warehouse_id');
-                    if (!is_all_branches()) {
-                        $stock->where('branch_id', active_branch_id());
-                    }
-                    $stock = $stock->first();
+                    $stockQuery->where(function ($q) {
+                        $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0);
+                    });
                 }
+                $stock = $stockQuery->first();
                 if ($stock) {
-                    $stock->qty = $stock->qty - $deductQty;
+                    $stock->qty -= (float) $item->qty * $factor;
                     $stock->save();
                 }
+            }
+
+            $packingPurchase = PackingMaterialPurchase::with('items')
+                ->where('invoice_no', $purchase->invoice_no)
+                ->first();
+            if ($packingPurchase) {
+                foreach ($packingPurchase->items as $item) {
+                    $material = PackingMaterial::find($item->packing_material_id);
+                    $factor = ($material && (float) $material->conversion_factor > 0) ? (float) $material->conversion_factor : 1;
+                    $stockQuery = PackingMaterialStock::where('packing_material_id', $item->packing_material_id)
+                        ->where('branch_id', $packingPurchase->branch_id);
+                    if ($packingPurchase->warehouse_id) {
+                        $stockQuery->where('warehouse_id', $packingPurchase->warehouse_id);
+                    } else {
+                        $stockQuery->where(function ($q) {
+                            $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0);
+                        });
+                    }
+                    $stock = $stockQuery->first();
+                    if ($stock) {
+                        $stock->qty -= (float) $item->qty * $factor;
+                        $stock->save();
+                    }
+                }
+                $packingPurchase->delete();
             }
 
             // Reverse vendor ledger balance
@@ -658,7 +777,8 @@ class RawMaterialController extends Controller
                 $ledger = VendorLedger::where('vendor_id', $vendorId)->first();
                 if ($ledger) {
                     $ledger->previous_balance = $ledger->closing_balance;
-                    $ledger->closing_balance -= (float)$purchase->total_cost;
+                    $ledger->closing_balance -= (float) $purchase->total_cost
+                        + (float) ($packingPurchase->total_cost ?? 0);
                     $ledger->save();
                 }
             }
@@ -675,7 +795,12 @@ class RawMaterialController extends Controller
     public function printPurchase($id)
     {
         $purchase = RawMaterialPurchase::with(['items.rawMaterial', 'creator', 'warehouse', 'branch'])->findOrFail($id);
-        return view('admin_panel.raw_material.purchase_print', compact('purchase'));
+        $packingPurchase = PackingMaterialPurchase::with('items.packingMaterial')
+            ->where('invoice_no', $purchase->invoice_no)
+            ->first();
+        $packingItems = $packingPurchase ? $packingPurchase->items : collect();
+        $purchase->combined_purchase_cost = (float) $purchase->total_cost + (float) ($packingPurchase->total_cost ?? 0);
+        return view('admin_panel.raw_material.purchase_print', compact('purchase', 'packingItems'));
     }
 
     public function getPurchaseReturnData($id)
@@ -990,6 +1115,149 @@ class RawMaterialController extends Controller
     {
         $return = RawMaterialPurchaseReturn::with(['purchase', 'items.rawMaterial', 'creator', 'warehouse', 'branch', 'vendor'])->findOrFail($id);
         return view('admin_panel.raw_material.return_print', compact('return'));
+    }
+
+    private function resolveMaterialReference($value): array
+    {
+        $value = trim((string) $value);
+        if (preg_match('/^(raw|packing):(\d+)$/', $value, $matches)) {
+            $type = $matches[1];
+            $id = (int) $matches[2];
+        } elseif (ctype_digit($value)) {
+            $id = (int) $value;
+            $type = RawMaterial::whereKey($id)->exists() ? 'raw' : 'packing';
+        } else {
+            throw ValidationException::withMessages([
+                'raw_material_id' => "Invalid material id: {$value}",
+            ]);
+        }
+
+        $material = $type === 'raw'
+            ? RawMaterial::find($id)
+            : PackingMaterial::find($id);
+
+        if (!$material) {
+            throw ValidationException::withMessages([
+                'raw_material_id' => "Invalid material id: {$value}",
+            ]);
+        }
+
+        return ['type' => $type, 'id' => $id, 'material' => $material];
+    }
+
+    private function attachPackingStockMetrics($materials, ?int $branchId, string $startDT, string $endDT): void
+    {
+        $materialIds = $materials->pluck('id')->all();
+        if (!$materialIds) {
+            return;
+        }
+
+        $applyBranch = function ($query, $column) use ($branchId) {
+            if ($branchId) {
+                $query->where($column, $branchId);
+            }
+            return $query;
+        };
+        $mainStore = function ($query, $column) {
+            return $query->where(function ($q) use ($column) {
+                $q->whereNull($column)->orWhere($column, 0);
+            });
+        };
+
+        $currentStock = $applyBranch(
+            $mainStore(
+                DB::table('packing_material_stocks')->whereIn('packing_material_id', $materialIds),
+                'warehouse_id'
+            ),
+            'branch_id'
+        )->select('packing_material_id', DB::raw('SUM(qty) as qty'))
+            ->groupBy('packing_material_id')
+            ->pluck('qty', 'packing_material_id');
+
+        $warehouseStock = $applyBranch(
+            DB::table('packing_material_stocks')
+                ->whereIn('packing_material_id', $materialIds)
+                ->whereNotNull('warehouse_id')
+                ->where('warehouse_id', '>', 0),
+            'branch_id'
+        )->select('packing_material_id', DB::raw('SUM(qty) as qty'))
+            ->groupBy('packing_material_id')
+            ->pluck('qty', 'packing_material_id');
+
+        $purchaseQuery = function () use ($materialIds, $branchId, $mainStore) {
+            $query = $mainStore(
+                DB::table('packing_material_purchase_items as pmpi')
+                    ->join('packing_material_purchases as pmp', 'pmp.id', '=', 'pmpi.purchase_id')
+                    ->whereIn('pmpi.packing_material_id', $materialIds),
+                'pmp.warehouse_id'
+            );
+            if ($branchId) {
+                $query->where('pmp.branch_id', $branchId);
+            }
+            return $query;
+        };
+        $purchaseDate = DB::raw("COALESCE(pmp.created_at, CONCAT(pmp.date, ' 00:00:00'))");
+        $purchasesAfter = $purchaseQuery()->where($purchaseDate, '>', $endDT)
+            ->select('pmpi.packing_material_id', DB::raw('SUM(pmpi.qty) as qty'))
+            ->groupBy('pmpi.packing_material_id')->pluck('qty', 'pmpi.packing_material_id');
+        $purchasesPeriod = $purchaseQuery()->whereBetween($purchaseDate, [$startDT, $endDT])
+            ->select('pmpi.packing_material_id', DB::raw('SUM(pmpi.qty) as qty'))
+            ->groupBy('pmpi.packing_material_id')->pluck('qty', 'pmpi.packing_material_id');
+
+        $issueQuery = function () use ($materialIds, $branchId, $mainStore) {
+            $query = $mainStore(
+                DB::table('packing_material_issue_items as pmii')
+                    ->join('packing_material_issues as pmi', 'pmi.id', '=', 'pmii.issue_id')
+                    ->whereIn('pmii.packing_material_id', $materialIds),
+                'pmi.from_warehouse_id'
+            );
+            if ($branchId) {
+                $query->where('pmi.branch_id', $branchId);
+            }
+            return $query;
+        };
+        $issueDate = DB::raw("COALESCE(pmi.created_at, CONCAT(pmi.issue_date, ' 00:00:00'))");
+        $issuesAfter = $issueQuery()->where($issueDate, '>', $endDT)
+            ->select(
+                'pmii.packing_material_id',
+                DB::raw('SUM(pmii.qty) as qty'),
+                DB::raw('SUM(pmii.qty_stock) as qty_stock')
+            )->groupBy('pmii.packing_material_id')->get()->keyBy('packing_material_id');
+        $issuesPeriod = $issueQuery()->whereBetween($issueDate, [$startDT, $endDT])
+            ->select(
+                'pmii.packing_material_id',
+                DB::raw('SUM(pmii.qty) as qty'),
+                DB::raw('SUM(pmii.qty_stock) as qty_stock')
+            )->groupBy('pmii.packing_material_id')->get()->keyBy('packing_material_id');
+
+        foreach ($materials as $material) {
+            $id = $material->id;
+            $factor = (float) $material->conversion_factor;
+            if ($factor <= 0) {
+                $factor = 1;
+            }
+
+            $current = (float) ($currentStock[$id] ?? 0);
+            $afterPurchase = (float) ($purchasesAfter[$id] ?? 0) * $factor;
+            $afterIssues = (float) ($issuesAfter[$id]->qty_stock ?? 0);
+            $periodPurchase = (float) ($purchasesPeriod[$id] ?? 0) * $factor;
+            $periodIssues = (float) ($issuesPeriod[$id]->qty_stock ?? 0);
+            $closing = $current - $afterPurchase + $afterIssues;
+            $opening = $closing - $periodPurchase + $periodIssues;
+
+            $material->calc_opening_stock_consumption = $opening;
+            $material->calc_opening_stock_purchase = $opening / $factor;
+            $material->calc_purchase_qty_consumption = $periodPurchase;
+            $material->calc_purchase_qty_purchase = (float) ($purchasesPeriod[$id] ?? 0);
+            $material->calc_used_qty_consumption = $periodIssues;
+            $material->calc_used_qty_purchase = (float) ($issuesPeriod[$id]->qty ?? 0);
+            $material->calc_current_stock_consumption = $current;
+            $material->calc_current_stock_purchase = $current / $factor;
+            $material->calc_warehouse_stock_consumption = (float) ($warehouseStock[$id] ?? 0);
+            $material->calc_status = $current > ((float) $material->alert_qty * $factor)
+                ? 'In Stock'
+                : ($current > 0 ? 'Low Stock' : 'Out of Stock');
+        }
     }
 
     // ==================== STOCK AJAX ====================

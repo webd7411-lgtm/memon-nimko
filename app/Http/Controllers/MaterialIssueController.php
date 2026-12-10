@@ -3,7 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\Department;
+use App\Models\DepartmentPackingMaterialStock;
 use App\Models\DepartmentRawMaterialStock;
+use App\Models\PackingMaterial;
+use App\Models\PackingMaterialIssue;
+use App\Models\PackingMaterialStock;
 use App\Models\RawMaterial;
 use App\Models\RawMaterialIssue;
 use App\Models\RawMaterialStock;
@@ -95,9 +99,12 @@ class MaterialIssueController extends Controller
 
         $materials = RawMaterial::orderBy('name')->get();
 
-        $materialOptions = $materials->map(function (RawMaterial $m) {
+        $packingMaterials = PackingMaterial::orderBy('name')->get();
+
+        $rawMaterialOptions = $materials->map(function (RawMaterial $m) {
             return [
-                'id'                => $m->id,
+                'id'                => 'raw:' . $m->id,
+                'type'              => 'raw',
                 'name'              => $m->name,
                 'unit'              => $m->unit ?: 'unit',
                 'consumption_unit'  => $m->consumption_unit ?: ($m->unit ?: 'unit'),
@@ -105,11 +112,24 @@ class MaterialIssueController extends Controller
                 'rate'              => (float) $m->lastPurchaseCost(),
             ];
         })->values();
+        $packingMaterialOptions = $packingMaterials->map(function (PackingMaterial $m) {
+            return [
+                'id'               => 'packing:' . $m->id,
+                'type'             => 'packing',
+                'name'             => $m->name,
+                'unit'             => $m->unit ?: 'unit',
+                'consumption_unit' => $m->consumption_unit ?: ($m->unit ?: 'unit'),
+                'factor'           => (float) ($m->conversion_factor ?: 1),
+                'rate'             => (float) $m->lastPurchaseCost(),
+            ];
+        })->values();
+        $materialOptions = $rawMaterialOptions->concat($packingMaterialOptions)->values();
 
         return view('admin_panel.material_issues.create', compact(
             'departments',
             'warehouses',
             'materials',
+            'packingMaterials',
             'materialOptions'
         ));
     }
@@ -122,7 +142,7 @@ class MaterialIssueController extends Controller
             'department_id'            => 'required|exists:departments,id',
             'notes'                    => 'nullable|string|max:1000',
             'items'                    => 'required|array|min:1',
-            'items.*.raw_material_id'  => 'required|exists:raw_materials,id',
+            'items.*.raw_material_id'  => 'required|string',
             'items.*.qty'              => 'required|numeric|min:0.0001',
             'items.*.rate'             => 'required|numeric|min:0',
         ]);
@@ -146,22 +166,24 @@ class MaterialIssueController extends Controller
             $warehouseId = (int) $warehouse->id;
         }
 
-        $materialIds = collect($validated['items'])->pluck('raw_material_id');
-        if ($materialIds->duplicates()->isNotEmpty()) {
-            throw ValidationException::withMessages([
-                'items' => 'Same raw material cannot be added twice in one issue. Please merge the quantities.',
-            ]);
-        }
-
         DB::beginTransaction();
 
         try {
             $prepared = [];
-            $totalQty = 0.0;
-            $totalValue = 0.0;
+            $materialKeys = [];
 
             foreach ($validated['items'] as $line) {
-                $material = RawMaterial::findOrFail($line['raw_material_id']);
+                $reference = $this->resolveMaterialReference($line['raw_material_id']);
+                $material = $reference['material'];
+                $isPacking = $reference['type'] === 'packing';
+                $materialKey = $reference['type'] . ':' . $reference['id'];
+                if (isset($materialKeys[$materialKey])) {
+                    throw ValidationException::withMessages([
+                        'items' => 'Same material cannot be added twice in one issue. Please merge the quantities.',
+                    ]);
+                }
+                $materialKeys[$materialKey] = true;
+
                 $factor = (float) ($material->conversion_factor ?: 1);
                 if ($factor <= 0) {
                     $factor = 1;
@@ -171,7 +193,9 @@ class MaterialIssueController extends Controller
                 $rate = (float) $line['rate'];
                 $qtyStock = round($qty * $factor, 4);
 
-                $sourceQuery = RawMaterialStock::where('raw_material_id', $material->id)
+                $sourceQuery = ($isPacking
+                    ? PackingMaterialStock::where('packing_material_id', $material->id)
+                    : RawMaterialStock::where('raw_material_id', $material->id))
                     ->where('branch_id', $branchId);
 
                 if ($warehouseId) {
@@ -196,6 +220,7 @@ class MaterialIssueController extends Controller
 
                 $prepared[] = [
                     'material'   => $material,
+                    'is_packing' => $isPacking,
                     'source'     => $source,
                     'qty'        => $qty,
                     'qty_stock'  => $qtyStock,
@@ -204,32 +229,65 @@ class MaterialIssueController extends Controller
                     'value'      => round($qty * $rate, 2),
                 ];
 
-                $totalQty += $qty;
-                $totalValue += $qty * $rate;
             }
 
-            $issue = RawMaterialIssue::create([
-                'issue_no'          => RawMaterialIssue::generateIssueNo(),
-                'issue_date'        => $validated['issue_date'],
-                'branch_id'         => $branchId,
-                'from_warehouse_id' => $warehouseId,
-                'department_id'     => $department->id,
-                'total_qty'         => round($totalQty, 4),
-                'total_value'       => round($totalValue, 2),
-                'notes'             => $validated['notes'] ?? null,
-                'created_by'        => Auth::id(),
-            ]);
+            $rawIssue = null;
+            $packingIssue = null;
+            $rawRows = collect($prepared)->where('is_packing', false);
+            $packingRows = collect($prepared)->where('is_packing', true);
+
+            if ($rawRows->isNotEmpty()) {
+                $rawIssue = RawMaterialIssue::create([
+                    'issue_no'          => RawMaterialIssue::generateIssueNo(),
+                    'issue_date'        => $validated['issue_date'],
+                    'branch_id'         => $branchId,
+                    'from_warehouse_id' => $warehouseId,
+                    'department_id'     => $department->id,
+                    'total_qty'         => round($rawRows->sum('qty'), 4),
+                    'total_value'       => round($rawRows->sum('value'), 2),
+                    'notes'             => $validated['notes'] ?? null,
+                    'created_by'        => Auth::id(),
+                ]);
+            }
+
+            if ($packingRows->isNotEmpty()) {
+                $packingIssue = PackingMaterialIssue::create([
+                    'issue_no'          => PackingMaterialIssue::generateIssueNo(),
+                    'issue_date'        => $validated['issue_date'],
+                    'branch_id'         => $branchId,
+                    'from_warehouse_id' => $warehouseId,
+                    'department_id'     => $department->id,
+                    'total_qty'         => round($packingRows->sum('qty'), 4),
+                    'total_value'       => round($packingRows->sum('value'), 2),
+                    'notes'             => $validated['notes'] ?? null,
+                    'created_by'        => Auth::id(),
+                ]);
+            }
 
             foreach ($prepared as $row) {
-                $issue->items()->create([
-                    'raw_material_id'   => $row['material']->id,
-                    'unit'              => $row['material']->unit ?: 'unit',
-                    'conversion_factor' => $row['factor'],
-                    'qty'               => $row['qty'],
-                    'qty_stock'         => $row['qty_stock'],
-                    'rate'              => $row['rate'],
-                    'value'             => $row['value'],
-                ]);
+                if ($row['is_packing']) {
+                    $packingIssue->items()->create([
+                        'issue_id'            => $packingIssue->id,
+                        'packing_material_id' => $row['material']->id,
+                        'unit'                => $row['material']->unit ?: 'unit',
+                        'conversion_factor'   => $row['factor'],
+                        'qty'                 => $row['qty'],
+                        'qty_stock'           => $row['qty_stock'],
+                        'rate'                => $row['rate'],
+                        'value'               => $row['value'],
+                        'notes'               => null,
+                    ]);
+                } else {
+                    $rawIssue->items()->create([
+                        'raw_material_id'   => $row['material']->id,
+                        'unit'              => $row['material']->unit ?: 'unit',
+                        'conversion_factor' => $row['factor'],
+                        'qty'               => $row['qty'],
+                        'qty_stock'         => $row['qty_stock'],
+                        'rate'              => $row['rate'],
+                        'value'             => $row['value'],
+                    ]);
+                }
 
                 // Deduct from warehouse / main store
                 if ($row['source']) {
@@ -238,19 +296,37 @@ class MaterialIssueController extends Controller
                 }
 
                 // Add to department stock
-                $deptStock = DepartmentRawMaterialStock::where('branch_id', $branchId)
-                    ->where('department_id', $department->id)
-                    ->where('raw_material_id', $row['material']->id)
-                    ->lockForUpdate()
-                    ->first();
+                if ($row['is_packing']) {
+                    $deptStock = DepartmentPackingMaterialStock::where('branch_id', $branchId)
+                        ->where('department_id', $department->id)
+                        ->where('packing_material_id', $row['material']->id)
+                        ->lockForUpdate()
+                        ->first();
 
-                if (!$deptStock) {
-                    $deptStock = DepartmentRawMaterialStock::create([
-                        'branch_id'       => $branchId,
-                        'department_id'   => $department->id,
-                        'raw_material_id' => $row['material']->id,
-                        'qty'             => 0,
-                    ]);
+                    if (!$deptStock) {
+                        $deptStock = DepartmentPackingMaterialStock::create([
+                            'branch_id'           => $branchId,
+                            'department_id'       => $department->id,
+                            'packing_material_id' => $row['material']->id,
+                            'qty'                 => 0,
+                            'avg_rate'            => 0,
+                        ]);
+                    }
+                } else {
+                    $deptStock = DepartmentRawMaterialStock::where('branch_id', $branchId)
+                        ->where('department_id', $department->id)
+                        ->where('raw_material_id', $row['material']->id)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if (!$deptStock) {
+                        $deptStock = DepartmentRawMaterialStock::create([
+                            'branch_id'       => $branchId,
+                            'department_id'   => $department->id,
+                            'raw_material_id' => $row['material']->id,
+                            'qty'             => 0,
+                        ]);
+                    }
                 }
 
                 $oldQtyStock = (float) $deptStock->qty;
@@ -270,6 +346,8 @@ class MaterialIssueController extends Controller
             }
 
             DB::commit();
+
+            $issue = $rawIssue ?: $packingIssue;
 
             return redirect()
                 ->route('material-issues.index')
@@ -409,12 +487,14 @@ class MaterialIssueController extends Controller
     public function availableStock(Request $request)
     {
         $validated = $request->validate([
-            'raw_material_id' => 'required|exists:raw_materials,id',
+            'raw_material_id' => 'required|string',
             'warehouse'       => 'required|string',
             'department_id'   => 'nullable|exists:departments,id',
         ]);
 
-        $material = RawMaterial::findOrFail($validated['raw_material_id']);
+        $reference = $this->resolveMaterialReference($validated['raw_material_id']);
+        $material = $reference['material'];
+        $isPacking = $reference['type'] === 'packing';
         $branchId = $this->resolveBranchId($validated['department_id'] ?? null);
 
         $factor = (float) ($material->conversion_factor ?: 1);
@@ -424,23 +504,26 @@ class MaterialIssueController extends Controller
 
         $stockQty = 0.0;
 
+        $stockQuery = $isPacking
+            ? PackingMaterialStock::where('packing_material_id', $material->id)
+            : RawMaterialStock::where('raw_material_id', $material->id);
+        $stockQuery->where('branch_id', $branchId);
         if ($validated['warehouse'] === 'main') {
-            $stockQty = (float) RawMaterialStock::where('raw_material_id', $material->id)
-                ->where('branch_id', $branchId)
+            $stockQty = (float) $stockQuery
                 ->where(function ($q) {
                     $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0);
                 })
                 ->sum('qty');
         } elseif ($validated['warehouse'] !== '') {
-            $stockQty = (float) RawMaterialStock::where('raw_material_id', $material->id)
-                ->where('branch_id', $branchId)
+            $stockQty = (float) $stockQuery
                 ->where('warehouse_id', (int) $validated['warehouse'])
                 ->sum('qty');
         }
 
         return response()->json([
             'success'          => true,
-            'raw_material_id'  => $material->id,
+            'material_id'      => $material->id,
+            'material_type'    => $reference['type'],
             'unit'             => $material->unit ?: 'unit',
             'consumption_unit' => $material->consumption_unit ?: ($material->unit ?: 'unit'),
             'factor'           => $factor,
@@ -548,6 +631,34 @@ class MaterialIssueController extends Controller
             'stats',
             'departments'
         ));
+    }
+
+    private function resolveMaterialReference($value): array
+    {
+        $value = trim((string) $value);
+        if (preg_match('/^(raw|packing):(\d+)$/', $value, $matches)) {
+            $type = $matches[1];
+            $id = (int) $matches[2];
+        } elseif (ctype_digit($value)) {
+            $id = (int) $value;
+            $type = RawMaterial::whereKey($id)->exists() ? 'raw' : 'packing';
+        } else {
+            throw ValidationException::withMessages([
+                'items' => "Invalid material id: {$value}",
+            ]);
+        }
+
+        $material = $type === 'raw'
+            ? RawMaterial::find($id)
+            : PackingMaterial::find($id);
+
+        if (!$material) {
+            throw ValidationException::withMessages([
+                'items' => "Invalid material id: {$value}",
+            ]);
+        }
+
+        return ['type' => $type, 'id' => $id, 'material' => $material];
     }
 
     private function resolveBranchId(?int $departmentId): int

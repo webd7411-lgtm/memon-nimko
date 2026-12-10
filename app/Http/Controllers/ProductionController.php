@@ -703,11 +703,6 @@ class ProductionController extends Controller
 
             if ($isCreate) {
                 $routingMode = $request->input('routing_mode', 'wip');
-                $initialStage = in_array($request->input('initial_stage'), [
-                    ProductionBatch::STAGE_FLOOR_HOLD,
-                    ProductionBatch::STAGE_FINISHING,
-                    ProductionBatch::STAGE_PACKING,
-                ], true) ? $request->input('initial_stage') : ProductionBatch::STAGE_FLOOR_HOLD;
                 $containerId = $request->filled('container_id') ? (int)$request->container_id : null;
                 $containerQty = $request->filled('container_qty') ? (int)$request->container_qty : null;
                 $qtyToAdd = (float)($pi['qty_to_add'] ?? $pi['qty_entered']);
@@ -716,19 +711,25 @@ class ProductionController extends Controller
                 $initialDepartmentId = $request->filled('initial_department_id')
                     ? (int) $request->initial_department_id
                     : $departmentId;
+
+                $initialDepartment = $initialDepartmentId ? Department::find($initialDepartmentId) : null;
+                if ($initialDepartment && $initialDepartment->branch_id && (int) $initialDepartment->branch_id !== (int) $currentBranchId) {
+                    throw new \Exception('Selected first department does not belong to the active branch.');
+                }
+
+                // Stage is derived from the department type, not from a fixed preset list.
+                $initialStage = match ($initialDepartment?->type) {
+                    Department::TYPE_PACKAGING => ProductionBatch::STAGE_PACKING,
+                    Department::TYPE_FINISHING => ProductionBatch::STAGE_FINISHING,
+                    default                   => ProductionBatch::STAGE_FLOOR_HOLD,
+                };
+
                 $materialCost = round((float)($pi['material_cost'] ?? 0), 4);
                 $labourCost = round((float)($pi['total_labour_cost'] ?? 0), 4);
                 $extraCost = round((float)($pi['extra_cost'] ?? 0), 4);
                 $totalCost = round($materialCost + $labourCost + $extraCost, 4);
                 $qtyTotal = (float)($pi['qty_entered'] ?? 0);
                 $costPerUnit = $qtyTotal > 0 ? round($totalCost / $qtyTotal, 4) : 0;
-
-                if ($initialDepartmentId) {
-                    $initialDepartment = Department::find($initialDepartmentId);
-                    if ($initialDepartment && $initialDepartment->branch_id && (int) $initialDepartment->branch_id !== (int) $currentBranchId) {
-                        throw new \Exception('Selected first department does not belong to the active branch.');
-                    }
-                }
 
                 if ($routingMode === 'direct') {
                     $batch = ProductionBatch::create([

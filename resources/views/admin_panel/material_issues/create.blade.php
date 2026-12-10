@@ -55,7 +55,7 @@
                 <div class="mi-hero-icon"><i class="bi bi-box-arrow-right"></i></div>
                 <div>
                     <h2>New Material Issue</h2>
-                    <span class="mi-hero-badge">Send raw material to a department</span>
+                    <span class="mi-hero-badge">Send raw or packing material to a department</span>
                 </div>
             </div>
             <div class="mi-hero-actions d-flex gap-2">
@@ -96,7 +96,7 @@
             </div>
         @endif
 
-        @if ($materials->isEmpty())
+        @if ($materials->isEmpty() && $packingMaterials->isEmpty())
             <div class="alert alert-warning rounded-3 border-0 shadow-sm">
                 <i class="bi bi-exclamation-triangle-fill me-2"></i>
                 No raw material found. Pehle
@@ -165,7 +165,7 @@
                     <table class="table mi-table mi-items-table">
                         <thead>
                             <tr>
-                                <th style="width:34%">Raw Material</th>
+                                <th style="width:34%">Material</th>
                                 <th style="width:14%">Available</th>
                                 <th style="width:14%">Qty <span class="text-danger">*</span></th>
                                 <th style="width:8%">Unit</th>
@@ -188,7 +188,7 @@
                 <a href="{{ route('material-issues.index') }}" class="mi-btn" style="background:#fff;border:1px solid #e2e8f0;color:#475569;">
                     Cancel
                 </a>
-                <button type="submit" class="mi-btn mi-btn-primary" id="saveIssueBtn" @disabled($departments->isEmpty() || $materials->isEmpty())>
+                <button type="submit" class="mi-btn mi-btn-primary" id="saveIssueBtn" @disabled($departments->isEmpty() || ($materials->isEmpty() && $packingMaterials->isEmpty()))>
                     <i class="bi bi-check-lg"></i> Save Material Issue
                 </button>
             </div>
@@ -209,6 +209,18 @@
     });
 
     let miRowCounter = 0;
+    function miNormalizeSelection(value) {
+        const selected = String(value || '');
+        if (miMaterialMap[selected]) {
+            return selected;
+        }
+        if (/^\d+$/.test(selected)) {
+            const rawId = 'raw:' + selected;
+            const packingId = 'packing:' + selected;
+            return miMaterialMap[rawId] ? rawId : (miMaterialMap[packingId] ? packingId : '');
+        }
+        return '';
+    }
 
     function miEsc(value) {
         return $('<div>').text(value === null || value === undefined ? '' : value).html();
@@ -230,8 +242,9 @@
     function miMaterialOptionsHtml(selectedId) {
         let html = '<option value="">Select material...</option>';
         miMaterials.forEach(function (material) {
-            const selected = String(selectedId || '') === String(material.id) ? 'selected' : '';
-            html += `<option value="${material.id}" ${selected}>${miEsc(material.name)} (${miEsc(material.unit)})</option>`;
+            const selected = miNormalizeSelection(selectedId) === String(material.id) ? 'selected' : '';
+            const typeLabel = material.type === 'packing' ? '[Packing] ' : '[Raw] ';
+            html += `<option value="${miEsc(material.id)}" ${selected}>${typeLabel}${miEsc(material.name)} (${miEsc(material.unit)})</option>`;
         });
         return html;
     }

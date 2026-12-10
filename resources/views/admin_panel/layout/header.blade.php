@@ -423,6 +423,7 @@
                                         <li><a href="{{ route('departments.index') }}"><i class="fas fa-sitemap"></i> Departments</a></li>
                                         <li><a href="{{ route('material-issues.index') }}"><i class="fas fa-share-square"></i> Material Issue</a></li>
                                         <li><a href="{{ route('department-stock.index') }}"><i class="fas fa-boxes"></i> Department Stock</a></li>
+                                        <li><a href="{{ route('leftovers.index') }}"><i class="fas fa-archive"></i> Leftover Ledger</a></li>
                                         @endcanany
                                         @canany(['Raw Materials','Purchase'])
                                         <li><a href="{{ route('raw-materials.index') }}"><i class="fas fa-cubes"></i> Raw Materials</a></li>

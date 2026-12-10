@@ -4,8 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Models\BatchContainer;
 use App\Models\BatchRoutingLog;
+use App\Models\DepartmentPackingMaterialStock;
+use App\Models\PackingMaterial;
 use App\Models\Product;
 use App\Models\ProductionBatch;
+use App\Models\ProductionPackingMaterialUsage;
 use App\Models\Stock;
 use App\Models\Warehouse;
 use Illuminate\Http\Request;
@@ -53,6 +56,14 @@ class BatchRoutingController extends Controller
             $query->where('current_stage', $request->stage);
         }
 
+        if ($request->filled('department_id') && $request->department_id !== 'all') {
+            if ($request->department_id === 'unassigned') {
+                $query->whereNull('current_department_id');
+            } else {
+                $query->where('current_department_id', (int) $request->department_id);
+            }
+        }
+
         if ($request->filled('container_id')) {
             $query->where('container_id', $request->container_id);
         }
@@ -93,6 +104,18 @@ class BatchRoutingController extends Controller
             ->orderBy('name')
             ->get();
 
+        $departmentCounts = (clone $baseQuery)
+            ->where('status', 'in_progress')
+            ->whereNotNull('current_department_id')
+            ->selectRaw('current_department_id, COUNT(*) as total')
+            ->groupBy('current_department_id')
+            ->pluck('total', 'current_department_id');
+
+        $kpis['unassigned'] = (clone $baseQuery)
+            ->where('status', 'in_progress')
+            ->whereNull('current_department_id')
+            ->count();
+
         return view('admin_panel.production.batch_routing', compact(
             'batches',
             'kpis',
@@ -100,7 +123,8 @@ class BatchRoutingController extends Controller
             'activeContainers',
             'warehouses',
             'products',
-            'departments'
+            'departments',
+            'departmentCounts'
         ));
     }
 
@@ -745,6 +769,165 @@ class BatchRoutingController extends Controller
                 'success' => false,
                 'message' => 'Error adding cost: ' . $e->getMessage(),
             ], 500);
+        }
+    }
+
+    public function packingMaterialOptions($id)
+    {
+        $batch = ProductionBatch::findOrFail($id);
+        $departmentId = $batch->current_department_id ? (int) $batch->current_department_id : null;
+
+        if (!$departmentId) {
+            return response()->json([
+                'items' => [],
+                'message' => 'Is batch ka koi department set nahi hai. Pehle batch ko department me move karein.',
+            ]);
+        }
+
+        $rows = DepartmentPackingMaterialStock::with('packingMaterial')
+            ->where('branch_id', $batch->branch_id)
+            ->where('department_id', $departmentId)
+            ->where('qty', '>', 0)
+            ->get();
+
+        return response()->json([
+            'items' => $rows->map(function ($row) {
+                $factor = (float) ($row->packingMaterial->conversion_factor ?: 1);
+                if ($factor <= 0) {
+                    $factor = 1;
+                }
+
+                return [
+                    'id'    => $row->packing_material_id,
+                    'name'  => $row->packingMaterial->name ?? 'Packing Material',
+                    'unit'  => $row->packingMaterial->unit ?? 'unit',
+                    'qty'   => round((float) $row->qty / $factor, 4),
+                    'rate'  => (float) ($row->avg_rate ?: ($row->packingMaterial->initial_price ?? 0)),
+                    'stock' => (float) $row->qty,
+                ];
+            })->values(),
+        ]);
+    }
+
+    public function consumePackingMaterials(Request $request, $id)
+    {
+        $request->validate([
+            'department_id'          => 'nullable|exists:departments,id',
+            'packing_material_id'    => 'required|array|min:1',
+            'packing_material_id.*'  => 'required|exists:packing_materials,id',
+            'qty'                    => 'required|array|min:1',
+            'qty.*'                  => 'required|numeric|min:0.0001',
+            'notes'                  => 'nullable|string|max:500',
+        ]);
+
+        try {
+            DB::beginTransaction();
+
+            $batch = ProductionBatch::lockForUpdate()->findOrFail($id);
+            if ($batch->status === 'completed' || (float) $batch->qty_wip <= 0) {
+                DB::rollBack();
+                return response()->json(['success' => false, 'message' => 'This batch has no remaining WIP.'], 422);
+            }
+
+            $departmentId = $request->filled('department_id')
+                ? (int) $request->department_id
+                : ($batch->current_department_id ? (int) $batch->current_department_id : null);
+
+            if (!$departmentId) {
+                DB::rollBack();
+                return response()->json(['success' => false, 'message' => 'No current/selected department found.'], 422);
+            }
+
+            $branchId = (int) ($batch->branch_id ?: active_branch_id());
+            $notes = $request->filled('notes') ? trim($request->notes) : null;
+            $totalCost = 0.0;
+
+            foreach ($request->packing_material_id as $index => $materialId) {
+                $qtyPurchase = (float) ($request->qty[$index] ?? 0);
+                if ($qtyPurchase <= 0) {
+                    continue;
+                }
+
+                $material = PackingMaterial::findOrFail($materialId);
+                $factor = (float) ($material->conversion_factor ?: 1);
+                if ($factor <= 0) {
+                    $factor = 1;
+                }
+                $qtyStock = round($qtyPurchase * $factor, 4);
+
+                $deptStock = DepartmentPackingMaterialStock::where('packing_material_id', $material->id)
+                    ->where('department_id', $departmentId)
+                    ->where('branch_id', $branchId)
+                    ->lockForUpdate()
+                    ->first();
+
+                $available = $deptStock ? (float) $deptStock->qty : 0;
+                if ($available + 0.0001 < $qtyStock) {
+                    DB::rollBack();
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Insufficient packing material stock for ' . $material->name
+                            . '. Available: ' . number_format($factor > 0 ? $available / $factor : $available, 4)
+                            . ' ' . ($material->unit ?: 'unit') . ', required: ' . number_format($qtyPurchase, 4) . '.',
+                    ], 422);
+                }
+
+                $rate = (float) ($deptStock->avg_rate ?? 0);
+                if ($rate <= 0) {
+                    $rate = (float) $material->lastPurchaseCost();
+                }
+
+                $value = round($qtyPurchase * $rate, 2);
+                $totalCost += $value;
+
+                $deptStock->qty = max(0, (float) $deptStock->qty - $qtyStock);
+                $deptStock->save();
+
+                ProductionPackingMaterialUsage::create([
+                    'branch_id'           => $branchId,
+                    'production_entry_id' => $batch->production_entry_id,
+                    'batch_id'            => $batch->id,
+                    'department_id'       => $departmentId,
+                    'packing_material_id' => $material->id,
+                    'qty_used'            => $qtyPurchase,
+                    'cost_per_unit'       => $rate,
+                    'total_cost'          => $value,
+                    'notes'               => $notes,
+                    'created_by'          => Auth::id(),
+                ]);
+            }
+
+            if ($totalCost > 0) {
+                $this->applyStageCost($batch, $totalCost, 'packing');
+                $batch->save();
+                $this->syncRoutingCostToProduction($batch, $totalCost);
+                $this->recordCostLedger($batch, $totalCost, 'packing', $departmentId, $notes, 'packing_consumption');
+            }
+
+            BatchRoutingLog::create([
+                'batch_id'           => $batch->id,
+                'from_stage'         => $batch->current_stage,
+                'to_stage'           => $batch->current_stage,
+                'from_department_id' => $departmentId,
+                'to_department_id'   => $departmentId,
+                'department_id'      => $departmentId,
+                'qty_moved'          => 0,
+                'stock_qty_moved'    => 0,
+                'remarks'            => 'Packing material consumed: Rs ' . number_format($totalCost, 2)
+                    . ($notes ? ' (' . $notes . ')' : ''),
+                'moved_by'           => Auth::id(),
+                'moved_at'           => now(),
+            ]);
+
+            DB::commit();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Packing material consumed. Cost Rs ' . number_format($totalCost, 2) . ' added to batch.',
+            ]);
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            return response()->json(['success' => false, 'message' => 'Packing material consume failed: ' . $e->getMessage()], 500);
         }
     }
 
