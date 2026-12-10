@@ -288,6 +288,13 @@
     </div>
     @endif
 
+    @if($departments->isEmpty())
+    <div class="alert alert-warning mb-3" style="border:none;border-radius:10px;">
+      <strong><i class="bi bi-exclamation-triangle me-1"></i>No department found.</strong>
+      Production happens in a department, so create a department first. Without it you cannot save a batch.
+    </div>
+    @endif
+
     {{-- ══════════ MAIN CARD: BATCH DETAILS ══════════ --}}
     <div class="pc-card">
       <div class="pc-card-header">
@@ -302,8 +309,8 @@
 
         <div class="col-12 col-sm-6 col-md-3">
           <label class="pc-label"><i class="bi bi-diagram-3 me-1 text-success"></i> Production Department</label>
-          <select name="department_id" id="productionDepartment" class="pc-select">
-            <option value="">No Department (Existing Stock Source)</option>
+          <select name="department_id" id="productionDepartment" class="pc-select" required>
+            <option value="">-- Select Department --</option>
             @foreach($departments as $department)
               <option value="{{ $department->id }}" {{ old('department_id') == $department->id ? 'selected' : '' }}>
                 {{ $department->name }} ({{ $department->typeLabel() }})
@@ -318,39 +325,11 @@
         </div>
 
         <div class="col-12 col-sm-6 col-md-3">
-          <label class="pc-label"><i class="bi bi-geo-alt me-1 text-success"></i> Source</label>
-          <select name="source" class="pc-select">
-            <option value="branch">Branch: {{ active_branch_name() }}</option>
-            <option value="warehouse">Warehouse Production</option>
-          </select>
-        </div>
-
-        <div class="col-12 col-sm-6 col-md-3">
-          <label class="pc-label"><i class="bi bi-building me-1 text-success"></i> Target Warehouse</label>
-          <select name="warehouse_id" class="pc-select">
-            <option value="">Select Warehouse (Optional for Branch)...</option>
-            @foreach(\App\Models\Warehouse::orderBy('warehouse_name')->get() as $w)
-            <option value="{{ $w->id }}" {{ old('warehouse_id') == $w->id ? 'selected' : '' }}>
-              {{ $w->warehouse_name ?? ($w->name ?? 'Warehouse #'.$w->id) }}
-            </option>
-            @endforeach
-          </select>
-        </div>
-
-        <div class="col-12 col-sm-6 col-md-3">
           <label class="pc-label"><i class="bi bi-card-text me-1 text-success"></i> Notes</label>
           <input type="text" name="notes" class="pc-input" placeholder="Optional notes for batch...">
         </div>
 
         <div class="col-12 col-sm-6 col-md-3">
-          <label class="pc-label"><i class="bi bi-signpost-split me-1 text-success"></i> Routing Mode</label>
-          <select name="routing_mode" id="routingModeSelect" class="pc-select">
-            <option value="wip" selected>Batch Routing (WIP — Finishing / Packing)</option>
-            <option value="direct">Direct to Warehouse Stock</option>
-          </select>
-        </div>
-
-        <div class="col-12 col-sm-6 col-md-3 wip-routing-field">
           <label class="pc-label"><i class="bi bi-diagram-3 me-1 text-success"></i> First Department</label>
           <select name="initial_department_id" id="initialDepartmentSelect" class="pc-select">
             <option value="">Same as production department / auto</option>
@@ -362,7 +341,7 @@
           </select>
         </div>
 
-        <div class="col-12 col-sm-6 col-md-3 wip-routing-field">
+        <div class="col-12 col-sm-6 col-md-3">
           <label class="pc-label"><i class="bi bi-layers me-1 text-success"></i> Initial Stage</label>
           <select name="initial_stage" class="pc-select">
             <option value="floor_hold" selected>Floor Hold / Bulk</option>
@@ -371,7 +350,7 @@
           </select>
         </div>
 
-        <div class="col-12 col-sm-6 col-md-4 wip-routing-field">
+        <div class="col-12 col-sm-6 col-md-3">
           <label class="pc-label d-flex justify-content-between align-items-center">
             <span><i class="bi bi-box2 me-1 text-success"></i> Container (Optional)</span>
             <button type="button" class="btn btn-sm btn-outline-success py-0 px-2" style="font-size:0.72rem;font-weight:700;border-radius:6px;" data-bs-toggle="modal" data-bs-target="#quickContainerModal">
@@ -386,7 +365,7 @@
           </select>
         </div>
 
-        <div class="col-12 col-sm-6 col-md-2 wip-routing-field">
+        <div class="col-12 col-sm-6 col-md-3">
           <label class="pc-label"><i class="bi bi-123 me-1 text-success"></i> Container Count</label>
           <input type="number" name="container_qty" class="pc-input" min="1" placeholder="e.g. 3">
         </div>
@@ -880,14 +859,6 @@ $(document).ready(function() {
     var btn = $('#saveProductionBtn');
     if (btn.prop('disabled')) return false;
     btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span> Saving...');
-  });
-
-  $('#routingModeSelect').on('change', function() {
-    if ($(this).val() === 'wip') {
-      $('.wip-routing-field').show();
-    } else {
-      $('.wip-routing-field').hide();
-    }
   });
 
   $('#quickContainerSaveBtn').on('click', function() {

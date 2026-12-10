@@ -303,8 +303,8 @@
 
         <div class="col-12 col-sm-6 col-md-3">
           <label class="pc-label"><i class="bi bi-diagram-3 me-1 text-success"></i> Production Department</label>
-          <select name="department_id" class="pc-select">
-            <option value="">No Department (Existing Stock Source)</option>
+          <select name="department_id" class="pc-select" required>
+            <option value="">-- Select Department --</option>
             @foreach($departments as $department)
               <option value="{{ $department->id }}" {{ (string)($entry->department_id ?? '') === (string)$department->id ? 'selected' : '' }}>
                 {{ $department->name }}
@@ -316,26 +316,6 @@
         <div class="col-12 col-sm-6 col-md-3">
           <label class="pc-label"><i class="bi bi-hash me-1 text-success"></i> Batch / Entry #</label>
           <input type="text" name="entry_no" value="{{ $entry->entry_no }}" class="pc-input" readonly>
-        </div>
-
-        <div class="col-12 col-sm-6 col-md-3">
-          <label class="pc-label"><i class="bi bi-geo-alt me-1 text-success"></i> Source</label>
-          <select name="source" class="pc-select">
-            <option value="branch" {{ in_array($entry->source, ['branch', 'kitchen']) ? 'selected' : '' }}>Branch: {{ active_branch_name() }}</option>
-            <option value="warehouse" {{ $entry->source == 'warehouse' ? 'selected' : '' }}>Warehouse Production</option>
-          </select>
-        </div>
-
-        <div class="col-12 col-sm-6 col-md-3">
-          <label class="pc-label"><i class="bi bi-building me-1 text-success"></i> Target Warehouse</label>
-          <select name="warehouse_id" class="pc-select">
-            <option value="">Select Warehouse (Optional for Branch)...</option>
-            @foreach(\App\Models\Warehouse::orderBy('warehouse_name')->get() as $w)
-            <option value="{{ $w->id }}" {{ (old('warehouse_id', $entry->warehouse_id) == $w->id) ? 'selected' : '' }}>
-              {{ $w->warehouse_name ?? ($w->name ?? 'Warehouse #'.$w->id) }}
-            </option>
-            @endforeach
-          </select>
         </div>
 
         <div class="col-12 col-sm-6 col-md-3">

@@ -101,17 +101,21 @@ class ProductionController extends Controller
     {
         $request->validate([
             'production_date' => 'required|date',
-            'department_id' => 'nullable|exists:departments,id',
+            'department_id' => 'required|exists:departments,id',
             'initial_department_id' => 'nullable|exists:departments,id',
             'product_id' => 'required|array',
             'qty' => 'required|array',
+        ], [
+            'department_id.required' => 'Select the production department first. Production happens in a department, so finished goods stay there.',
         ]);
 
         try {
             DB::beginTransaction();
 
             $currentBranchId = active_branch_id();
-            $targetWarehouseId = !empty($request->warehouse_id) ? (int)$request->warehouse_id : null;
+            // Production output stays in the production department. The form no longer
+            // asks for a source or target warehouse; goods move later by department routing.
+            $targetWarehouseId = null;
             $departmentId = $this->resolveDepartmentId($request, (int)$currentBranchId);
 
             $baseEntryNo = 'PROD-' . date('Ymd-His');
@@ -190,20 +194,24 @@ class ProductionController extends Controller
     {
         $request->validate([
             'production_date' => 'required|date',
-            'department_id' => 'nullable|exists:departments,id',
+            'department_id' => 'required|exists:departments,id',
             'initial_department_id' => 'nullable|exists:departments,id',
             'product_id' => 'required|array',
             'qty' => 'required|array',
+        ], [
+            'department_id.required' => 'Select the production department first. Production happens in a department, so finished goods stay there.',
         ]);
 
         try {
             DB::beginTransaction();
             $currentBranchId = active_branch_id();
-            $targetWarehouseId = !empty($request->warehouse_id) ? (int)$request->warehouse_id : null;
 
             // Fetch old production entry header BEFORE update to get old warehouse_id & branch_id
             $oldEntryHeader = DB::table('production_entries')->where('id', $id)->first();
             $oldWarehouseId = $oldEntryHeader ? $oldEntryHeader->warehouse_id : null;
+            // No warehouse field on the form any more: keep the stored location so the
+            // old stock reversal and the new stock add hit the same place.
+            $targetWarehouseId = $oldWarehouseId;
             $oldBranchId = $oldEntryHeader ? ($oldEntryHeader->branch_id ?? $currentBranchId) : $currentBranchId;
 
             // 1. Reverse old finished goods stock from OLD warehouse/branch location
@@ -316,7 +324,7 @@ class ProductionController extends Controller
             DB::table('production_entries')->where('id', $id)->update([
                 'production_date' => $request->production_date,
                 'department_id' => $departmentId,
-                'source' => $request->source ?? 'kitchen',
+                'source' => $oldEntryHeader->source ?? 'kitchen',
                 'warehouse_id' => $targetWarehouseId,
                 'notes' => $request->notes,
                 'raw_material_cost' => $costs['raw_material_cost'],
