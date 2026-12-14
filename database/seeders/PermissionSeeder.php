@@ -318,23 +318,6 @@ class PermissionSeeder extends Seeder
             // ===================== SETTINGS =====================
             'Settings',
             'Update Settings',
-
-            // ===================== HR MANAGEMENT =====================
-            'Departments',
-            'Designations',
-            'Employees',
-            'Attendance',
-            'Attendance Ledger',
-            'Payroll',
-            'Salary Advance',
-            'Salary Sheet',
-            'Terms & Conditions',
-            'Leaves',
-            'Salary Structure',
-            'Shifts',
-            'Holidays',
-            'Loans',
-            'Biometric Devices',
         ];
 
         foreach ($permissions as $permission) {
