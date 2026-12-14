@@ -26,7 +26,8 @@ class PurchaseController extends Controller
             'warehouse',
             'vendor',
             'items.product',
-            'return'
+            'return',
+            'checkedBy'
         ]);
 
         if (!is_all_branches()) {
@@ -40,12 +41,21 @@ class PurchaseController extends Controller
             ]);
         }
 
+        if ($request->check_status === 'checked') {
+            $purchaseQuery->where('is_checked', true);
+        } elseif ($request->check_status === 'unchecked') {
+            $purchaseQuery->where(function ($q) {
+                $q->where('is_checked', false)->orWhereNull('is_checked');
+            });
+        }
+
         $purchases = $purchaseQuery->get();
         $inwardQuery = InwardGatepass::with([
             'branch',
             'warehouse',
             'vendor',
-            'items.product'
+            'items.product',
+            'checkedBy'
         ])
             ->where('status', 'linked')
             ->where('bill_status', 'billed');
@@ -59,6 +69,14 @@ class PurchaseController extends Controller
                 $request->start_date,
                 $request->end_date
             ]);
+        }
+
+        if ($request->check_status === 'checked') {
+            $inwardQuery->where('is_checked', true);
+        } elseif ($request->check_status === 'unchecked') {
+            $inwardQuery->where(function ($q) {
+                $q->where('is_checked', false)->orWhereNull('is_checked');
+            });
         }
 
         $inwards = $inwardQuery->get();
@@ -76,8 +94,9 @@ class PurchaseController extends Controller
 
         return view('admin_panel.purchase.index', compact('Purchase'))
             ->with([
-                'start_date' => $request->start_date,
-                'end_date'   => $request->end_date,
+                'start_date'   => $request->start_date,
+                'end_date'     => $request->end_date,
+                'check_status' => $request->check_status,
             ]);
     }
 
@@ -110,7 +129,7 @@ class PurchaseController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'vendor_id'       => 'required|exists:vendors,id',
+            'vendor_id'       => 'nullable|exists:vendors,id',
             'purchase_date'   => 'nullable|date',
             'purchase_to'     => 'required|in:shop,warehouse',
             'warehouse_id'    => 'nullable|required_if:purchase_to,warehouse|exists:warehouses,id',
@@ -278,6 +297,13 @@ class PurchaseController extends Controller
             $netAmount  = max(0, ($subtotal - $discount) + $extraCost);
             $paidAmount = floatval($request->paid_amount ?? 0);
             $dueAmount  = max(0, $netAmount - $paidAmount);
+
+            if ($dueAmount > 0 && empty($validated['vendor_id'])) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'vendor_id' => ['Vendor is required for credit purchase (Due Balance > 0).'],
+                ]);
+            }
+
             $status     = ($paidAmount >= $netAmount && $netAmount > 0) ? 'paid' : (($paidAmount > 0) ? 'partial' : 'unpaid');
 
             $purchase->update([
@@ -351,7 +377,7 @@ class PurchaseController extends Controller
     public function store_inwardbill(Request $request, $gatepassId)
     {
         $validated = $request->validate([
-            'vendor_id'       => 'required|exists:vendors,id',
+            'vendor_id'       => 'nullable|exists:vendors,id',
             'received_in'     => 'required|in:shop,warehouse',
             'warehouse_id'    => 'nullable|required_if:received_in,warehouse|exists:warehouses,id',
             'purchase_date'   => 'required|date',
@@ -441,7 +467,7 @@ class PurchaseController extends Controller
     public function update_inwardbill(Request $request, $gatepassId)
     {
         $validated = $request->validate([
-            'vendor_id'       => 'required|exists:vendors,id',
+            'vendor_id'       => 'nullable|exists:vendors,id',
             'received_in'     => 'required|in:shop,warehouse',
             'warehouse_id'    => 'nullable|required_if:received_in,warehouse|exists:warehouses,id',
             'purchase_date'   => 'required|date',
@@ -1031,5 +1057,38 @@ class PurchaseController extends Controller
         }
 
         return view('admin_panel.purchase.purchase_return.return_Invoice', compact('purchase_return'));
+    }
+
+    public function toggleCheck(Request $request)
+    {
+        $request->validate([
+            'id'   => 'required|integer',
+            'type' => 'required|in:purchase,inward',
+        ]);
+
+        $record = $request->type === 'inward'
+            ? InwardGatepass::findOrFail($request->id)
+            : Purchase::findOrFail($request->id);
+
+        if (!is_all_branches() && $record->branch_id && $record->branch_id != active_branch_id()) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized branch access.'], 403);
+        }
+
+        $newState = $request->has('is_checked')
+            ? filter_var($request->is_checked, FILTER_VALIDATE_BOOLEAN)
+            : !$record->is_checked;
+
+        $record->is_checked = $newState;
+        $record->checked_by = $newState ? Auth::id() : null;
+        $record->checked_at = $newState ? now() : null;
+        $record->save();
+
+        return response()->json([
+            'success'         => true,
+            'is_checked'      => (bool) $record->is_checked,
+            'checked_by_name' => $newState ? (Auth::user()->name ?? '') : null,
+            'checked_at'      => $record->checked_at ? $record->checked_at->format('d-m-Y h:i A') : null,
+            'message'         => $newState ? 'Purchase marked as Checked.' : 'Purchase marked as Unchecked.',
+        ]);
     }
 }

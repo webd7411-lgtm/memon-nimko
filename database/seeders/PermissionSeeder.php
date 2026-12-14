@@ -118,6 +118,7 @@ class PermissionSeeder extends Seeder
             'Delete Purchase',
             'Print Purchase Invoice',
             'Manage Inward Bill',
+            'Check Purchase',
 
             // ===================== PURCHASE RETURN =====================
             'Purchase Return',

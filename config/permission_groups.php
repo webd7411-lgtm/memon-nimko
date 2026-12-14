@@ -127,6 +127,7 @@ return [
             'Delete Purchase',
             'Print Purchase Invoice',
             'Manage Inward Bill',
+            'Check Purchase',
         ],
 
         'Production' => [

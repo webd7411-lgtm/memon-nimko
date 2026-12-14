@@ -1738,6 +1738,22 @@ class SaleController extends Controller
             return back()->withInput()->with('error', 'Please add at least one product with quantity or trial/trade offer pieces.');
         }
 
+        // Enforce full payment for Walk-in Customer on completed sales (non-trial)
+        if ($action === 'sale' && !$isTrialInput && $request->customer === 'Walk-in Customer') {
+            $totalNet  = floatval($request->total_net ?? 0);
+            $totalPaid = floatval($request->cash ?? 0) + floatval($request->card ?? 0);
+            if ($totalNet > 0 && ($totalPaid + 0.01) < $totalNet) {
+                $msg = 'Payment is required for Walk-in Customer. Please enter full payment or select a Credit Customer.';
+                if ($request->ajax() || $request->wantsJson()) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => $msg
+                    ], 422);
+                }
+                return back()->withInput()->with('error', $msg);
+            }
+        }
+
         DB::beginTransaction();
 
         try {

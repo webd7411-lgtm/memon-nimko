@@ -206,6 +206,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/purchase/{id}/edit', [PurchaseController::class, 'edit'])->name('purchase.edit');
     Route::put('/purchase/{id}', [PurchaseController::class, 'update'])->name('purchase.update');
     Route::delete('/purchase/{id}', [PurchaseController::class, 'destroy'])->name('purchase.destroy');
+    Route::post('/purchase/toggle-check', [PurchaseController::class, 'toggleCheck'])->name('purchase.toggle_check')->middleware('permission:Check Purchase');
 
     // Production Routes
     Route::get('/production', [ProductionController::class, 'index'])->name('production.index')->middleware('permission:Production|Purchase');

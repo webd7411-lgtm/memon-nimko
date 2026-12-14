@@ -215,6 +215,67 @@
     color: #fff;
 }
 
+.ss-sale-type-toggle {
+    display: inline-flex;
+    align-items: center;
+    background: #f1f5f9;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 2px;
+    gap: 2px;
+    height: 34px;
+}
+
+.ss-st-btn {
+    border: none;
+    background: transparent;
+    color: #475569;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 0 10px;
+    height: 28px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    transition: all .18s ease;
+    white-space: nowrap;
+}
+
+.ss-st-btn:hover {
+    color: #0f172a;
+    background: rgba(255,255,255,.6);
+}
+
+.ss-st-btn.active {
+    background: #1d4ed8;
+    color: #fff;
+    box-shadow: 0 1px 3px rgba(29, 78, 216, .28);
+}
+
+.ss-plus-cust-btn {
+    height: 34px;
+    min-width: 36px;
+    border: 1px solid #93c5fd;
+    background: #eff6ff;
+    color: #1d4ed8;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all .18s ease;
+}
+
+.ss-plus-cust-btn:hover {
+    background: #1d4ed8;
+    color: #fff;
+    border-color: #1d4ed8;
+}
+
 /* SECTION HEADER & BARCODE */
 .ss-order-header {
     background: #ffffff;
@@ -1469,12 +1530,12 @@
              ========================================== -->
         <div class="ss-topbar-card">
             <div class="row g-2 align-items-end">
-                <!-- 1. Customer (FIRST & PROMINENT) -->
-                <div class="col-lg-4 col-md-5 col-12">
+                <!-- 1. Customer / Sale Type (FIRST & PROMINENT) -->
+                <div class="col-lg-5 col-md-6 col-12">
                     <div class="ss-field-group">
                         <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-1">
                             <label>
-                                <i class="fas fa-user-check me-1 text-success"></i> Customer / Booker / Dist. <span class="text-danger">*</span>
+                                <i class="fas fa-user-check me-1 text-success"></i> Customer <span class="text-danger">*</span>
                                 @if(isset($sale))
                                     <span class="badge bg-warning text-dark ms-1" style="font-size: 10px;"><i class="fas fa-edit me-1"></i> Edit Mode: {{ $sale->invoice_no }}</span>
                                     <a href="{{ route('sale.screen') }}" class="btn btn-outline-secondary btn-sm py-0 px-1 ms-1" style="font-size: 10px;" title="Exit Edit Mode"><i class="fas fa-plus"></i> New</a>
@@ -1488,14 +1549,20 @@
                                     </label>
                                 </div>
                                 <span id="customerTypeBadge" class="badge bg-light text-secondary border" style="font-size: 10px; padding: 2px 6px;">
-                                    <i class="fas fa-user me-1"></i> Walk-in
+                                    <i class="fas fa-user me-1"></i> Walk-in (Payment Required)
                                 </span>
                             </div>
                         </div>
+                        @php
+                            $isWalkinInitial = !isset($sale) || $sale->customer === 'Walk-in Customer';
+                        @endphp
                         <div class="d-flex gap-1 align-items-center">
-                            <div class="flex-grow-1" style="min-width: 0;">
+                            <div id="walkinInputWrap" class="flex-grow-1" style="min-width: 0; {{ $isWalkinInitial ? '' : 'display:none;' }}">
+                                <input type="text" id="walkinNameInput" class="ss-input-control w-100" placeholder="Enter Walk-in Name..." autocomplete="off">
+                            </div>
+                            <div id="customerSelectWrap" class="flex-grow-1" style="min-width: 0; {{ $isWalkinInitial ? 'display:none;' : '' }}">
                                 <select name="customer" id="customerSelect" class="ss-select-control w-100" required>
-                                    <option value="Walk-in Customer" data-type="walkin" {{ (!isset($sale) || $sale->customer === "Walk-in Customer") ? "selected" : "" }}>👤 Walk-in Customer</option>
+                                    <option value="Walk-in Customer" data-type="walkin" {{ $isWalkinInitial ? 'selected' : '' }}>👤 Walk-in Customer</option>
 
                                     @if((isset($orderBookers) && $orderBookers->count() > 0) || (isset($salesOfficers) && $salesOfficers->count() > 0))
                                         <optgroup label="🛵 ORDER BOOKERS">
@@ -1547,12 +1614,17 @@
                                     @endif
                                 </select>
                             </div>
-                            <button type="button" class="ss-top-btn ss-btn-new-cust px-2" data-bs-toggle="modal" data-bs-target="#newCustomerModal" title="Create New Customer">
-                                <i class="fas fa-plus"></i> New
+                            <button type="button" id="btnQuickNewCust" class="ss-plus-cust-btn" data-bs-toggle="modal" data-bs-target="#newCustomerModal" title="Add New Credit Customer" style="{{ $isWalkinInitial ? 'display:none;' : '' }}">
+                                <i class="fas fa-plus"></i>
                             </button>
-                            <button type="button" class="ss-top-btn ss-btn-walkin px-2" id="btnSetWalkin" title="Reset to Walk-in (Alt+W)">
-                                <i class="fas fa-undo"></i>
-                            </button>
+                            <div class="ss-sale-type-toggle flex-shrink-0" role="group" aria-label="Sale Type">
+                                <button type="button" class="ss-st-btn {{ $isWalkinInitial ? '' : 'active' }}" id="btnSaleTypeCustomer" data-mode="customer" title="Select or Add Credit Customer">
+                                    <i class="fas fa-users"></i> Customer
+                                </button>
+                                <button type="button" class="ss-st-btn {{ $isWalkinInitial ? 'active' : '' }}" id="btnSaleTypeWalkin" data-mode="walkin" title="Walk-in Customer (Payment Required) (Alt+W)">
+                                    <i class="fas fa-walking"></i> Walk-in
+                                </button>
+                            </div>
                         </div>
                         <div id="custDiscountAlert" class="mt-1" style="display: none;"></div>
                     </div>
@@ -1574,18 +1646,16 @@
                     </div>
                 </div>
 
-                <!-- 4. Quick Products Panel Toggle Button -->
-                <div class="col-lg-2 col-md-1 col-6">
-                    <button type="button" class="ss-panel-toggle-btn w-100 justify-content-center" id="btnToggleQuickPanel" style="height: 34px;">
-                        <i class="fas fa-th-large me-1"></i> Quick Panel
-                    </button>
-                </div>
-
-                <!-- 5. Quick Save Top Button -->
-                <div class="col-lg-2 col-md-2 col-6 text-end">
-                    <button type="button" class="ss-top-btn btn-save-sale w-100" id="btnTopSave" style="height: 34px;">
-                        <i class="fas fa-{{ isset($sale) ? 'save' : 'check' }} me-1"></i> {{ isset($sale) ? 'Update Sale (F9)' : 'Save Sale (F9)' }}
-                    </button>
+                <!-- 4 & 5. Quick Products Panel + Quick Save Top Button -->
+                <div class="col-lg-3 col-md-2 col-12">
+                    <div class="d-flex gap-1 align-items-center">
+                        <button type="button" class="ss-panel-toggle-btn flex-fill justify-content-center" id="btnToggleQuickPanel" style="height: 34px;">
+                            <i class="fas fa-th-large me-1"></i> Quick Panel
+                        </button>
+                        <button type="button" class="ss-top-btn btn-save-sale flex-fill" id="btnTopSave" style="height: 34px;">
+                            <i class="fas fa-{{ isset($sale) ? 'save' : 'check' }} me-1"></i> {{ isset($sale) ? 'Update (F9)' : 'Save (F9)' }}
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -1803,6 +1873,12 @@
                     <div class="mb-3">
                         <label class="form-label fw-bold small">Opening Balance (PKR)</label>
                         <input type="number" step="any" name="opening_balance" class="form-control" placeholder="0.00" value="0">
+                    </div>
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" name="credit_allowed" id="quickCustCreditAllowed" value="1" checked>
+                        <label class="form-check-label fw-bold small text-success" for="quickCustCreditAllowed">
+                            <i class="fas fa-check-circle me-1"></i> Credit Customer (Allow Credit / Udhar)
+                        </label>
                     </div>
                 </div>
                 <div class="modal-footer bg-light" style="border-radius: 0 0 12px 12px;">
@@ -3240,10 +3316,10 @@ $(document).ready(function() {
         const balance = parseFloat($selected.data('balance') || 0);
 
         if (!val || val === 'Walk-in Customer' || type === 'walkin') {
-            $badge.attr('class', 'badge bg-light text-secondary border')
+            $badge.attr('class', 'badge bg-warning-subtle text-warning-emphasis border border-warning-subtle fw-semibold')
                   .removeAttr('style')
                   .attr('style', 'font-size: 10px; padding: 2px 6px;')
-                  .html('<i class="fas fa-user me-1"></i> Walk-in');
+                  .html('<i class="fas fa-user me-1"></i> Walk-in (Payment Required)');
         } else if (type === 'order_booker') {
             $badge.attr('class', 'badge bg-warning text-dark border-0 fw-bold')
                   .removeAttr('style')
@@ -3379,8 +3455,47 @@ $(document).ready(function() {
             }
         } else if (e.altKey && (e.key === 'w' || e.key === 'W')) {
             e.preventDefault();
-            $('#btnSetWalkin').trigger('click');
+            setSaleTypeMode('walkin');
         }
+    });
+
+    // --- SALE TYPE TOGGLE (CUSTOMER vs WALK-IN) ---
+    function setSaleTypeMode(mode, skipOpenDropdown = false) {
+        if (mode === 'customer') {
+            $('#btnSaleTypeCustomer').addClass('active');
+            $('#btnSaleTypeWalkin').removeClass('active');
+            $('#walkinInputWrap').hide();
+            $('#customerSelectWrap').show();
+            $('#btnQuickNewCust').show();
+
+            if (!skipOpenDropdown && $('#customerSelect').val() === 'Walk-in Customer') {
+                if ($.fn.select2) {
+                    setTimeout(function() {
+                        $('#customerSelect').select2('open');
+                    }, 30);
+                } else {
+                    $('#customerSelect').focus();
+                }
+            }
+        } else {
+            $('#btnSaleTypeWalkin').addClass('active');
+            $('#btnSaleTypeCustomer').removeClass('active');
+            $('#customerSelectWrap').hide();
+            $('#btnQuickNewCust').hide();
+            $('#walkinInputWrap').show();
+            $('#customerSelect').val('Walk-in Customer').trigger('change');
+            if ($.fn.select2) {
+                $('#customerSelect').trigger('change.select2');
+            }
+        }
+    }
+
+    $('#btnSaleTypeCustomer').on('click', function() {
+        setSaleTypeMode('customer');
+    });
+
+    $('#btnSaleTypeWalkin').on('click', function() {
+        setSaleTypeMode('walkin');
     });
 
     // --- QUICK CUSTOMER MODAL AJAX SUBMIT ---
@@ -3399,8 +3514,11 @@ $(document).ready(function() {
                 $btn.prop('disabled', false).html('<i class="fas fa-check me-1"></i> Save Customer');
                 if (resp.success && resp.customer) {
                     const cust = resp.customer;
-                    const opt = new Option(`👤 ${cust.customer_name} (${cust.mobile || 'No Ph'})`, cust.id, true, true);
-                    $(opt).attr('data-type', 'customer');
+                    setSaleTypeMode('customer', true);
+                    const opt = new Option(`👤 ${cust.customer_name}${cust.mobile ? ' - ' + cust.mobile : ''}`, cust.id, true, true);
+                    $(opt).attr('data-type', 'customer')
+                          .attr('data-credit', cust.credit_allowed ? '1' : '0')
+                          .attr('data-phone', cust.mobile || '');
                     $('#customerSelect').append(opt).trigger('change');
                     if ($.fn.select2) {
                         $('#customerSelect').trigger('change.select2');
@@ -3408,6 +3526,7 @@ $(document).ready(function() {
 
                     $('#newCustomerModal').modal('hide');
                     $('#quickCustomerForm')[0].reset();
+                    $('#quickCustCreditAllowed').prop('checked', true);
 
                     Swal.fire({
                         toast: true,
@@ -3429,10 +3548,7 @@ $(document).ready(function() {
 
     // --- RESET WALK-IN CUSTOMER BUTTON ---
     $('#btnSetWalkin').on('click', function() {
-        $('#customerSelect').val('Walk-in Customer').trigger('change');
-        if ($.fn.select2) {
-            $('#customerSelect').trigger('change.select2');
-        }
+        setSaleTypeMode('walkin');
     });
 
     // --- QUICK PRODUCT MODAL AJAX SUBMIT ---
@@ -3599,6 +3715,33 @@ $(document).ready(function() {
             return;
         }
 
+        // 1b. Customer / Walk-in validation
+        const isCustomerMode = $('#btnSaleTypeCustomer').hasClass('active');
+        const custVal = $('#customerSelect').val();
+        const formAction = $('#formAction').val() || 'sale';
+        const netTotal = parseFloat($('#inputTotalNet').val()) || 0;
+        const totalPaid = (parseFloat($('#inputCash').val()) || 0) + (parseFloat($('#inputCard').val()) || 0);
+
+        if (isCustomerMode && (!custVal || custVal === 'Walk-in Customer')) {
+            Swal.fire({
+                icon: 'warning',
+                title: 'Customer Required',
+                text: 'Please select a Credit Customer, click + to add a new customer, or switch Sale Type to Walk-in.'
+            });
+            return;
+        }
+
+        if (formAction === 'sale' && !isTrial && (!isCustomerMode || custVal === 'Walk-in Customer') && netTotal > 0 && (totalPaid + 0.01) < netTotal) {
+            Swal.fire({
+                icon: 'warning',
+                title: 'Payment Required',
+                text: 'Walk-in Customer requires full payment (Rs. ' + netTotal.toFixed(2) + '). Select a Credit Customer or click + to add one.',
+            }).then(function() {
+                $('#paymentMethodsContainer .pm-amount-input').first().focus().select();
+            });
+            return;
+        }
+
         // 2. CRITICAL: Disable all blank rows so that serialize() completely skips them!
         // Blank rows will NEVER be sent to the server or saved to the DB!
         const $blankRows = $('#saleGridBody tr.ss-grid-row').filter(function() {
@@ -3669,7 +3812,8 @@ $(document).ready(function() {
     function resetSaleScreen() {
         $('#saleGridBody').empty();
         $('#remarksInput').val('');
-        $('#customerSelect').val('Walk-in Customer').trigger('change');
+        $('#walkinNameInput').val('');
+        setSaleTypeMode('walkin');
         $('#saleDateInput').val("{{ date('Y-m-d') }}");
 
         let defaultOptionsHtml = '';

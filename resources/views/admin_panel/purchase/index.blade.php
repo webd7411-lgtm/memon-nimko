@@ -174,7 +174,8 @@
   letter-spacing: .4px;
 }
 
-.pi-filter-group input {
+.pi-filter-group input,
+.pi-filter-group select {
   border: 1.5px solid var(--pi-border);
   border-radius: var(--pi-radius-sm);
   padding: .45rem .8rem;
@@ -187,7 +188,8 @@
   min-width: 170px;
 }
 
-.pi-filter-group input:focus {
+.pi-filter-group input:focus,
+.pi-filter-group select:focus {
   border-color: var(--pi-accent);
   box-shadow: 0 0 0 3px rgba(43,127,255,.1);
 }
@@ -352,6 +354,89 @@
   color: #9a6d1b;
 }
 
+.pi-badge-checked {
+  background: #dcfce7;
+  color: #15803d;
+  border: 1.5px solid #86efac;
+  padding: 6px 14px;
+  font-size: .82rem;
+  font-weight: 700;
+  border-radius: 8px;
+  min-width: 118px;
+  justify-content: center;
+}
+
+.pi-badge-unchecked {
+  background: #fef3c7;
+  color: #b45309;
+  border: 1.5px solid #fcd34d;
+  padding: 6px 14px;
+  font-size: .82rem;
+  font-weight: 700;
+  border-radius: 8px;
+  min-width: 118px;
+  justify-content: center;
+}
+
+.pi-check-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 14px;
+  min-width: 122px;
+  border-radius: 8px;
+  font-size: .84rem;
+  font-weight: 700;
+  cursor: pointer;
+  user-select: none;
+  border: 1.5px solid #f59e0b;
+  background: #fffbeb;
+  color: #b45309;
+  box-shadow: 0 1px 3px rgba(245, 158, 11, .14);
+  transition: all .2s ease;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.pi-check-toggle:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 8px rgba(245, 158, 11, .22);
+  background: #fef3c7;
+}
+
+.pi-check-toggle.is-checked {
+  border-color: #22c55e;
+  background: #ecfdf5;
+  color: #15803d;
+  box-shadow: 0 1px 3px rgba(34, 197, 94, .16);
+}
+
+.pi-check-toggle.is-checked:hover {
+  box-shadow: 0 3px 8px rgba(34, 197, 94, .24);
+  background: #dcfce7;
+}
+
+.pi-check-toggle.is-loading {
+  opacity: .6;
+  pointer-events: none;
+}
+
+.pi-check-toggle .pi-check-input {
+  width: 18px;
+  height: 18px;
+  accent-color: #16a34a;
+  cursor: pointer;
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.pi-check-toggle .pi-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
 /* ═══════ AMOUNT STYLES ═══════ */
 .pi-amount {
   font-weight: 700;
@@ -425,7 +510,8 @@
   .pi-filter { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
   .pi-filter-group { width: 100%; }
   .pi-filter-group label { font-size: .66rem; margin-bottom: 0; }
-  .pi-filter-group input { min-width: 0 !important; width: 100% !important; font-size: .82rem !important; min-height: 36px !important; padding: .35rem .55rem !important; }
+  .pi-filter-group input,
+  .pi-filter-group select { min-width: 0 !important; width: 100% !important; font-size: .82rem !important; min-height: 36px !important; padding: .35rem .55rem !important; }
   .pi-filter-actions { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
   .pi-fbtn { width: 100%; justify-content: center; font-size: .75rem; min-height: 34px !important; padding: .35rem .7rem; }
 
@@ -557,14 +643,19 @@
   /* Paid | Due */
   .pi-page .pi-tbl tbody td:nth-child(14) { order: 13; }
   .pi-page .pi-tbl tbody td:nth-child(15) { order: 14; }
-  /* Actions full width */
+  /* Status */
   .pi-page .pi-tbl tbody td:nth-child(17) {
     order: 15;
+    grid-column: 1 / -1;
+  }
+  /* Actions full width */
+  .pi-page .pi-tbl tbody td:nth-child(18) {
+    order: 16;
     grid-column: 1 / -1;
     padding-top: .3rem !important;
     border-top: 1px dashed var(--pi-border) !important;
   }
-  .pi-page .pi-tbl tbody td:nth-child(17)::before { content: none; }
+  .pi-page .pi-tbl tbody td:nth-child(18)::before { content: none; }
   .pi-page .pi-actions { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; width: 100%; }
   .pi-page .pi-actions:has(> :only-child) { grid-template-columns: 1fr; }
   .pi-page .pi-act { justify-content: center; width: 100%; padding: .35rem .45rem; font-size: .7rem; border-radius: 8px; min-height: 34px !important; }
@@ -644,16 +735,34 @@
             <label>End Date</label>
             <input type="date" name="end_date" value="{{ $end_date ?? '' }}">
           </div>
+          <div class="pi-filter-group">
+            <label>Status</label>
+            <select name="check_status" onchange="this.form.submit()">
+              <option value="">All Status</option>
+              <option value="checked" {{ ($check_status ?? '') === 'checked' ? 'selected' : '' }}>Checked</option>
+              <option value="unchecked" {{ ($check_status ?? '') === 'unchecked' ? 'selected' : '' }}>Unchecked</option>
+            </select>
+          </div>
           <div class="pi-filter-actions">
             <button type="submit" class="pi-fbtn pi-fbtn-primary"><i class="bi bi-funnel"></i>Filter</button>
             <a href="{{ route('Purchase.home') }}" class="pi-fbtn pi-fbtn-ghost"><i class="bi bi-arrow-clockwise"></i>Reset</a>
           </div>
         </form>
 
-        @if(request('start_date') && request('end_date'))
+        @if((request('start_date') && request('end_date')) || request('check_status'))
         <div class="pi-alert">
           <i class="bi bi-info-circle"></i>
-          Showing purchases from <strong>{{ request('start_date') }}</strong> to <strong>{{ request('end_date') }}</strong>.
+          <span>
+            Showing
+            @if(request('check_status'))
+              <strong>{{ ucfirst(request('check_status')) }}</strong>
+            @endif
+            purchases
+            @if(request('start_date') && request('end_date'))
+              from <strong>{{ request('start_date') }}</strong> to <strong>{{ request('end_date') }}</strong>
+            @endif
+            .
+          </span>
         </div>
         @endif
 
@@ -678,6 +787,7 @@
                 <th>Paid</th>
                 <th>Due</th>
                 <th>Date</th>
+                <th>Status</th>
                 <th style="min-width:105px;">Actions</th>
               </tr>
             </thead>
@@ -719,7 +829,7 @@
                   @endif
                 </td>
 
-                <td data-label="Vendor" class="fw-semibold">{{ $purchase->vendor->name ?? 'N/A' }}</td>
+                <td data-label="Vendor" class="fw-semibold">{{ $purchase->vendor->name ?? 'Direct' }}</td>
 
                 {{-- Products stacked with qty badges --}}
                 <td data-label="Products" class="text-start">
@@ -762,6 +872,33 @@
                   )->format('d-m-Y') }}
                 </td>
 
+                @php
+                  $isChecked = (bool) ($purchase->is_checked ?? false);
+                  $rowType = $purchase instanceof \App\Models\InwardGatepass ? 'inward' : 'purchase';
+                  $checkedTitle = $isChecked && $purchase->checkedBy
+                    ? 'Checked by ' . $purchase->checkedBy->name . ($purchase->checked_at ? ' (' . $purchase->checked_at->format('d-m-Y h:i A') . ')' : '')
+                    : 'Click to check / uncheck';
+                @endphp
+                <td data-label="Status">
+                  @can('Check Purchase')
+                  <label class="pi-check-toggle {{ $isChecked ? 'is-checked' : '' }}" title="{{ $checkedTitle }}">
+                    <input type="checkbox"
+                      class="pi-check-input"
+                      data-id="{{ $purchase->id }}"
+                      data-type="{{ $rowType }}"
+                      {{ $isChecked ? 'checked' : '' }}>
+                    <span class="pi-check-label">
+                      <span class="pi-check-text">{{ $isChecked ? 'Checked' : 'Unchecked' }}</span>
+                    </span>
+                  </label>
+                  @else
+                  <span class="pi-badge {{ $isChecked ? 'pi-badge-checked' : 'pi-badge-unchecked' }}" title="{{ $isChecked && $purchase->checkedBy ? 'Checked by ' . $purchase->checkedBy->name : 'Pending verification' }}">
+                    <i class="bi {{ $isChecked ? 'bi-check-circle-fill' : 'bi-clock' }}"></i>
+                    {{ $isChecked ? 'Checked' : 'Unchecked' }}
+                  </span>
+                  @endcan
+                </td>
+
                 <td data-label="Actions">
                   <div class="pi-actions">
                     @if($purchase instanceof \App\Models\InwardGatepass)
@@ -781,7 +918,7 @@
               </tr>
               @empty
               <tr>
-                <td colspan="17" class="text-center py-5" style="color:var(--pi-text-muted);">
+                <td colspan="18" class="text-center py-5" style="color:var(--pi-text-muted);">
                   <i class="bi bi-inbox" style="font-size:2rem;display:block;margin-bottom:.5rem;color:#ced8e6;"></i>
                   <span style="font-weight:500;">No purchases found</span>
                 </td>
@@ -888,6 +1025,53 @@
     $('.modal').on('hide.bs.modal', function() {
       $(document.body).focus();
     });
+
+    @can('Check Purchase')
+    $(document).on('change', '.pi-check-input', function() {
+      var $input = $(this);
+      var $toggle = $input.closest('.pi-check-toggle');
+      var id = $input.data('id');
+      var type = $input.data('type');
+      var desiredState = $input.is(':checked');
+
+      $toggle.addClass('is-loading');
+
+      $.ajax({
+        url: "{{ route('purchase.toggle_check') }}",
+        type: "POST",
+        data: {
+          _token: "{{ csrf_token() }}",
+          id: id,
+          type: type,
+          is_checked: desiredState ? 1 : 0
+        },
+        success: function(res) {
+          if (res.success) {
+            var checked = !!res.is_checked;
+            $input.prop('checked', checked);
+            $toggle.toggleClass('is-checked', checked);
+            $toggle.find('.pi-check-text').text(checked ? 'Checked' : 'Unchecked');
+            if (checked && res.checked_by_name) {
+              $toggle.attr('title', 'Checked by ' + res.checked_by_name + (res.checked_at ? ' (' + res.checked_at + ')' : ''));
+            } else {
+              $toggle.attr('title', 'Click to check / uncheck');
+            }
+          } else {
+            $input.prop('checked', !desiredState);
+            alert(res.message || 'Unable to update status.');
+          }
+        },
+        error: function(xhr) {
+          $input.prop('checked', !desiredState);
+          var msg = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Permission denied or server error.';
+          alert(msg);
+        },
+        complete: function() {
+          $toggle.removeClass('is-loading');
+        }
+      });
+    });
+    @endcan
   });
 </script>
 @endsection
