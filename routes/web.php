@@ -38,6 +38,18 @@ use App\Http\Controllers\DistributorAdminController;
 use App\Http\Controllers\DistributorPortalController;
 use App\Http\Controllers\AssetController;
 use App\Http\Controllers\AssetCategoryController;
+use App\Http\Controllers\Hr\AttendanceController as HrAttendanceController;
+use App\Http\Controllers\Hr\BiometricDeviceController as HrBiometricDeviceController;
+use App\Http\Controllers\Hr\DepartmentController as HrDepartmentController;
+use App\Http\Controllers\Hr\DesignationController as HrDesignationController;
+use App\Http\Controllers\Hr\EmployeeController as HrEmployeeController;
+use App\Http\Controllers\Hr\HolidayController as HrHolidayController;
+use App\Http\Controllers\Hr\LeaveController as HrLeaveController;
+use App\Http\Controllers\Hr\LoanController as HrLoanController;
+use App\Http\Controllers\Hr\PayrollController as HrPayrollController;
+use App\Http\Controllers\Hr\SalaryStructureController as HrSalaryStructureController;
+use App\Http\Controllers\Hr\ShiftController as HrShiftController;
+use App\Http\Controllers\Hr\TermsConditionController as HrTermsConditionController;
 
 /*
     |--------------------------------------------------------------------------
@@ -609,6 +621,89 @@ Route::middleware('auth')->group(function () {
         Route::delete('/maintenance/{id}/delete', [AssetController::class, 'destroyMaintenance'])->name('maintenance.destroy')->middleware('permission:Asset Maintenance');
         Route::post('/{id}/transfer', [AssetController::class, 'storeTransfer'])->name('transfer.store')->middleware('permission:Asset Transfer');
         Route::post('/{id}/dispose', [AssetController::class, 'dispose'])->name('dispose')->middleware('permission:Dispose Asset');
+    });
+
+    // ==========================================
+    // HR MANAGEMENT
+    // ==========================================
+    Route::prefix('hr')->group(function () {
+        Route::resource('departments', HrDepartmentController::class)
+            ->only(['index', 'store', 'update', 'destroy'])
+            ->middleware('permission:Departments');
+
+        Route::resource('designations', HrDesignationController::class)
+            ->only(['index', 'store', 'update', 'destroy'])
+            ->middleware('permission:Designations');
+
+        Route::resource('employees', HrEmployeeController::class)
+            ->only(['index', 'store', 'update', 'destroy'])
+            ->middleware('permission:Employees');
+
+        Route::resource('attendance', HrAttendanceController::class)
+            ->only(['index', 'store', 'update', 'destroy'])
+            ->middleware('permission:Attendance');
+
+        Route::get('attendance-ledger', [HrAttendanceController::class, 'ledger'])
+            ->name('attendance.ledger')
+            ->middleware('permission:Attendance Ledger');
+
+        Route::prefix('payroll')->middleware('permission:Payroll')->group(function () {
+            Route::get('/', [HrPayrollController::class, 'index'])->name('payroll.index');
+            Route::get('/preview', [HrPayrollController::class, 'preview'])->name('payroll.preview');
+            Route::get('/{payroll}/details', [HrPayrollController::class, 'details'])->name('payroll.details');
+            Route::post('/generate', [HrPayrollController::class, 'generate'])->name('payroll.generate');
+            Route::post('/{payroll}/mark-paid', [HrPayrollController::class, 'markPaid'])->name('payroll.mark_paid');
+            Route::put('/{payroll}/update-payment', [HrPayrollController::class, 'updatePayment'])->name('payroll.update_payment');
+            Route::delete('/{payroll}', [HrPayrollController::class, 'destroy'])->name('payroll.destroy');
+
+            Route::post('/advances', [HrPayrollController::class, 'storeAdvance'])->name('payroll.advances.store')->middleware('permission:Salary Advance');
+            Route::put('/advances/{salaryAdvance}', [HrPayrollController::class, 'updateAdvance'])->name('payroll.advances.update')->middleware('permission:Salary Advance');
+            Route::delete('/advances/{salaryAdvance}', [HrPayrollController::class, 'destroyAdvance'])->name('payroll.advances.destroy')->middleware('permission:Salary Advance');
+        });
+
+        Route::get('salary-sheet', [HrPayrollController::class, 'salarySheet'])
+            ->name('salary-sheet.index')
+            ->middleware('permission:Salary Sheet');
+
+        Route::resource('terms-conditions', HrTermsConditionController::class)
+            ->only(['index', 'store', 'update', 'destroy'])
+            ->middleware('permission:Terms & Conditions');
+
+        Route::resource('leaves', HrLeaveController::class)
+            ->only(['index', 'store', 'update', 'destroy'])
+            ->middleware('permission:Leaves');
+        Route::post('leaves/{leave}/approve', [HrLeaveController::class, 'approve'])
+            ->name('leaves.approve')
+            ->middleware('permission:Leaves');
+        Route::post('leaves/{leave}/reject', [HrLeaveController::class, 'reject'])
+            ->name('leaves.reject')
+            ->middleware('permission:Leaves');
+
+        Route::resource('salary-structures', HrSalaryStructureController::class)
+            ->only(['index', 'store', 'update', 'destroy'])
+            ->middleware('permission:Salary Structure');
+
+        Route::resource('shifts', HrShiftController::class)
+            ->only(['index', 'store', 'update', 'destroy'])
+            ->middleware('permission:Shifts');
+
+        Route::resource('holidays', HrHolidayController::class)
+            ->only(['index', 'store', 'update', 'destroy'])
+            ->middleware('permission:Holidays');
+
+        Route::resource('loans', HrLoanController::class)
+            ->only(['index', 'store', 'update', 'destroy'])
+            ->middleware('permission:Loans');
+        Route::post('loans/{loan}/repay', [HrLoanController::class, 'repay'])
+            ->name('loans.repay')
+            ->middleware('permission:Loans');
+
+        Route::resource('biometric-devices', HrBiometricDeviceController::class)
+            ->only(['index', 'store', 'update', 'destroy'])
+            ->middleware('permission:Biometric Devices');
+        Route::post('biometric-devices/{biometricDevice}/sync', [HrBiometricDeviceController::class, 'sync'])
+            ->name('biometric-devices.sync')
+            ->middleware('permission:Biometric Devices');
     });
 
 });

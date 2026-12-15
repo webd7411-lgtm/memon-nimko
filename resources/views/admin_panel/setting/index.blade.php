@@ -635,6 +635,46 @@ textarea.set-fld { resize: vertical; min-height: 52px; }
         </div>
       </div>
 
+      {{-- ═══════ SECTION 6: HR DUTY TIMING ═══════ --}}
+      @php
+        try { $dutyStartVal = \Carbon\Carbon::parse(duty_start_time())->format('H:i'); } catch (\Throwable $e) { $dutyStartVal = '09:00'; }
+        try { $dutyEndVal = \Carbon\Carbon::parse(duty_end_time())->format('H:i'); } catch (\Throwable $e) { $dutyEndVal = '17:00'; }
+      @endphp
+      <div class="pc-card">
+        <div class="pc-card-body">
+          <div class="pc-section-title">
+            <div class="pc-section-title-left">
+              <i class="bi bi-clock-history text-success"></i> HR Management &ndash; Office Duty Timing
+            </div>
+            <span class="badge bg-light text-muted border text-uppercase" style="font-size:0.65rem;">Attendance</span>
+          </div>
+
+          <div class="row g-2">
+            <div class="col-12 col-sm-6 col-lg-3">
+              <label class="set-lbl"><i class="bi bi-box-arrow-in-right"></i> Duty Start Time</label>
+              <input type="time" name="duty_start_time" id="duty_start_time" class="set-fld" value="{{ $dutyStartVal }}" required />
+            </div>
+
+            <div class="col-12 col-sm-6 col-lg-3">
+              <label class="set-lbl"><i class="bi bi-box-arrow-right"></i> Duty End Time</label>
+              <input type="time" name="duty_end_time" id="duty_end_time" class="set-fld" value="{{ $dutyEndVal }}" required />
+            </div>
+
+            <div class="col-12 col-lg-6 d-flex align-items-end">
+              <div class="w-100 p-2 rounded-2 bg-light border d-flex align-items-center justify-content-between gap-2" style="font-size:0.8rem;">
+                <span class="text-muted"><i class="bi bi-eye me-1"></i>Preview (Attendance forms):</span>
+                <span class="badge bg-primary-subtle text-primary border border-primary-subtle" id="dutyTimingPreview">{{ duty_timing_label() }}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="text-muted mt-2" style="font-size:0.72rem;">
+            <i class="bi bi-info-circle me-1"></i>
+            Ye timing HR &rarr; Daily Attendance ke Mark / Edit form par show hoti hai aur check-in / check-out ki default value bhi yahi hoti hai.
+          </div>
+        </div>
+      </div>
+
       {{-- ═══════ STICKY SUBMIT BAR ═══════ --}}
       <div class="pc-submit-bar">
         <button type="submit" class="pc-btn-save" id="btnSaveSettings">
@@ -727,6 +767,26 @@ textarea.set-fld { resize: vertical; min-height: 52px; }
         }
       }
     });
+
   });
+
+  // Live preview for HR duty timing
+  function fmtDutyTime(v) {
+    if (!v) return '';
+    var parts = String(v).split(':');
+    var h = parseInt(parts[0], 10);
+    if (isNaN(h)) return v;
+    var m = parts[1] || '00';
+    var ap = h >= 12 ? 'PM' : 'AM';
+    h = h % 12; if (h === 0) h = 12;
+    return (h < 10 ? '0' + h : h) + ':' + m + ' ' + ap;
+  }
+  function refreshDutyPreview() {
+    var s = $('#duty_start_time').val();
+    var e = $('#duty_end_time').val();
+    $('#dutyTimingPreview').text(fmtDutyTime(s) + ' - ' + fmtDutyTime(e));
+  }
+  $(document).on('change input', '#duty_start_time, #duty_end_time', refreshDutyPreview);
+  refreshDutyPreview();
 </script>
 @endsection

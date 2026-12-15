@@ -861,6 +861,66 @@
                     </li>
                     @endcanany
 
+                    <!-- HR Management Menu -->
+                    @canany(['Departments','Designations','Employees','Attendance','Attendance Ledger','Payroll','Salary Sheet','Terms & Conditions','Leaves','Salary Structure','Shifts','Holidays','Loans','Biometric Devices'])
+                    @php
+                        $isHrActive = request()->is('hr*');
+                    @endphp
+                    <li class="nav-item {{ $isHrActive ? 'active' : '' }}">
+                        <a href="#" class="nav-link">
+                            <i class="menu_icon fas fa-users"></i>
+                            <span class="menu-title">HR Management</span>
+                            <i class="menu-arrow feather ft-chevron-down"></i>
+                        </a>
+                        <div class="submenu">
+                            <ul class="submenu-item">
+                                @can('Departments')
+                                <li><a href="{{ route('departments.index') }}"><i class="fas fa-sitemap"></i> Departments</a></li>
+                                @endcan
+                                @can('Designations')
+                                <li><a href="{{ route('designations.index') }}"><i class="fas fa-award"></i> Designations</a></li>
+                                @endcan
+                                @can('Employees')
+                                <li><a href="{{ route('employees.index') }}"><i class="fas fa-id-badge"></i> Employees</a></li>
+                                @endcan
+                                @can('Attendance')
+                                <li><a href="{{ route('attendance.index') }}"><i class="fas fa-calendar-check"></i> Attendance</a></li>
+                                @endcan
+                                @can('Attendance Ledger')
+                                <li><a href="{{ route('attendance.ledger') }}"><i class="fas fa-book"></i> Attendance Ledger</a></li>
+                                @endcan
+                                @can('Payroll')
+                                <li><a href="{{ route('payroll.index') }}"><i class="fas fa-money-bill-wave"></i> Payroll</a></li>
+                                @endcan
+                                @can('Salary Sheet')
+                                <li><a href="{{ route('salary-sheet.index') }}"><i class="fas fa-file-invoice-dollar"></i> Salary Sheet</a></li>
+                                @endcan
+                                @can('Terms & Conditions')
+                                <li><a href="{{ route('terms-conditions.index') }}"><i class="fas fa-file-contract"></i> Terms &amp; Conditions</a></li>
+                                @endcan
+                                @can('Leaves')
+                                <li><a href="{{ route('leaves.index') }}"><i class="fas fa-calendar-minus"></i> Leaves</a></li>
+                                @endcan
+                                @can('Salary Structure')
+                                <li><a href="{{ route('salary-structures.index') }}"><i class="fas fa-sliders-h"></i> Salary Structure</a></li>
+                                @endcan
+                                @can('Shifts')
+                                <li><a href="{{ route('shifts.index') }}"><i class="fas fa-clock"></i> Shifts</a></li>
+                                @endcan
+                                @can('Holidays')
+                                <li><a href="{{ route('holidays.index') }}"><i class="fas fa-umbrella-beach"></i> Holidays</a></li>
+                                @endcan
+                                @can('Loans')
+                                <li><a href="{{ route('loans.index') }}"><i class="fas fa-hand-holding-usd"></i> Loans</a></li>
+                                @endcan
+                                @can('Biometric Devices')
+                                <li><a href="{{ route('biometric-devices.index') }}"><i class="fas fa-fingerprint"></i> Biometric Devices</a></li>
+                                @endcan
+                            </ul>
+                        </div>
+                    </li>
+                    @endcanany
+
                     @can('Settings')
                     <li class="nav-item d-lg-none {{ request()->is('settings*') ? 'active' : '' }}">
                         <a href="{{ route('settings.index') }}" class="nav-link">
