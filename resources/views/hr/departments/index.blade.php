@@ -52,27 +52,6 @@
                         </form>
                     </td>
                 </tr>
-
-                <div class="modal fade" id="editDeptModal{{ $dept->id }}" tabindex="-1">
-                    <div class="modal-dialog">
-                        <form action="{{ route('departments.update', $dept) }}" method="POST" class="modal-content">
-                            @csrf @method('PUT')
-                            <div class="modal-header"><h6 class="modal-title fw-bold">Edit Department</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-                            <div class="modal-body">
-                                <div class="mb-3"><label class="form-label small fw-semibold">Name *</label><input type="text" name="name" class="form-control" value="{{ $dept->name }}" required></div>
-                                <div class="mb-3"><label class="form-label small fw-semibold">Code</label><input type="text" name="code" class="form-control" value="{{ $dept->code }}"></div>
-                                <div class="mb-3"><label class="form-label small fw-semibold">Description</label><textarea name="description" class="form-control" rows="2">{{ $dept->description }}</textarea></div>
-                                <div class="mb-2"><label class="form-label small fw-semibold">Status</label>
-                                    <select name="status" class="form-select">
-                                        <option value="active" {{ $dept->status === 'active' ? 'selected' : '' }}>Active</option>
-                                        <option value="inactive" {{ $dept->status === 'inactive' ? 'selected' : '' }}>Inactive</option>
-                                    </select>
-                                </div>
-                            </div>
-                            <div class="modal-footer"><button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button><button class="btn btn-primary btn-sm">Update</button></div>
-                        </form>
-                    </div>
-                </div>
             @empty
                 <tr><td colspan="7" class="text-center text-muted py-4">No departments found.</td></tr>
             @endforelse
@@ -80,6 +59,29 @@
         </table>
     </div>
 </div>
+
+@foreach($departments as $dept)
+<div class="modal fade" id="editDeptModal{{ $dept->id }}" tabindex="-1">
+    <div class="modal-dialog">
+        <form action="{{ route('departments.update', $dept) }}" method="POST" class="modal-content">
+            @csrf @method('PUT')
+            <div class="modal-header"><h6 class="modal-title fw-bold">Edit Department</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <div class="mb-3"><label class="form-label small fw-semibold">Name *</label><input type="text" name="name" class="form-control" value="{{ $dept->name }}" required></div>
+                <div class="mb-3"><label class="form-label small fw-semibold">Code</label><input type="text" name="code" class="form-control" value="{{ $dept->code }}"></div>
+                <div class="mb-3"><label class="form-label small fw-semibold">Description</label><textarea name="description" class="form-control" rows="2">{{ $dept->description }}</textarea></div>
+                <div class="mb-2"><label class="form-label small fw-semibold">Status</label>
+                    <select name="status" class="form-select">
+                        <option value="active" {{ $dept->status === 'active' ? 'selected' : '' }}>Active</option>
+                        <option value="inactive" {{ $dept->status === 'inactive' ? 'selected' : '' }}>Inactive</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button><button class="btn btn-primary btn-sm">Update</button></div>
+        </form>
+    </div>
+</div>
+@endforeach
 
 <div class="modal fade" id="addDeptModal" tabindex="-1">
     <div class="modal-dialog">

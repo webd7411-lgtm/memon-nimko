@@ -58,31 +58,6 @@
                         </form>
                     </td>
                 </tr>
-
-                <div class="modal fade" id="editDeviceModal{{ $dev->id }}" tabindex="-1">
-                    <div class="modal-dialog">
-                        <form action="{{ route('biometric-devices.update', $dev) }}" method="POST" class="modal-content">
-                            @csrf @method('PUT')
-                            <div class="modal-header"><h6 class="modal-title fw-bold">Edit Biometric Device</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-                            <div class="modal-body">
-                                <div class="mb-3"><label class="form-label small fw-semibold">Device Name *</label><input type="text" name="device_name" class="form-control" value="{{ $dev->device_name }}" required></div>
-                                <div class="row g-2 mb-3">
-                                    <div class="col-8"><label class="form-label small fw-semibold">IP Address *</label><input type="text" name="ip_address" class="form-control" value="{{ $dev->ip_address }}" required></div>
-                                    <div class="col-4"><label class="form-label small fw-semibold">Port *</label><input type="number" name="port" class="form-control" value="{{ $dev->port }}" required></div>
-                                </div>
-                                <div class="mb-3"><label class="form-label small fw-semibold">Serial Number</label><input type="text" name="serial_number" class="form-control" value="{{ $dev->serial_number }}"></div>
-                                <div class="mb-3"><label class="form-label small fw-semibold">Location</label><input type="text" name="location" class="form-control" value="{{ $dev->location }}"></div>
-                                <div class="mb-2"><label class="form-label small fw-semibold">Status</label>
-                                    <select name="status" class="form-select">
-                                        <option value="active" {{ $dev->status === 'active' ? 'selected' : '' }}>Active</option>
-                                        <option value="inactive" {{ $dev->status === 'inactive' ? 'selected' : '' }}>Inactive</option>
-                                    </select>
-                                </div>
-                            </div>
-                            <div class="modal-footer"><button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button><button class="btn btn-primary btn-sm">Update</button></div>
-                        </form>
-                    </div>
-                </div>
             @empty
                 <tr><td colspan="9" class="text-center text-muted py-4">No biometric devices configured.</td></tr>
             @endforelse
@@ -90,6 +65,33 @@
         </table>
     </div>
 </div>
+
+@foreach($devices as $dev)
+<div class="modal fade" id="editDeviceModal{{ $dev->id }}" tabindex="-1">
+    <div class="modal-dialog">
+        <form action="{{ route('biometric-devices.update', $dev) }}" method="POST" class="modal-content">
+            @csrf @method('PUT')
+            <div class="modal-header"><h6 class="modal-title fw-bold">Edit Biometric Device</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <div class="mb-3"><label class="form-label small fw-semibold">Device Name *</label><input type="text" name="device_name" class="form-control" value="{{ $dev->device_name }}" required></div>
+                <div class="row g-2 mb-3">
+                    <div class="col-8"><label class="form-label small fw-semibold">IP Address *</label><input type="text" name="ip_address" class="form-control" value="{{ $dev->ip_address }}" required></div>
+                    <div class="col-4"><label class="form-label small fw-semibold">Port *</label><input type="number" name="port" class="form-control" value="{{ $dev->port }}" required></div>
+                </div>
+                <div class="mb-3"><label class="form-label small fw-semibold">Serial Number</label><input type="text" name="serial_number" class="form-control" value="{{ $dev->serial_number }}"></div>
+                <div class="mb-3"><label class="form-label small fw-semibold">Location</label><input type="text" name="location" class="form-control" value="{{ $dev->location }}"></div>
+                <div class="mb-2"><label class="form-label small fw-semibold">Status</label>
+                    <select name="status" class="form-select">
+                        <option value="active" {{ $dev->status === 'active' ? 'selected' : '' }}>Active</option>
+                        <option value="inactive" {{ $dev->status === 'inactive' ? 'selected' : '' }}>Inactive</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button><button class="btn btn-primary btn-sm">Update</button></div>
+        </form>
+    </div>
+</div>
+@endforeach
 
 <div class="modal fade" id="addDeviceModal" tabindex="-1">
     <div class="modal-dialog">

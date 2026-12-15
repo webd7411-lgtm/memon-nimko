@@ -52,30 +52,6 @@
                         </form>
                     </td>
                 </tr>
-
-                <div class="modal fade" id="editShiftModal{{ $shift->id }}" tabindex="-1">
-                    <div class="modal-dialog">
-                        <form action="{{ route('shifts.update', $shift) }}" method="POST" class="modal-content">
-                            @csrf @method('PUT')
-                            <div class="modal-header"><h6 class="modal-title fw-bold">Edit Shift</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-                            <div class="modal-body">
-                                <div class="mb-3"><label class="form-label small fw-semibold">Shift Name *</label><input type="text" name="name" class="form-control" value="{{ $shift->name }}" required></div>
-                                <div class="row g-2 mb-3">
-                                    <div class="col-6"><label class="form-label small fw-semibold">Start Time *</label><input type="time" name="start_time" class="form-control" value="{{ $shift->start_time }}" required></div>
-                                    <div class="col-6"><label class="form-label small fw-semibold">End Time *</label><input type="time" name="end_time" class="form-control" value="{{ $shift->end_time }}" required></div>
-                                </div>
-                                <div class="mb-3"><label class="form-label small fw-semibold">Grace Minutes *</label><input type="number" name="grace_minutes" class="form-control" value="{{ $shift->grace_minutes }}" required></div>
-                                <div class="mb-2"><label class="form-label small fw-semibold">Status</label>
-                                    <select name="status" class="form-select">
-                                        <option value="active" {{ $shift->status === 'active' ? 'selected' : '' }}>Active</option>
-                                        <option value="inactive" {{ $shift->status === 'inactive' ? 'selected' : '' }}>Inactive</option>
-                                    </select>
-                                </div>
-                            </div>
-                            <div class="modal-footer"><button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button><button class="btn btn-primary btn-sm">Update</button></div>
-                        </form>
-                    </div>
-                </div>
             @empty
                 <tr><td colspan="8" class="text-center text-muted py-4">No shifts found.</td></tr>
             @endforelse
@@ -83,6 +59,32 @@
         </table>
     </div>
 </div>
+
+@foreach($shifts as $shift)
+<div class="modal fade" id="editShiftModal{{ $shift->id }}" tabindex="-1">
+    <div class="modal-dialog">
+        <form action="{{ route('shifts.update', $shift) }}" method="POST" class="modal-content">
+            @csrf @method('PUT')
+            <div class="modal-header"><h6 class="modal-title fw-bold">Edit Shift</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <div class="mb-3"><label class="form-label small fw-semibold">Shift Name *</label><input type="text" name="name" class="form-control" value="{{ $shift->name }}" required></div>
+                <div class="row g-2 mb-3">
+                    <div class="col-6"><label class="form-label small fw-semibold">Start Time *</label><input type="time" name="start_time" class="form-control" value="{{ $shift->start_time }}" required></div>
+                    <div class="col-6"><label class="form-label small fw-semibold">End Time *</label><input type="time" name="end_time" class="form-control" value="{{ $shift->end_time }}" required></div>
+                </div>
+                <div class="mb-3"><label class="form-label small fw-semibold">Grace Minutes *</label><input type="number" name="grace_minutes" class="form-control" value="{{ $shift->grace_minutes }}" required></div>
+                <div class="mb-2"><label class="form-label small fw-semibold">Status</label>
+                    <select name="status" class="form-select">
+                        <option value="active" {{ $shift->status === 'active' ? 'selected' : '' }}>Active</option>
+                        <option value="inactive" {{ $shift->status === 'inactive' ? 'selected' : '' }}>Inactive</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button><button class="btn btn-primary btn-sm">Update</button></div>
+        </form>
+    </div>
+</div>
+@endforeach
 
 <div class="modal fade" id="addShiftModal" tabindex="-1">
     <div class="modal-dialog">

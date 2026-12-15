@@ -50,34 +50,6 @@
                         </form>
                     </td>
                 </tr>
-
-                <div class="modal fade" id="editDesigModal{{ $desig->id }}" tabindex="-1">
-                    <div class="modal-dialog">
-                        <form action="{{ route('designations.update', $desig) }}" method="POST" class="modal-content">
-                            @csrf @method('PUT')
-                            <div class="modal-header"><h6 class="modal-title fw-bold">Edit Designation</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-                            <div class="modal-body">
-                                <div class="mb-3"><label class="form-label small fw-semibold">Department</label>
-                                    <select name="department_id" class="form-select">
-                                        <option value="">-- Optional --</option>
-                                        @foreach($departments as $d)
-                                            <option value="{{ $d->id }}" {{ $desig->department_id == $d->id ? 'selected' : '' }}>{{ $d->name }}</option>
-                                        @endforeach
-                                    </select>
-                                </div>
-                                <div class="mb-3"><label class="form-label small fw-semibold">Designation Name *</label><input type="text" name="name" class="form-control" value="{{ $desig->name }}" required></div>
-                                <div class="mb-3"><label class="form-label small fw-semibold">Description</label><textarea name="description" class="form-control" rows="2">{{ $desig->description }}</textarea></div>
-                                <div class="mb-2"><label class="form-label small fw-semibold">Status</label>
-                                    <select name="status" class="form-select">
-                                        <option value="active" {{ $desig->status === 'active' ? 'selected' : '' }}>Active</option>
-                                        <option value="inactive" {{ $desig->status === 'inactive' ? 'selected' : '' }}>Inactive</option>
-                                    </select>
-                                </div>
-                            </div>
-                            <div class="modal-footer"><button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button><button class="btn btn-primary btn-sm">Update</button></div>
-                        </form>
-                    </div>
-                </div>
             @empty
                 <tr><td colspan="7" class="text-center text-muted py-4">No designations found.</td></tr>
             @endforelse
@@ -85,6 +57,36 @@
         </table>
     </div>
 </div>
+
+@foreach($designations as $desig)
+<div class="modal fade" id="editDesigModal{{ $desig->id }}" tabindex="-1">
+    <div class="modal-dialog">
+        <form action="{{ route('designations.update', $desig) }}" method="POST" class="modal-content">
+            @csrf @method('PUT')
+            <div class="modal-header"><h6 class="modal-title fw-bold">Edit Designation</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <div class="mb-3"><label class="form-label small fw-semibold">Department</label>
+                    <select name="department_id" class="form-select">
+                        <option value="">-- Optional --</option>
+                        @foreach($departments as $d)
+                            <option value="{{ $d->id }}" {{ $desig->department_id == $d->id ? 'selected' : '' }}>{{ $d->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="mb-3"><label class="form-label small fw-semibold">Designation Name *</label><input type="text" name="name" class="form-control" value="{{ $desig->name }}" required></div>
+                <div class="mb-3"><label class="form-label small fw-semibold">Description</label><textarea name="description" class="form-control" rows="2">{{ $desig->description }}</textarea></div>
+                <div class="mb-2"><label class="form-label small fw-semibold">Status</label>
+                    <select name="status" class="form-select">
+                        <option value="active" {{ $desig->status === 'active' ? 'selected' : '' }}>Active</option>
+                        <option value="inactive" {{ $desig->status === 'inactive' ? 'selected' : '' }}>Inactive</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button><button class="btn btn-primary btn-sm">Update</button></div>
+        </form>
+    </div>
+</div>
+@endforeach
 
 <div class="modal fade" id="addDesigModal" tabindex="-1">
     <div class="modal-dialog">

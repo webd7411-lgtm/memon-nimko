@@ -48,28 +48,6 @@
                         </form>
                     </td>
                 </tr>
-
-                <div class="modal fade" id="editHolidayModal{{ $h->id }}" tabindex="-1">
-                    <div class="modal-dialog">
-                        <form action="{{ route('holidays.update', $h) }}" method="POST" class="modal-content">
-                            @csrf @method('PUT')
-                            <div class="modal-header"><h6 class="modal-title fw-bold">Edit Holiday</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-                            <div class="modal-body">
-                                <div class="mb-3"><label class="form-label small fw-semibold">Title *</label><input type="text" name="title" class="form-control" value="{{ $h->title }}" required></div>
-                                <div class="mb-3"><label class="form-label small fw-semibold">Date *</label><input type="date" name="holiday_date" class="form-control" value="{{ $h->holiday_date->format('Y-m-d') }}" required></div>
-                                <div class="mb-3"><label class="form-label small fw-semibold">Type *</label>
-                                    <select name="type" class="form-select">
-                                        <option value="public" {{ $h->type === 'public' ? 'selected' : '' }}>Public</option>
-                                        <option value="company" {{ $h->type === 'company' ? 'selected' : '' }}>Company</option>
-                                        <option value="optional" {{ $h->type === 'optional' ? 'selected' : '' }}>Optional</option>
-                                    </select>
-                                </div>
-                                <div class="mb-2"><label class="form-label small fw-semibold">Description</label><textarea name="description" class="form-control" rows="2">{{ $h->description }}</textarea></div>
-                            </div>
-                            <div class="modal-footer"><button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button><button class="btn btn-primary btn-sm">Update</button></div>
-                        </form>
-                    </div>
-                </div>
             @empty
                 <tr><td colspan="6" class="text-center text-muted py-4">No holidays found.</td></tr>
             @endforelse
@@ -77,6 +55,30 @@
         </table>
     </div>
 </div>
+
+@foreach($holidays as $h)
+<div class="modal fade" id="editHolidayModal{{ $h->id }}" tabindex="-1">
+    <div class="modal-dialog">
+        <form action="{{ route('holidays.update', $h) }}" method="POST" class="modal-content">
+            @csrf @method('PUT')
+            <div class="modal-header"><h6 class="modal-title fw-bold">Edit Holiday</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <div class="mb-3"><label class="form-label small fw-semibold">Title *</label><input type="text" name="title" class="form-control" value="{{ $h->title }}" required></div>
+                <div class="mb-3"><label class="form-label small fw-semibold">Date *</label><input type="date" name="holiday_date" class="form-control" value="{{ $h->holiday_date->format('Y-m-d') }}" required></div>
+                <div class="mb-3"><label class="form-label small fw-semibold">Type *</label>
+                    <select name="type" class="form-select">
+                        <option value="public" {{ $h->type === 'public' ? 'selected' : '' }}>Public</option>
+                        <option value="company" {{ $h->type === 'company' ? 'selected' : '' }}>Company</option>
+                        <option value="optional" {{ $h->type === 'optional' ? 'selected' : '' }}>Optional</option>
+                    </select>
+                </div>
+                <div class="mb-2"><label class="form-label small fw-semibold">Description</label><textarea name="description" class="form-control" rows="2">{{ $h->description }}</textarea></div>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button><button class="btn btn-primary btn-sm">Update</button></div>
+        </form>
+    </div>
+</div>
+@endforeach
 
 <div class="modal fade" id="addHolidayModal" tabindex="-1">
     <div class="modal-dialog">

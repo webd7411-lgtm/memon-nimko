@@ -54,22 +54,6 @@
                         </form>
                     </td>
                 </tr>
-
-                <div class="modal fade" id="repayLoanModal{{ $loan->id }}" tabindex="-1">
-                    <div class="modal-dialog">
-                        <form action="{{ route('loans.repay', $loan) }}" method="POST" class="modal-content">
-                            @csrf
-                            <div class="modal-header"><h6 class="modal-title fw-bold">Record Loan Repayment</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-                            <div class="modal-body">
-                                <div class="mb-2 small text-muted">Remaining Balance: <strong>Rs. {{ number_format($loan->remaining_balance, 2) }}</strong></div>
-                                <div class="mb-3"><label class="form-label small fw-semibold">Amount *</label><input type="number" step="0.01" name="amount" class="form-control" max="{{ $loan->remaining_balance }}" value="{{ min($loan->installment_amount, $loan->remaining_balance) }}" required></div>
-                                <div class="mb-3"><label class="form-label small fw-semibold">Date *</label><input type="date" name="repayment_date" class="form-control" value="{{ date('Y-m-d') }}" required></div>
-                                <div class="mb-2"><label class="form-label small fw-semibold">Notes</label><input type="text" name="notes" class="form-control"></div>
-                            </div>
-                            <div class="modal-footer"><button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button><button class="btn btn-success btn-sm">Save Repayment</button></div>
-                        </form>
-                    </div>
-                </div>
             @empty
                 <tr><td colspan="8" class="text-center text-muted py-4">No loans issued.</td></tr>
             @endforelse
@@ -77,6 +61,26 @@
         </table>
     </div>
 </div>
+
+@foreach($loans as $loan)
+@if($loan->status === 'active')
+<div class="modal fade" id="repayLoanModal{{ $loan->id }}" tabindex="-1">
+    <div class="modal-dialog">
+        <form action="{{ route('loans.repay', $loan) }}" method="POST" class="modal-content">
+            @csrf
+            <div class="modal-header"><h6 class="modal-title fw-bold">Record Loan Repayment</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <div class="mb-2 small text-muted">Remaining Balance: <strong>Rs. {{ number_format($loan->remaining_balance, 2) }}</strong></div>
+                <div class="mb-3"><label class="form-label small fw-semibold">Amount *</label><input type="number" step="0.01" name="amount" class="form-control" max="{{ $loan->remaining_balance }}" value="{{ min($loan->installment_amount, $loan->remaining_balance) }}" required></div>
+                <div class="mb-3"><label class="form-label small fw-semibold">Date *</label><input type="date" name="repayment_date" class="form-control" value="{{ date('Y-m-d') }}" required></div>
+                <div class="mb-2"><label class="form-label small fw-semibold">Notes</label><input type="text" name="notes" class="form-control"></div>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button><button class="btn btn-success btn-sm">Save Repayment</button></div>
+        </form>
+    </div>
+</div>
+@endif
+@endforeach
 
 <div class="modal fade" id="addLoanModal" tabindex="-1">
     <div class="modal-dialog">
