@@ -66,6 +66,21 @@ class Distributor extends Model
         return $this->hasMany(DistributorClaim::class);
     }
 
+    public function vendors()
+    {
+        return $this->hasMany(DistributorVendor::class);
+    }
+
+    public function purchases()
+    {
+        return $this->hasMany(DistributorPurchase::class);
+    }
+
+    public function employees()
+    {
+        return $this->hasMany(DistributorEmployee::class);
+    }
+
     public static function generateCode()
     {
         $last = self::latest('id')->first();

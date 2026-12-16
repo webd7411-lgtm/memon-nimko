@@ -975,13 +975,62 @@
                             </a>
                         </li>
 
+                        <!-- 4b. Vendor Purchases (Dropdown) -->
+                        @php
+                            $isVendorPurchaseActive = request()->routeIs('distributor.purchases.*')
+                                || request()->routeIs('distributor.vendors.*');
+                        @endphp
+                        <li class="portal-nav-item dropdown">
+                            <a href="#" class="portal-nav-link dropdown-toggle {{ $isVendorPurchaseActive ? 'active' : '' }}" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                                <i class="fas fa-truck-loading"></i>
+                                <span>Vendor Purchases</span>
+                                <i class="fas fa-chevron-down nav-caret"></i>
+                            </a>
+                            <ul class="dropdown-menu dropdown-menu-start portal-dropdown-menu shadow-lg">
+                                <li>
+                                    <a class="portal-dropdown-item {{ request()->routeIs('distributor.purchases.create') ? 'active' : '' }}" href="{{ route('distributor.purchases.create') }}">
+                                        <div class="portal-dd-icon bg-success-subtle text-success">
+                                            <i class="fas fa-cart-plus"></i>
+                                        </div>
+                                        <div>
+                                            <div class="portal-dd-title">New Vendor Purchase</div>
+                                            <div class="portal-dd-desc">Buy stock directly from a vendor</div>
+                                        </div>
+                                    </a>
+                                </li>
+                                <li>
+                                    <a class="portal-dropdown-item {{ (request()->routeIs('distributor.purchases.index') || request()->routeIs('distributor.purchases.show')) ? 'active' : '' }}" href="{{ route('distributor.purchases.index') }}">
+                                        <div class="portal-dd-icon bg-primary-subtle text-primary">
+                                            <i class="fas fa-file-invoice"></i>
+                                        </div>
+                                        <div>
+                                            <div class="portal-dd-title">Purchase Register</div>
+                                            <div class="portal-dd-desc">All vendor bills & invoices</div>
+                                        </div>
+                                    </a>
+                                </li>
+                                <li>
+                                    <a class="portal-dropdown-item {{ request()->routeIs('distributor.vendors.*') ? 'active' : '' }}" href="{{ route('distributor.vendors.index') }}">
+                                        <div class="portal-dd-icon bg-warning-subtle text-warning">
+                                            <i class="fas fa-truck"></i>
+                                        </div>
+                                        <div>
+                                            <div class="portal-dd-title">Vendors & Ledgers</div>
+                                            <div class="portal-dd-desc">Suppliers, balances & payments</div>
+                                        </div>
+                                    </a>
+                                </li>
+                            </ul>
+                        </li>
+
                         <!-- 5. Bookings & Retail (Dropdown) -->
                         @php
                             $isBookingsActive = request()->routeIs('distributor.customers.*') 
                                 || request()->routeIs('distributor.customer_payments.*')
                                 || request()->routeIs('distributor.shop_bookings.*') 
                                 || request()->routeIs('distributor.booker.create') 
-                                || request()->routeIs('distributor.bookers.*');
+                                || request()->routeIs('distributor.bookers.*')
+                                || request()->routeIs('distributor.employees.*');
                         @endphp
                         <li class="portal-nav-item dropdown">
                             <a href="#" class="portal-nav-link dropdown-toggle {{ $isBookingsActive ? 'active' : '' }}" role="button" data-bs-toggle="dropdown" aria-expanded="false">
@@ -1042,6 +1091,17 @@
                                         <div>
                                             <div class="portal-dd-title">Order Bookers</div>
                                             <div class="portal-dd-desc">Staff accounts, routes & targets</div>
+                                        </div>
+                                    </a>
+                                </li>
+                                <li>
+                                    <a class="portal-dropdown-item {{ request()->routeIs('distributor.employees.*') ? 'active' : '' }}" href="{{ route('distributor.employees.index') }}">
+                                        <div class="portal-dd-icon bg-primary-subtle text-primary">
+                                            <i class="fas fa-users"></i>
+                                        </div>
+                                        <div>
+                                            <div class="portal-dd-title">Employees</div>
+                                            <div class="portal-dd-desc">Drivers, salesmen, loaders & staff</div>
                                         </div>
                                     </a>
                                 </li>
@@ -1230,6 +1290,21 @@
                         </a>
                     </li>
                     <li class="nav-item">
+                        <a href="{{ route('distributor.purchases.create') }}" class="portal-nav-link {{ request()->routeIs('distributor.purchases.create') ? 'active' : '' }} text-white w-100 py-2">
+                            <i class="fas fa-cart-plus me-2 text-info"></i> New Vendor Purchase
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a href="{{ route('distributor.purchases.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.purchases.index') ? 'active' : '' }} text-white w-100 py-2">
+                            <i class="fas fa-file-invoice me-2"></i> Purchase Register
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a href="{{ route('distributor.vendors.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.vendors.*') ? 'active' : '' }} text-white w-100 py-2">
+                            <i class="fas fa-truck me-2 text-warning"></i> Vendors & Ledgers
+                        </a>
+                    </li>
+                    <li class="nav-item">
                         <a href="{{ route('distributor.customers.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.customers.*') ? 'active' : '' }} text-white w-100 py-2">
                             <i class="fas fa-store me-2"></i> Retail Customers
                         </a>
@@ -1252,6 +1327,11 @@
                     <li class="nav-item">
                         <a href="{{ route('distributor.bookers.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.bookers.*') ? 'active' : '' }} text-white w-100 py-2">
                             <i class="fas fa-users-gear me-2 text-teal" style="color: #5eead4;"></i> Order Bookers
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a href="{{ route('distributor.employees.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.employees.*') ? 'active' : '' }} text-white w-100 py-2">
+                            <i class="fas fa-users me-2 text-info"></i> Employees
                         </a>
                     </li>
                     <li class="nav-item">

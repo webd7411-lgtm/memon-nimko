@@ -27,6 +27,12 @@ use App\Models\DistributorClaim;
 use App\Models\DistributorClaimItem;
 use App\Models\DistributorSalesReturn;
 use App\Models\DistributorSalesReturnItem;
+use App\Models\DistributorVendor;
+use App\Models\DistributorPurchase;
+use App\Models\DistributorPurchaseItem;
+use App\Models\DistributorVendorLedger;
+use App\Models\DistributorEmployee;
+use App\Models\DistributorEmployeeSalary;
 use Illuminate\Support\Facades\Hash;
 
 
@@ -125,7 +131,9 @@ class DistributorPortalController extends Controller
         if ($user && $user->usertype === 'order_booker') {
             $rName = request()->route() ? request()->route()->getName() : '';
             if (!str_starts_with($rName, 'distributor.booker.') && $rName !== 'logout') {
-                return redirect()->route('distributor.booker.create')->send();
+                throw new \Illuminate\Http\Exceptions\HttpResponseException(
+                    redirect()->route('distributor.booker.create')
+                );
             }
         }
     }
@@ -3022,6 +3030,869 @@ class DistributorPortalController extends Controller
         } catch (\Exception $e) {
             DB::rollBack();
             return back()->with('error', 'Error submitting claim: ' . $e->getMessage());
+        }
+    }
+
+    // =========================================================================
+    // DISTRIBUTOR VENDORS & VENDOR PURCHASES
+    // =========================================================================
+
+    /**
+     * List distributor's vendors with search and payable totals.
+     */
+    public function vendorsList(Request $request)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $query = DistributorVendor::where('distributor_id', $distributor->id);
+
+        if ($request->filled('search')) {
+            $s = $request->search;
+            $query->where(function ($q) use ($s) {
+                $q->where('name', 'like', "%{$s}%")
+                  ->orWhere('company_name', 'like', "%{$s}%")
+                  ->orWhere('phone', 'like', "%{$s}%");
+            });
+        }
+
+        $vendors = $query->orderBy('name')->paginate(20)->withQueryString();
+        $totalPayable = (float) DistributorVendor::where('distributor_id', $distributor->id)->sum('current_balance');
+        $accounts = Account::where('distributor_id', $distributor->id)->where('status', 'active')->orderBy('title')->get();
+
+        return view('distributor_panel.vendors.index', compact('distributor', 'vendors', 'totalPayable', 'accounts'));
+    }
+
+    /**
+     * Store a new vendor for the distributor (supports standard form and AJAX quick-add).
+     */
+    public function storeVendor(Request $request)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $validated = $request->validate([
+            'name'            => 'required|string|max:191',
+            'company_name'    => 'nullable|string|max:191',
+            'phone'           => 'nullable|string|max:50',
+            'email'           => 'nullable|email|max:191',
+            'address'         => 'nullable|string|max:1000',
+            'opening_balance' => 'nullable|numeric|min:0',
+        ]);
+
+        $opening = round((float) ($validated['opening_balance'] ?? 0), 2);
+
+        DB::beginTransaction();
+        try {
+            $vendor = DistributorVendor::create([
+                'distributor_id'  => $distributor->id,
+                'name'            => $validated['name'],
+                'company_name'    => $validated['company_name'] ?? null,
+                'phone'           => $validated['phone'] ?? null,
+                'email'           => $validated['email'] ?? null,
+                'address'         => $validated['address'] ?? null,
+                'opening_balance' => $opening,
+                'current_balance' => $opening,
+                'status'          => 'active',
+            ]);
+
+            if ($opening > 0) {
+                DistributorVendorLedger::create([
+                    'distributor_id'        => $distributor->id,
+                    'distributor_vendor_id' => $vendor->id,
+                    'date'                  => now()->toDateString(),
+                    'type'                  => 'opening',
+                    'reference_no'          => 'OPEN-' . $vendor->id,
+                    'description'           => 'Opening payable balance',
+                    'debit'                 => 0,
+                    'credit'                => $opening,
+                    'balance'               => $opening,
+                    'created_by'            => Auth::id(),
+                ]);
+            }
+
+            DB::commit();
+
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json([
+                    'success' => true,
+                    'vendor'  => $vendor,
+                    'message' => "Vendor '{$vendor->name}' added successfully.",
+                ]);
+            }
+
+            return back()->with('success', "Vendor '{$vendor->name}' added successfully.");
+        } catch (\Exception $e) {
+            DB::rollBack();
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+            }
+            return back()->withInput()->with('error', 'Error adding vendor: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Update an existing distributor vendor.
+     */
+    public function updateVendor(Request $request, $id)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $vendor = DistributorVendor::where('distributor_id', $distributor->id)->findOrFail($id);
+
+        $validated = $request->validate([
+            'name'         => 'required|string|max:191',
+            'company_name' => 'nullable|string|max:191',
+            'phone'        => 'nullable|string|max:50',
+            'email'        => 'nullable|email|max:191',
+            'address'      => 'nullable|string|max:1000',
+            'status'       => 'nullable|in:active,inactive',
+        ]);
+
+        $vendor->update([
+            'name'         => $validated['name'],
+            'company_name' => $validated['company_name'] ?? null,
+            'phone'        => $validated['phone'] ?? null,
+            'email'        => $validated['email'] ?? null,
+            'address'      => $validated['address'] ?? null,
+            'status'       => $validated['status'] ?? $vendor->status,
+        ]);
+
+        return back()->with('success', "Vendor '{$vendor->name}' updated successfully.");
+    }
+
+    /**
+     * View vendor ledger statement.
+     */
+    public function vendorLedger($id, Request $request)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $vendor = DistributorVendor::where('distributor_id', $distributor->id)->findOrFail($id);
+
+        $query = DistributorVendorLedger::with('account')
+            ->where('distributor_id', $distributor->id)
+            ->where('distributor_vendor_id', $vendor->id);
+
+        if ($request->filled('from_date')) {
+            $query->whereDate('date', '>=', $request->from_date);
+        }
+        if ($request->filled('to_date')) {
+            $query->whereDate('date', '<=', $request->to_date);
+        }
+
+        $ledgers = $query->orderBy('date', 'asc')->orderBy('id', 'asc')->paginate(30)->withQueryString();
+        $accounts = Account::where('distributor_id', $distributor->id)->where('status', 'active')->orderBy('title')->get();
+
+        return view('distributor_panel.vendors.ledger', compact('distributor', 'vendor', 'ledgers', 'accounts'));
+    }
+
+    /**
+     * Record a payment made to a distributor vendor.
+     */
+    public function storeVendorPayment(Request $request, $id = null)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $vendorId = $id ?: $request->distributor_vendor_id;
+        if (!$vendorId) {
+            return back()->with('error', 'Please select a valid vendor.');
+        }
+
+        $vendor = DistributorVendor::where('distributor_id', $distributor->id)->findOrFail($vendorId);
+
+        $request->validate([
+            'amount'         => 'required|numeric|min:0.01',
+            'date'           => 'required|date',
+            'account_id'     => 'required|exists:accounts,id',
+            'payment_method' => 'nullable|string|max:50',
+            'notes'          => 'nullable|string|max:1000',
+        ]);
+
+        $account = Account::where('distributor_id', $distributor->id)
+            ->where('id', $request->account_id)
+            ->firstOrFail();
+
+        $amount = round((float) $request->amount, 2);
+
+        DB::beginTransaction();
+        try {
+            $newBalance = round((float) $vendor->current_balance - $amount, 2);
+            $lastPay = DistributorVendorLedger::where('type', 'payment')->latest('id')->first();
+            $nextNum = $lastPay ? ($lastPay->id + 1) : 1;
+            $refNo = 'VPAY-' . str_pad($nextNum, 4, '0', STR_PAD_LEFT);
+
+            $methodLabel = ucwords(str_replace('_', ' ', $request->payment_method ?: 'cash'));
+            $desc = "Payment to vendor via {$methodLabel} (Account: {$account->title})";
+            if ($request->filled('notes')) {
+                $desc .= ". Notes: " . $request->notes;
+            }
+
+            DistributorVendorLedger::create([
+                'distributor_id'        => $distributor->id,
+                'distributor_vendor_id' => $vendor->id,
+                'date'                  => $request->date,
+                'type'                  => 'payment',
+                'reference_no'          => $refNo,
+                'account_id'            => $account->id,
+                'description'           => $desc,
+                'debit'                 => $amount,
+                'credit'                => 0,
+                'balance'               => $newBalance,
+                'created_by'            => Auth::id(),
+            ]);
+
+            $vendor->update(['current_balance' => $newBalance]);
+
+            $account->adjustBalance(-$amount, [
+                'reference_type' => 'Distributor Vendor Payment',
+                'reference_no'   => $refNo,
+                'reference_id'   => $vendor->id,
+                'description'    => "Vendor payment to {$vendor->name} ({$refNo})",
+            ]);
+
+            DB::commit();
+            return back()->with('success', "Payment of Rs. " . number_format($amount, 2) . " recorded for '{$vendor->name}' (#{$refNo}).");
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->with('error', 'Error recording vendor payment: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * List distributor vendor purchases.
+     */
+    public function purchasesList(Request $request)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $query = DistributorPurchase::with(['vendor', 'items'])
+            ->where('distributor_id', $distributor->id);
+
+        if ($request->filled('search')) {
+            $s = $request->search;
+            $query->where(function ($q) use ($s) {
+                $q->where('invoice_no', 'like', "%{$s}%")
+                  ->orWhereHas('vendor', fn($vq) => $vq->where('name', 'like', "%{$s}%"));
+            });
+        }
+
+        if ($request->filled('distributor_vendor_id')) {
+            $query->where('distributor_vendor_id', $request->distributor_vendor_id);
+        }
+
+        if ($request->filled('from_date')) {
+            $query->whereDate('purchase_date', '>=', $request->from_date);
+        }
+        if ($request->filled('to_date')) {
+            $query->whereDate('purchase_date', '<=', $request->to_date);
+        }
+
+        $purchases = $query->latest('purchase_date')->latest('id')->paginate(20)->withQueryString();
+        $vendors = DistributorVendor::where('distributor_id', $distributor->id)->orderBy('name')->get();
+
+        $totalPurchasesAmount = (float) DistributorPurchase::where('distributor_id', $distributor->id)->sum('grand_total');
+        $totalPaidAmount = (float) DistributorPurchase::where('distributor_id', $distributor->id)->sum('paid_amount');
+        $totalDueAmount = (float) DistributorPurchase::where('distributor_id', $distributor->id)->sum('due_amount');
+
+        return view('distributor_panel.purchases.index', compact(
+            'distributor',
+            'purchases',
+            'vendors',
+            'totalPurchasesAmount',
+            'totalPaidAmount',
+            'totalDueAmount'
+        ));
+    }
+
+    /**
+     * Show form to create a new vendor purchase.
+     */
+    public function createPurchase()
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $vendors = DistributorVendor::where('distributor_id', $distributor->id)
+            ->where('status', 'active')
+            ->orderBy('name')
+            ->get();
+
+        $products = Product::with(['unit', 'variants'])->orderBy('item_name')->get();
+        $accounts = Account::where('distributor_id', $distributor->id)
+            ->where('status', 'active')
+            ->orderBy('title')
+            ->get();
+
+        $nextInvoiceNo = DistributorPurchase::generateInvoiceNo();
+
+        return view('distributor_panel.purchases.create', compact(
+            'distributor',
+            'vendors',
+            'products',
+            'accounts',
+            'nextInvoiceNo'
+        ));
+    }
+
+    /**
+     * Store a new vendor purchase, add stock to DistributorStock, and update vendor ledger/account.
+     */
+    public function storePurchase(Request $request)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $request->validate([
+            'distributor_vendor_id' => 'required|exists:distributor_vendors,id',
+            'purchase_date'         => 'required|date',
+            'product_id'            => 'required|array|min:1',
+            'product_id.*'          => 'nullable|exists:products,id',
+            'qty'                   => 'required|array|min:1',
+            'qty.*'                 => 'nullable|numeric|min:0',
+            'unit_price'            => 'required|array|min:1',
+            'unit_price.*'          => 'nullable|numeric|min:0',
+            'item_discount'         => 'nullable|array',
+            'item_discount.*'       => 'nullable|numeric|min:0',
+            'variant_id'            => 'nullable|array',
+            'discount'              => 'nullable|numeric|min:0',
+            'extra_cost'            => 'nullable|numeric|min:0',
+            'payment_type'          => 'required|in:cash,credit,partial',
+            'paid_amount'           => 'nullable|numeric|min:0',
+            'account_id'            => 'nullable|exists:accounts,id',
+            'notes'                 => 'nullable|string|max:1000',
+        ]);
+
+        $vendor = DistributorVendor::where('distributor_id', $distributor->id)
+            ->findOrFail($request->distributor_vendor_id);
+
+        DB::beginTransaction();
+        try {
+            $subtotal = 0;
+            $itemsData = [];
+
+            foreach ($request->product_id as $index => $productId) {
+                if (empty($productId)) {
+                    continue;
+                }
+                $qty = (float) ($request->qty[$index] ?? 0);
+                if ($qty <= 0) {
+                    continue;
+                }
+
+                $unitPrice = max(0, (float) ($request->unit_price[$index] ?? 0));
+                $itemDisc = max(0, (float) ($request->item_discount[$index] ?? 0));
+                $variantId = !empty($request->variant_id[$index]) ? (int) $request->variant_id[$index] : null;
+
+                $effectiveUnitPrice = max(0, $unitPrice - $itemDisc);
+                $lineSubtotal = round($effectiveUnitPrice * $qty, 2);
+                $subtotal += $lineSubtotal;
+
+                $itemsData[] = [
+                    'product_id'           => (int) $productId,
+                    'variant_id'           => $variantId,
+                    'qty'                  => $qty,
+                    'unit_price'           => $unitPrice,
+                    'discount'             => $itemDisc,
+                    'effective_unit_price' => $effectiveUnitPrice,
+                    'subtotal'             => $lineSubtotal,
+                ];
+            }
+
+            if (empty($itemsData)) {
+                throw new \Exception('Please add at least one product with quantity greater than zero.');
+            }
+
+            $billDiscount = round(max(0, (float) ($request->discount ?? 0)), 2);
+            $extraCost = round(max(0, (float) ($request->extra_cost ?? 0)), 2);
+            $grandTotal = round(max(0, $subtotal - $billDiscount + $extraCost), 2);
+
+            $paymentType = $request->payment_type;
+            if ($paymentType === 'cash') {
+                $paidAmount = $grandTotal;
+            } elseif ($paymentType === 'credit') {
+                $paidAmount = 0.0;
+            } else {
+                $paidAmount = round(min($grandTotal, max(0, (float) ($request->paid_amount ?? 0))), 2);
+            }
+            $dueAmount = round(max(0, $grandTotal - $paidAmount), 2);
+
+            $account = null;
+            if ($paidAmount > 0) {
+                if (!$request->filled('account_id')) {
+                    throw new \Exception('Please select a payment account for the paid amount.');
+                }
+                $account = Account::where('distributor_id', $distributor->id)
+                    ->where('id', $request->account_id)
+                    ->firstOrFail();
+            }
+
+            $invoiceNo = DistributorPurchase::generateInvoiceNo();
+
+            $purchase = DistributorPurchase::create([
+                'invoice_no'            => $invoiceNo,
+                'distributor_id'        => $distributor->id,
+                'distributor_vendor_id' => $vendor->id,
+                'purchase_date'         => $request->purchase_date,
+                'subtotal'              => round($subtotal, 2),
+                'discount'              => $billDiscount,
+                'extra_cost'            => $extraCost,
+                'grand_total'           => $grandTotal,
+                'paid_amount'           => $paidAmount,
+                'due_amount'            => $dueAmount,
+                'payment_type'          => $paymentType,
+                'account_id'            => $account?->id,
+                'notes'                 => $request->notes,
+                'created_by'            => Auth::id(),
+            ]);
+
+            foreach ($itemsData as $item) {
+                DistributorPurchaseItem::create([
+                    'distributor_purchase_id' => $purchase->id,
+                    'product_id'              => $item['product_id'],
+                    'variant_id'              => $item['variant_id'],
+                    'qty'                     => $item['qty'],
+                    'unit_price'              => $item['unit_price'],
+                    'discount'                => $item['discount'],
+                    'subtotal'                => $item['subtotal'],
+                ]);
+
+                // Add to DistributorStock with weighted average cost
+                $distStock = DistributorStock::firstOrCreate(
+                    [
+                        'distributor_id' => $distributor->id,
+                        'product_id'     => $item['product_id'],
+                        'variant_id'     => $item['variant_id'],
+                    ],
+                    [
+                        'qty'       => 0,
+                        'avg_price' => $item['effective_unit_price'],
+                    ]
+                );
+
+                $oldQty = (float) $distStock->qty;
+                $oldAvg = (float) $distStock->avg_price;
+                $newQty = $oldQty + $item['qty'];
+
+                if ($newQty > 0) {
+                    $distStock->avg_price = round((($oldQty * $oldAvg) + ($item['qty'] * $item['effective_unit_price'])) / $newQty, 2);
+                } else {
+                    $distStock->avg_price = $item['effective_unit_price'];
+                }
+                $distStock->qty = $newQty;
+                $distStock->save();
+            }
+
+            // Post purchase bill to Vendor Ledger
+            $runningBalance = round((float) $vendor->current_balance + $grandTotal, 2);
+            DistributorVendorLedger::create([
+                'distributor_id'        => $distributor->id,
+                'distributor_vendor_id' => $vendor->id,
+                'date'                  => $request->purchase_date,
+                'type'                  => 'purchase',
+                'reference_no'          => $invoiceNo,
+                'description'           => "Vendor purchase #{$invoiceNo} (" . count($itemsData) . " items)",
+                'debit'                 => 0,
+                'credit'                => $grandTotal,
+                'balance'               => $runningBalance,
+                'created_by'            => Auth::id(),
+            ]);
+
+            // If paid upfront, post payment entry and deduct from Distributor Account
+            if ($paidAmount > 0 && $account) {
+                $runningBalance = round($runningBalance - $paidAmount, 2);
+                DistributorVendorLedger::create([
+                    'distributor_id'        => $distributor->id,
+                    'distributor_vendor_id' => $vendor->id,
+                    'date'                  => $request->purchase_date,
+                    'type'                  => 'payment',
+                    'reference_no'          => $invoiceNo,
+                    'account_id'            => $account->id,
+                    'description'           => "Upfront payment for purchase #{$invoiceNo} via {$account->title}",
+                    'debit'                 => $paidAmount,
+                    'credit'                => 0,
+                    'balance'               => $runningBalance,
+                    'created_by'            => Auth::id(),
+                ]);
+
+                $account->adjustBalance(-$paidAmount, [
+                    'reference_type' => 'Distributor Vendor Purchase',
+                    'reference_no'   => $invoiceNo,
+                    'reference_id'   => $purchase->id,
+                    'description'    => "Purchase #{$invoiceNo} from {$vendor->name}",
+                ]);
+            }
+
+            $vendor->update(['current_balance' => $runningBalance]);
+
+            DB::commit();
+            return redirect()->route('distributor.purchases.show', $purchase->id)
+                ->with('success', "Vendor Purchase #{$invoiceNo} recorded and stock added successfully!");
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->withInput()->with('error', 'Error saving vendor purchase: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Show purchase invoice / receipt details.
+     */
+    public function showPurchase($id)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $purchase = DistributorPurchase::with(['vendor', 'items.product.unit', 'items.variant', 'account', 'creator'])
+            ->where('distributor_id', $distributor->id)
+            ->findOrFail($id);
+
+        return view('distributor_panel.purchases.show', compact('distributor', 'purchase'));
+    }
+
+    /**
+     * Delete a vendor purchase and reverse its stock, vendor ledger, and account payment.
+     */
+    public function destroyPurchase($id)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $purchase = DistributorPurchase::with(['items.product', 'vendor'])
+            ->where('distributor_id', $distributor->id)
+            ->findOrFail($id);
+
+        DB::beginTransaction();
+        try {
+            // 1. Verify and reverse stock
+            foreach ($purchase->items as $item) {
+                $distStock = DistributorStock::where('distributor_id', $distributor->id)
+                    ->where('product_id', $item->product_id)
+                    ->where('variant_id', $item->variant_id)
+                    ->first();
+
+                $avail = $distStock ? (float) $distStock->qty : 0.0;
+                if ($avail < (float) $item->qty) {
+                    $prodName = $item->product->item_name ?? ('Product #' . $item->product_id);
+                    throw new \Exception("Cannot delete purchase #{$purchase->invoice_no}: stock for '{$prodName}' has already been used (Available: {$avail}, Required: {$item->qty}).");
+                }
+
+                $distStock->qty = round($avail - (float) $item->qty, 2);
+                $distStock->save();
+            }
+
+            // 2. Reverse vendor ledger & balance
+            $vendor = $purchase->vendor;
+            if ($vendor) {
+                $runningBalance = round((float) $vendor->current_balance - (float) $purchase->grand_total, 2);
+                DistributorVendorLedger::create([
+                    'distributor_id'        => $distributor->id,
+                    'distributor_vendor_id' => $vendor->id,
+                    'date'                  => now()->toDateString(),
+                    'type'                  => 'purchase_delete',
+                    'reference_no'          => $purchase->invoice_no,
+                    'description'           => "Reversal of deleted purchase #{$purchase->invoice_no}",
+                    'debit'                 => (float) $purchase->grand_total,
+                    'credit'                => 0,
+                    'balance'               => $runningBalance,
+                    'created_by'            => Auth::id(),
+                ]);
+
+                if ((float) $purchase->paid_amount > 0 && $purchase->account_id) {
+                    $account = Account::where('distributor_id', $distributor->id)
+                        ->where('id', $purchase->account_id)
+                        ->first();
+
+                    $runningBalance = round($runningBalance + (float) $purchase->paid_amount, 2);
+                    DistributorVendorLedger::create([
+                        'distributor_id'        => $distributor->id,
+                        'distributor_vendor_id' => $vendor->id,
+                        'date'                  => now()->toDateString(),
+                        'type'                  => 'purchase_delete',
+                        'reference_no'          => $purchase->invoice_no,
+                        'account_id'            => $account?->id,
+                        'description'           => "Payment refund on deleted purchase #{$purchase->invoice_no}",
+                        'debit'                 => 0,
+                        'credit'                => (float) $purchase->paid_amount,
+                        'balance'               => $runningBalance,
+                        'created_by'            => Auth::id(),
+                    ]);
+
+                    if ($account) {
+                        $account->adjustBalance((float) $purchase->paid_amount, [
+                            'reference_type' => 'Distributor Vendor Purchase Reversal',
+                            'reference_no'   => $purchase->invoice_no,
+                            'reference_id'   => $purchase->id,
+                            'description'    => "Refund from deleted purchase #{$purchase->invoice_no}",
+                        ]);
+                    }
+                }
+
+                $vendor->update(['current_balance' => $runningBalance]);
+            }
+
+            $invoiceNo = $purchase->invoice_no;
+            $purchase->items()->delete();
+            $purchase->delete();
+
+            DB::commit();
+            return redirect()->route('distributor.purchases.index')
+                ->with('success', "Purchase #{$invoiceNo} deleted and stock/ledger reversed.");
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->with('error', $e->getMessage());
+        }
+    }
+
+    // =========================================================================
+    // DISTRIBUTOR EMPLOYEES (Managed by Distributor)
+    // =========================================================================
+
+    /**
+     * List distributor employees with search and status filters.
+     */
+    public function employeesList(Request $request)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $query = DistributorEmployee::where('distributor_id', $distributor->id);
+
+        if ($request->filled('search')) {
+            $s = $request->search;
+            $query->where(function ($q) use ($s) {
+                $q->where('name', 'like', "%{$s}%")
+                  ->orWhere('employee_code', 'like', "%{$s}%")
+                  ->orWhere('phone', 'like', "%{$s}%")
+                  ->orWhere('designation', 'like', "%{$s}%");
+            });
+        }
+
+        if ($request->filled('status') && in_array($request->status, ['active', 'inactive'])) {
+            $query->where('status', $request->status);
+        }
+
+        $employees = $query->latest('id')->paginate(20)->withQueryString();
+        $totalEmployees = DistributorEmployee::where('distributor_id', $distributor->id)->count();
+        $activeEmployees = DistributorEmployee::where('distributor_id', $distributor->id)->where('status', 'active')->count();
+        $totalMonthlySalary = (float) DistributorEmployee::where('distributor_id', $distributor->id)->where('status', 'active')->sum('salary');
+        $accounts = Account::where('distributor_id', $distributor->id)->where('status', 'active')->orderBy('title')->get();
+
+        return view('distributor_panel.employees.index', compact(
+            'distributor',
+            'employees',
+            'totalEmployees',
+            'activeEmployees',
+            'totalMonthlySalary',
+            'accounts'
+        ));
+    }
+
+    /**
+     * Store a new distributor employee.
+     */
+    public function storeEmployee(Request $request)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $validated = $request->validate([
+            'name'         => 'required|string|max:191',
+            'phone'        => 'nullable|string|max:50',
+            'cnic'         => 'nullable|string|max:50',
+            'designation'  => 'nullable|string|max:100',
+            'salary'       => 'nullable|numeric|min:0',
+            'joining_date' => 'nullable|date',
+            'address'      => 'nullable|string|max:1000',
+        ]);
+
+        $employee = DistributorEmployee::create([
+            'distributor_id' => $distributor->id,
+            'employee_code'  => DistributorEmployee::generateCode(),
+            'name'           => $validated['name'],
+            'phone'          => $validated['phone'] ?? null,
+            'cnic'           => $validated['cnic'] ?? null,
+            'designation'    => $validated['designation'] ?? null,
+            'salary'         => round((float) ($validated['salary'] ?? 0), 2),
+            'joining_date'   => $validated['joining_date'] ?? now()->toDateString(),
+            'address'        => $validated['address'] ?? null,
+            'status'         => 'active',
+            'created_by'     => Auth::id(),
+        ]);
+
+        return back()->with('success', "Employee '{$employee->name}' ({$employee->employee_code}) added successfully.");
+    }
+
+    /**
+     * Update an existing distributor employee.
+     */
+    public function updateEmployee(Request $request, $id)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $employee = DistributorEmployee::where('distributor_id', $distributor->id)->findOrFail($id);
+
+        $validated = $request->validate([
+            'name'         => 'required|string|max:191',
+            'phone'        => 'nullable|string|max:50',
+            'cnic'         => 'nullable|string|max:50',
+            'designation'  => 'nullable|string|max:100',
+            'salary'       => 'nullable|numeric|min:0',
+            'joining_date' => 'nullable|date',
+            'address'      => 'nullable|string|max:1000',
+            'status'       => 'nullable|in:active,inactive',
+        ]);
+
+        $employee->update([
+            'name'         => $validated['name'],
+            'phone'        => $validated['phone'] ?? null,
+            'cnic'         => $validated['cnic'] ?? null,
+            'designation'  => $validated['designation'] ?? null,
+            'salary'       => isset($validated['salary']) ? round((float) $validated['salary'], 2) : $employee->salary,
+            'joining_date' => $validated['joining_date'] ?? $employee->joining_date,
+            'address'      => $validated['address'] ?? null,
+            'status'       => $validated['status'] ?? $employee->status,
+        ]);
+
+        return back()->with('success', "Employee '{$employee->name}' updated successfully.");
+    }
+
+    /**
+     * Delete a distributor employee.
+     */
+    public function destroyEmployee($id)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $employee = DistributorEmployee::where('distributor_id', $distributor->id)->findOrFail($id);
+        $name = $employee->name;
+        $employee->delete();
+
+        return back()->with('success', "Employee '{$name}' removed successfully.");
+    }
+
+    /**
+     * View salary payment history for a distributor employee.
+     */
+    public function employeeSalaries($id)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $employee = DistributorEmployee::where('distributor_id', $distributor->id)->findOrFail($id);
+        $salaries = DistributorEmployeeSalary::with('account')
+            ->where('distributor_id', $distributor->id)
+            ->where('distributor_employee_id', $employee->id)
+            ->latest('payment_date')
+            ->latest('id')
+            ->paginate(20);
+
+        $totalPaid = (float) DistributorEmployeeSalary::where('distributor_id', $distributor->id)
+            ->where('distributor_employee_id', $employee->id)
+            ->sum('amount');
+
+        $accounts = Account::where('distributor_id', $distributor->id)->where('status', 'active')->orderBy('title')->get();
+
+        return view('distributor_panel.employees.salaries', compact('distributor', 'employee', 'salaries', 'totalPaid', 'accounts'));
+    }
+
+    /**
+     * Pay salary to a distributor employee and deduct from selected Distributor Account.
+     */
+    public function storeEmployeeSalary(Request $request, $id)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $employee = DistributorEmployee::where('distributor_id', $distributor->id)->findOrFail($id);
+
+        $validated = $request->validate([
+            'salary_month'   => 'required|string|max:20',
+            'payment_date'   => 'required|date',
+            'amount'         => 'required|numeric|min:0.01',
+            'account_id'     => 'required|exists:accounts,id',
+            'payment_method' => 'nullable|string|max:50',
+            'notes'          => 'nullable|string|max:1000',
+        ]);
+
+        $account = Account::where('distributor_id', $distributor->id)
+            ->where('id', $validated['account_id'])
+            ->firstOrFail();
+
+        $amount = round((float) $validated['amount'], 2);
+
+        DB::beginTransaction();
+        try {
+            $voucherNo = DistributorEmployeeSalary::generateVoucherNo();
+
+            DistributorEmployeeSalary::create([
+                'voucher_no'              => $voucherNo,
+                'distributor_id'          => $distributor->id,
+                'distributor_employee_id' => $employee->id,
+                'account_id'              => $account->id,
+                'salary_month'            => $validated['salary_month'],
+                'payment_date'            => $validated['payment_date'],
+                'amount'                  => $amount,
+                'payment_method'          => $validated['payment_method'] ?: 'cash',
+                'notes'                   => $validated['notes'] ?? null,
+                'created_by'              => Auth::id(),
+            ]);
+
+            $account->adjustBalance(-$amount, [
+                'reference_type' => 'Distributor Employee Salary',
+                'reference_no'   => $voucherNo,
+                'reference_id'   => $employee->id,
+                'description'    => "Salary paid to {$employee->name} ({$validated['salary_month']}) - {$voucherNo}",
+            ]);
+
+            DB::commit();
+            return back()->with('success', "Salary of Rs. " . number_format($amount, 2) . " paid to '{$employee->name}' ({$voucherNo}).");
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->with('error', 'Error paying salary: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Reverse/delete a salary payment and refund the Distributor Account.
+     */
+    public function destroyEmployeeSalary($salaryId)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $salary = DistributorEmployeeSalary::with('employee')
+            ->where('distributor_id', $distributor->id)
+            ->findOrFail($salaryId);
+
+        DB::beginTransaction();
+        try {
+            $account = Account::where('distributor_id', $distributor->id)
+                ->where('id', $salary->account_id)
+                ->first();
+
+            if ($account) {
+                $account->adjustBalance((float) $salary->amount, [
+                    'reference_type' => 'Distributor Employee Salary Reversal',
+                    'reference_no'   => $salary->voucher_no,
+                    'reference_id'   => $salary->distributor_employee_id,
+                    'description'    => "Reversed salary voucher {$salary->voucher_no} for " . ($salary->employee->name ?? 'Employee'),
+                ]);
+            }
+
+            $voucherNo = $salary->voucher_no;
+            $salary->delete();
+
+            DB::commit();
+            return back()->with('success', "Salary voucher #{$voucherNo} reversed and amount refunded to account.");
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->with('error', 'Error reversing salary: ' . $e->getMessage());
         }
     }
 }

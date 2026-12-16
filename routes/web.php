@@ -597,6 +597,28 @@ Route::middleware('auth')->group(function () {
         Route::post('/shop-bookings/{id}/update', [DistributorPortalController::class, 'updateShopBooking'])->name('shop_bookings.update');
         Route::post('/shop-bookings/{id}/deliver', [DistributorPortalController::class, 'deliverShopBooking'])->name('shop_bookings.deliver');
         Route::post('/shop-bookings/{id}/cancel', [DistributorPortalController::class, 'cancelShopBooking'])->name('shop_bookings.cancel');
+
+        // Vendors & Vendor Purchases (Distributor buys from external vendors)
+        Route::get('/vendors', [DistributorPortalController::class, 'vendorsList'])->name('vendors.index');
+        Route::post('/vendors/store', [DistributorPortalController::class, 'storeVendor'])->name('vendors.store');
+        Route::post('/vendors/{id}/update', [DistributorPortalController::class, 'updateVendor'])->name('vendors.update');
+        Route::get('/vendors/{id}/ledger', [DistributorPortalController::class, 'vendorLedger'])->name('vendors.ledger');
+        Route::post('/vendors/{id?}/payment', [DistributorPortalController::class, 'storeVendorPayment'])->name('vendors.payment.store');
+
+        Route::get('/purchases', [DistributorPortalController::class, 'purchasesList'])->name('purchases.index');
+        Route::get('/purchases/create', [DistributorPortalController::class, 'createPurchase'])->name('purchases.create');
+        Route::post('/purchases/store', [DistributorPortalController::class, 'storePurchase'])->name('purchases.store');
+        Route::get('/purchases/{id}', [DistributorPortalController::class, 'showPurchase'])->name('purchases.show');
+        Route::delete('/purchases/{id}/delete', [DistributorPortalController::class, 'destroyPurchase'])->name('purchases.destroy');
+
+        // Distributor Employees (Staff managed by Distributor)
+        Route::get('/employees', [DistributorPortalController::class, 'employeesList'])->name('employees.index');
+        Route::post('/employees/store', [DistributorPortalController::class, 'storeEmployee'])->name('employees.store');
+        Route::post('/employees/{id}/update', [DistributorPortalController::class, 'updateEmployee'])->name('employees.update');
+        Route::delete('/employees/{id}/delete', [DistributorPortalController::class, 'destroyEmployee'])->name('employees.destroy');
+        Route::get('/employees/{id}/salaries', [DistributorPortalController::class, 'employeeSalaries'])->name('employees.salaries');
+        Route::post('/employees/{id}/salary', [DistributorPortalController::class, 'storeEmployeeSalary'])->name('employees.salary.store');
+        Route::delete('/employees/salary/{salaryId}/delete', [DistributorPortalController::class, 'destroyEmployeeSalary'])->name('employees.salary.destroy');
     });
 
     // ==========================================
