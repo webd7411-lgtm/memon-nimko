@@ -366,12 +366,23 @@
         .portal-dropdown-menu {
             border: 1px solid #e2e8f0;
             border-radius: 12px;
-            box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12), 0 4px 10px rgba(15, 23, 42, 0.05);
+            box-shadow: 0 18px 40px rgba(15, 23, 42, 0.16), 0 4px 12px rgba(15, 23, 42, 0.06);
             padding: 6px;
-            min-width: 255px;
+            min-width: 245px;
             background: #ffffff;
-            margin-top: 4px !important;
-            z-index: 1060;
+            top: 100% !important;
+            left: 0;
+            margin-top: 10px !important;
+            z-index: 1080;
+        }
+
+        .portal-dropdown-menu::before {
+            content: '';
+            position: absolute;
+            top: -12px;
+            left: 0;
+            right: 0;
+            height: 12px;
         }
 
         @media (min-width: 992px) {
