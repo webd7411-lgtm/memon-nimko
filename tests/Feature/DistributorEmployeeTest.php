@@ -132,9 +132,14 @@ class DistributorEmployeeTest extends TestCase
             'account_code'    => 'ACC-SAL-' . rand(100, 999),
             'title'           => 'Salary Cash Account',
             'type'            => 'Debit',
-            'status'          => 'active',
+            'status'          => 1,
             'opening_balance' => 100000.00,
         ]);
+
+        // Account with status=1 appears in Employees, Vendors, and Purchase Create dropdowns
+        $this->get(route('distributor.employees.index'))->assertStatus(200)->assertSee('Salary Cash Account');
+        $this->get(route('distributor.vendors.index'))->assertStatus(200)->assertSee('Salary Cash Account');
+        $this->get(route('distributor.purchases.create'))->assertStatus(200)->assertSee('Salary Cash Account');
 
         $emp = DistributorEmployee::create([
             'distributor_id' => $this->distributor->id,

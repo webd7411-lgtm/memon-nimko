@@ -3105,7 +3105,7 @@ class DistributorPortalController extends Controller
 
         $vendors = $query->orderBy('name')->paginate(20)->withQueryString();
         $totalPayable = (float) DistributorVendor::where('distributor_id', $distributor->id)->sum('current_balance');
-        $accounts = Account::where('distributor_id', $distributor->id)->where('status', 'active')->orderBy('title')->get();
+        $accounts = Account::where('distributor_id', $distributor->id)->whereIn('status', [1, '1', 'active'])->orderBy('title')->get();
 
         return view('distributor_panel.vendors.index', compact('distributor', 'vendors', 'totalPayable', 'accounts'));
     }
@@ -3231,7 +3231,7 @@ class DistributorPortalController extends Controller
         }
 
         $ledgers = $query->orderBy('date', 'asc')->orderBy('id', 'asc')->paginate(30)->withQueryString();
-        $accounts = Account::where('distributor_id', $distributor->id)->where('status', 'active')->orderBy('title')->get();
+        $accounts = Account::where('distributor_id', $distributor->id)->whereIn('status', [1, '1', 'active'])->orderBy('title')->get();
 
         return view('distributor_panel.vendors.ledger', compact('distributor', 'vendor', 'ledgers', 'accounts'));
     }
@@ -3371,7 +3371,7 @@ class DistributorPortalController extends Controller
 
         $products = Product::with(['unit', 'variants', 'defaultVariant'])->orderBy('item_name')->get();
         $accounts = Account::where('distributor_id', $distributor->id)
-            ->where('status', 'active')
+            ->whereIn('status', [1, '1', 'active'])
             ->orderBy('title')
             ->get();
 
@@ -3627,7 +3627,7 @@ class DistributorPortalController extends Controller
 
         $products = Product::with(['unit', 'variants', 'defaultVariant'])->orderBy('item_name')->get();
         $accounts = Account::where('distributor_id', $distributor->id)
-            ->where('status', 'active')
+            ->whereIn('status', [1, '1', 'active'])
             ->orderBy('title')
             ->get();
 
@@ -4057,7 +4057,7 @@ class DistributorPortalController extends Controller
         $totalEmployees = DistributorEmployee::where('distributor_id', $distributor->id)->count();
         $activeEmployees = DistributorEmployee::where('distributor_id', $distributor->id)->where('status', 'active')->count();
         $totalMonthlySalary = (float) DistributorEmployee::where('distributor_id', $distributor->id)->where('status', 'active')->sum('salary');
-        $accounts = Account::where('distributor_id', $distributor->id)->where('status', 'active')->orderBy('title')->get();
+        $accounts = Account::where('distributor_id', $distributor->id)->whereIn('status', [1, '1', 'active'])->orderBy('title')->get();
 
         return view('distributor_panel.employees.index', compact(
             'distributor',
@@ -4174,7 +4174,7 @@ class DistributorPortalController extends Controller
             ->where('distributor_employee_id', $employee->id)
             ->sum('amount');
 
-        $accounts = Account::where('distributor_id', $distributor->id)->where('status', 'active')->orderBy('title')->get();
+        $accounts = Account::where('distributor_id', $distributor->id)->whereIn('status', [1, '1', 'active'])->orderBy('title')->get();
 
         return view('distributor_panel.employees.salaries', compact('distributor', 'employee', 'salaries', 'totalPaid', 'accounts'));
     }
