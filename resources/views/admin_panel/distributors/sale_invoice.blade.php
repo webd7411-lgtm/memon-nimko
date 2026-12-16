@@ -99,7 +99,7 @@
         <div class="col-6 text-end">
             <span class="text-muted small text-uppercase fw-semibold">Dispatched From:</span>
             <h6 class="fw-bold text-dark mb-1">{{ $order->warehouse->name ?? 'Main Factory / Shop Stock' }}</h6>
-            <div class="small text-muted"><strong>Status:</strong> Dispatched & Delivered</div>
+            <div class="small text-muted"><strong>Status:</strong> {{ $order->status === 'delivered' ? 'Dispatched & Delivered' : 'Dispatched' }}</div>
             <div class="small text-muted"><strong>Current Ledger Balance:</strong> Rs. {{ number_format($order->distributor->current_balance, 2) }}</div>
         </div>
     </div>

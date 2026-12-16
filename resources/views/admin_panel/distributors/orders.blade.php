@@ -186,6 +186,12 @@
                                    class="btn btn-sm rounded-pill px-3 btn-outline-secondary">
                                     <i class="fas fa-eye me-1"></i> View Details
                                 </a>
+                                @if(in_array($order->status, ['dispatched', 'delivered']))
+                                <a href="{{ route('admin.distributors.sales.invoice', $order->id) }}"
+                                   class="btn btn-sm rounded-pill px-2.5 py-1" title="Print Invoice">
+                                    <i class="fas fa-print me-1"></i> Invoice
+                                </a>
+                                @endif
                                 @if(in_array($order->status, ['rejected', 'pending']))
                                 <a href="{{ route('admin.distributors.orders.edit', $order->id) }}"
                                    class="btn btn-sm rounded-pill px-2.5 btn-outline-warning shadow-sm fw-semibold"
@@ -285,6 +291,13 @@
                    style="grid-column: 1 / -1; min-height: 34px; font-size: 0.76rem;">
                     <i class="fas fa-eye me-1"></i> View Order Details
                 </a>
+                @if(in_array($order->status, ['dispatched', 'delivered']))
+                <a href="{{ route('admin.distributors.sales.invoice', $order->id) }}"
+                   class="btn btn-sm btn-outline-secondary rounded-pill d-flex align-items-center justify-content-center"
+                   style="grid-column: 1 / -1; min-height: 32px; font-size: 0.74rem;">
+                    <i class="fas fa-print me-1"></i> Invoice
+                </a>
+                @endif
                 @endif
             </div>
         </div>

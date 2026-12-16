@@ -497,7 +497,7 @@ class DistributorAdminController extends Controller
         $order = DistributorOrder::with(['distributor', 'items.product'])->findOrFail($id);
 
         if ($order->status === 'dispatched' || $order->status === 'delivered') {
-            return back()->with('error', 'This order has already been dispatched.');
+            return back()->with('error', 'This order has already been dispatched or delivered.');
         }
 
         $request->validate([
@@ -565,8 +565,8 @@ class DistributorAdminController extends Controller
             }
 
             // 3. Update Order status
-            $order->update([
-                'status'                    => 'dispatched',
+            $order->update([
+                'status'                    => 'delivered',
                 'dispatched_warehouse_id'   => ($warehouseId !== 'shop' ? $warehouseId : null),
                 'approved_by'               => Auth::id(),
                 'approved_at'               => now(),
@@ -596,7 +596,7 @@ class DistributorAdminController extends Controller
             }
 
             DB::commit();
-            return redirect()->route('admin.distributors.orders')->with('success', "Order #{$order->order_no} dispatched successfully! Distributor stock & ledger updated.");
+            return redirect()->route('admin.distributors.orders')->with('success', "Order #{$order->order_no} dispatched successfully! Invoice #{$order->order_no} created, stock deducted, and distributor ledger updated.");
         } catch (\Exception $e) {
             DB::rollBack();
             return back()->with('error', 'Dispatch error: ' . $e->getMessage());
@@ -611,7 +611,7 @@ class DistributorAdminController extends Controller
         $order = DistributorOrder::with('distributor')->findOrFail($id);
 
         if (in_array($order->status, ['dispatched', 'delivered'])) {
-            return back()->with('error', 'Cannot reject an order that has already been dispatched.');
+            return back()->with('error', 'Cannot reject an order that has already been dispatched or delivered.');
         }
 
         if ($order->status === 'rejected') {

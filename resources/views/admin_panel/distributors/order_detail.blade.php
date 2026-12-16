@@ -16,9 +16,14 @@
             <a href="{{ route('admin.distributors.orders') }}" class="btn btn-sm btn-outline-secondary rounded-pill px-3 py-1.5">
                 <i class="fas fa-arrow-left me-1"></i> Back to Demands
             </a>
-            @if($order->status === 'dispatched')
+            @if(in_array($order->status, ['dispatched', 'delivered']))
+            <a href="{{ route('admin.distributors.sales.invoice', $order->id) }}" class="btn btn-sm btn-outline-secondary rounded-pill px-3 py-1.5" title="Print Invoice">
+                <i class="fas fa-print me-1"></i> Invoice
+            </a>
+            @endif
+            @if(in_array($order->status, ['dispatched', 'delivered']))
             <span class="badge bg-success-subtle text-success border border-success px-3 py-1.5 rounded-pill fw-bold">
-                <i class="fas fa-check-circle me-1"></i> Dispatched
+                <i class="fas fa-check-circle me-1"></i> {{ $order->status === 'delivered' ? 'Delivered' : 'Dispatched' }}
             </span>
             @elseif($order->status === 'rejected')
             <span class="badge bg-danger-subtle text-danger border border-danger px-3 py-1.5 rounded-pill fw-bold">
@@ -262,7 +267,7 @@
                         </div>
                         @else
                         <div class="text-center text-muted small py-2">
-                            <i class="fas fa-lock me-1"></i> Order Dispatched on {{ \Carbon\Carbon::parse($order->approved_at)->format('d M, Y h:i A') }}
+                            <i class="fas fa-lock me-1"></i> Order {{ $order->status === 'delivered' ? 'Delivered' : 'Dispatched' }} on {{ \Carbon\Carbon::parse($order->approved_at)->format('d M, Y h:i A') }}
                         </div>
                         @endif
                     </div>
