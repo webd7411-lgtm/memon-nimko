@@ -126,6 +126,9 @@
                             <a href="{{ route('distributor.purchases.show', $p->id) }}" class="btn btn-sm btn-outline-primary rounded-pill px-2">
                                 <i class="fas fa-eye"></i> View
                             </a>
+                            <a href="{{ route('distributor.purchases.edit', $p->id) }}" class="btn btn-sm btn-outline-secondary rounded-pill px-2">
+                                <i class="fas fa-edit"></i> Edit
+                            </a>
                             <form action="{{ route('distributor.purchases.destroy', $p->id) }}" method="POST" class="d-inline"
                                   onsubmit="return confirm('Delete purchase {{ $p->invoice_no }}? This will reverse stock and vendor balance.');">
                                 @csrf

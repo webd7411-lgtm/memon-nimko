@@ -342,7 +342,54 @@ class DistributorPortalController extends Controller
             ->selectRaw('COALESCE(SUM(qty * COALESCE(avg_price, 0)), 0) as val')
             ->value('val');
 
-        return view('distributor_panel.stock.index', compact('distributor', 'stocks', 'totalItems', 'totalQty', 'totalStockValue'));
+        $products = Product::with(['unit', 'variants'])->orderBy('item_name')->get();
+
+        return view('distributor_panel.stock.index', compact('distributor', 'stocks', 'totalItems', 'totalQty', 'totalStockValue', 'products'));
+    }
+
+    /**
+     * Add opening stock directly into distributor's physical inventory.
+     */
+    public function storeOpeningStock(Request $request)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $validated = $request->validate([
+            'product_id' => 'required|exists:products,id',
+            'variant_id' => 'nullable|exists:product_variants,id',
+            'qty'        => 'required|numeric|min:0.01',
+            'avg_price'  => 'nullable|numeric|min:0',
+        ]);
+
+        $qty = round((float) $validated['qty'], 2);
+        $price = round((float) ($validated['avg_price'] ?? 0), 2);
+        $variantId = !empty($validated['variant_id']) ? (int) $validated['variant_id'] : null;
+
+        $distStock = DistributorStock::firstOrCreate(
+            [
+                'distributor_id' => $distributor->id,
+                'product_id'     => (int) $validated['product_id'],
+                'variant_id'     => $variantId,
+            ],
+            [
+                'qty'       => 0,
+                'avg_price' => $price,
+            ]
+        );
+
+        $oldQty = (float) $distStock->qty;
+        $oldAvg = (float) $distStock->avg_price;
+        $newQty = round($oldQty + $qty, 2);
+
+        if ($newQty > 0 && $price > 0) {
+            $distStock->avg_price = round((($oldQty * $oldAvg) + ($qty * $price)) / $newQty, 2);
+        }
+        $distStock->qty = $newQty;
+        $distStock->save();
+
+        $product = Product::find($validated['product_id']);
+        return back()->with('success', "Opening stock of {$qty} units for '" . ($product->item_name ?? 'Product') . "' added successfully!");
     }
 
     /**
@@ -371,7 +418,7 @@ class DistributorPortalController extends Controller
     public function createOrder()
     {
         $distributor = $this->getDistributor();
-        $products = Product::with(['unit', 'variants'])->orderBy('item_name')->get();
+        $products = Product::with(['unit', 'variants', 'defaultVariant'])->orderBy('item_name')->get();
 
         return view('distributor_panel.orders.create', compact('distributor', 'products'));
     }
@@ -476,7 +523,7 @@ class DistributorPortalController extends Controller
                 ->with('error', 'Only pending demand orders can be modified.');
         }
 
-        $products = Product::with(['unit', 'variants'])->orderBy('item_name')->get();
+        $products = Product::with(['unit', 'variants', 'defaultVariant'])->orderBy('item_name')->get();
 
         return view('distributor_panel.orders.edit', compact('distributor', 'order', 'products'));
     }
@@ -3322,7 +3369,7 @@ class DistributorPortalController extends Controller
             ->orderBy('name')
             ->get();
 
-        $products = Product::with(['unit', 'variants'])->orderBy('item_name')->get();
+        $products = Product::with(['unit', 'variants', 'defaultVariant'])->orderBy('item_name')->get();
         $accounts = Account::where('distributor_id', $distributor->id)
             ->where('status', 'active')
             ->orderBy('title')
@@ -3358,6 +3405,8 @@ class DistributorPortalController extends Controller
             'unit_price.*'          => 'nullable|numeric|min:0',
             'item_discount'         => 'nullable|array',
             'item_discount.*'       => 'nullable|numeric|min:0',
+            'item_discount_pct'     => 'nullable|array',
+            'item_discount_pct.*'   => 'nullable|numeric|min:0|max:100',
             'variant_id'            => 'nullable|array',
             'discount'              => 'nullable|numeric|min:0',
             'extra_cost'            => 'nullable|numeric|min:0',
@@ -3385,7 +3434,11 @@ class DistributorPortalController extends Controller
                 }
 
                 $unitPrice = max(0, (float) ($request->unit_price[$index] ?? 0));
+                $itemDiscPct = min(100, max(0, (float) ($request->item_discount_pct[$index] ?? 0)));
                 $itemDisc = max(0, (float) ($request->item_discount[$index] ?? 0));
+                if ($itemDisc <= 0 && $itemDiscPct > 0 && $unitPrice > 0) {
+                    $itemDisc = round(($unitPrice * $itemDiscPct) / 100, 2);
+                }
                 $variantId = !empty($request->variant_id[$index]) ? (int) $request->variant_id[$index] : null;
 
                 $effectiveUnitPrice = max(0, $unitPrice - $itemDisc);
@@ -3397,6 +3450,7 @@ class DistributorPortalController extends Controller
                     'variant_id'           => $variantId,
                     'qty'                  => $qty,
                     'unit_price'           => $unitPrice,
+                    'discount_percent'     => $itemDiscPct,
                     'discount'             => $itemDisc,
                     'effective_unit_price' => $effectiveUnitPrice,
                     'subtotal'             => $lineSubtotal,
@@ -3457,6 +3511,7 @@ class DistributorPortalController extends Controller
                     'variant_id'              => $item['variant_id'],
                     'qty'                     => $item['qty'],
                     'unit_price'              => $item['unit_price'],
+                    'discount_percent'        => $item['discount_percent'],
                     'discount'                => $item['discount'],
                     'subtotal'                => $item['subtotal'],
                 ]);
@@ -3551,6 +3606,329 @@ class DistributorPortalController extends Controller
             ->findOrFail($id);
 
         return view('distributor_panel.purchases.show', compact('distributor', 'purchase'));
+    }
+
+    /**
+     * Show form to edit an existing vendor purchase.
+     */
+    public function editPurchase($id)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $purchase = DistributorPurchase::with(['items.product.variants', 'vendor'])
+            ->where('distributor_id', $distributor->id)
+            ->findOrFail($id);
+
+        $vendors = DistributorVendor::where('distributor_id', $distributor->id)
+            ->where('status', 'active')
+            ->orderBy('name')
+            ->get();
+
+        $products = Product::with(['unit', 'variants', 'defaultVariant'])->orderBy('item_name')->get();
+        $accounts = Account::where('distributor_id', $distributor->id)
+            ->where('status', 'active')
+            ->orderBy('title')
+            ->get();
+
+        return view('distributor_panel.purchases.edit', compact(
+            'distributor',
+            'purchase',
+            'vendors',
+            'products',
+            'accounts'
+        ));
+    }
+
+    /**
+     * Update an existing vendor purchase, adjusting stock, vendor ledger, and account.
+     */
+    public function updatePurchase(Request $request, $id)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $purchase = DistributorPurchase::with(['items', 'vendor'])
+            ->where('distributor_id', $distributor->id)
+            ->findOrFail($id);
+
+        $request->validate([
+            'distributor_vendor_id' => 'required|exists:distributor_vendors,id',
+            'purchase_date'         => 'required|date',
+            'product_id'            => 'required|array|min:1',
+            'product_id.*'          => 'nullable|exists:products,id',
+            'qty'                   => 'required|array|min:1',
+            'qty.*'                 => 'nullable|numeric|min:0',
+            'unit_price'            => 'required|array|min:1',
+            'unit_price.*'          => 'nullable|numeric|min:0',
+            'item_discount'         => 'nullable|array',
+            'item_discount.*'       => 'nullable|numeric|min:0',
+            'item_discount_pct'     => 'nullable|array',
+            'item_discount_pct.*'   => 'nullable|numeric|min:0|max:100',
+            'variant_id'            => 'nullable|array',
+            'discount'              => 'nullable|numeric|min:0',
+            'extra_cost'            => 'nullable|numeric|min:0',
+            'payment_type'          => 'required|in:cash,credit,partial',
+            'paid_amount'           => 'nullable|numeric|min:0',
+            'account_id'            => 'nullable|exists:accounts,id',
+            'notes'                 => 'nullable|string|max:1000',
+        ]);
+
+        $newVendor = DistributorVendor::where('distributor_id', $distributor->id)
+            ->findOrFail($request->distributor_vendor_id);
+
+        DB::beginTransaction();
+        try {
+            $subtotal = 0;
+            $itemsData = [];
+
+            foreach ($request->product_id as $index => $productId) {
+                if (empty($productId)) {
+                    continue;
+                }
+                $qty = (float) ($request->qty[$index] ?? 0);
+                if ($qty <= 0) {
+                    continue;
+                }
+
+                $unitPrice = max(0, (float) ($request->unit_price[$index] ?? 0));
+                $itemDiscPct = min(100, max(0, (float) ($request->item_discount_pct[$index] ?? 0)));
+                $itemDisc = max(0, (float) ($request->item_discount[$index] ?? 0));
+                if ($itemDisc <= 0 && $itemDiscPct > 0 && $unitPrice > 0) {
+                    $itemDisc = round(($unitPrice * $itemDiscPct) / 100, 2);
+                }
+                $variantId = !empty($request->variant_id[$index]) ? (int) $request->variant_id[$index] : null;
+
+                $effectiveUnitPrice = max(0, $unitPrice - $itemDisc);
+                $lineSubtotal = round($effectiveUnitPrice * $qty, 2);
+                $subtotal += $lineSubtotal;
+
+                $itemsData[] = [
+                    'product_id'           => (int) $productId,
+                    'variant_id'           => $variantId,
+                    'qty'                  => $qty,
+                    'unit_price'           => $unitPrice,
+                    'discount_percent'     => $itemDiscPct,
+                    'discount'             => $itemDisc,
+                    'effective_unit_price' => $effectiveUnitPrice,
+                    'subtotal'             => $lineSubtotal,
+                ];
+            }
+
+            if (empty($itemsData)) {
+                throw new \Exception('Please add at least one product with quantity greater than zero.');
+            }
+
+            $billDiscount = round(max(0, (float) ($request->discount ?? 0)), 2);
+            $extraCost = round(max(0, (float) ($request->extra_cost ?? 0)), 2);
+            $grandTotal = round(max(0, $subtotal - $billDiscount + $extraCost), 2);
+
+            $paymentType = $request->payment_type;
+            if ($paymentType === 'cash') {
+                $paidAmount = $grandTotal;
+            } elseif ($paymentType === 'credit') {
+                $paidAmount = 0.0;
+            } else {
+                $paidAmount = round(min($grandTotal, max(0, (float) ($request->paid_amount ?? 0))), 2);
+            }
+            $dueAmount = round(max(0, $grandTotal - $paidAmount), 2);
+
+            $newAccount = null;
+            if ($paidAmount > 0) {
+                if (!$request->filled('account_id')) {
+                    throw new \Exception('Please select a payment account for the paid amount.');
+                }
+                $newAccount = Account::where('distributor_id', $distributor->id)
+                    ->where('id', $request->account_id)
+                    ->firstOrFail();
+            }
+
+            // 1. Reverse old stock quantities
+            foreach ($purchase->items as $oldItem) {
+                $oldStock = DistributorStock::where('distributor_id', $distributor->id)
+                    ->where('product_id', $oldItem->product_id)
+                    ->where('variant_id', $oldItem->variant_id)
+                    ->first();
+
+                if ($oldStock) {
+                    $oldStock->qty = round((float) $oldStock->qty - (float) $oldItem->qty, 2);
+                    $oldStock->save();
+                }
+            }
+
+            // 2. Apply new stock quantities & verify no stock went negative
+            foreach ($itemsData as $item) {
+                $distStock = DistributorStock::firstOrCreate(
+                    [
+                        'distributor_id' => $distributor->id,
+                        'product_id'     => $item['product_id'],
+                        'variant_id'     => $item['variant_id'],
+                    ],
+                    [
+                        'qty'       => 0,
+                        'avg_price' => $item['effective_unit_price'],
+                    ]
+                );
+
+                $oldQty = max(0.0, (float) $distStock->qty);
+                $oldAvg = (float) $distStock->avg_price;
+                $newQty = round((float) $distStock->qty + $item['qty'], 2);
+
+                if ($newQty < 0) {
+                    $prodName = Product::find($item['product_id'])->item_name ?? ('Product #' . $item['product_id']);
+                    throw new \Exception("Cannot reduce quantity for '{$prodName}' below already-sold stock.");
+                }
+
+                if ($newQty > 0) {
+                    $distStock->avg_price = round((($oldQty * $oldAvg) + ($item['qty'] * $item['effective_unit_price'])) / ($oldQty + $item['qty']), 2);
+                }
+                $distStock->qty = $newQty;
+                $distStock->save();
+            }
+
+            // Check any old items that were removed didn't leave negative stock
+            foreach ($purchase->items as $oldItem) {
+                $chkStock = DistributorStock::where('distributor_id', $distributor->id)
+                    ->where('product_id', $oldItem->product_id)
+                    ->where('variant_id', $oldItem->variant_id)
+                    ->first();
+                if ($chkStock && (float) $chkStock->qty < 0) {
+                    $prodName = Product::find($oldItem->product_id)->item_name ?? ('Product #' . $oldItem->product_id);
+                    throw new \Exception("Cannot remove '{$prodName}' because its stock has already been sold.");
+                }
+            }
+
+            // 3. Reverse old vendor balance & old account payment
+            $oldVendor = $purchase->vendor;
+            if ($oldVendor) {
+                $oldRevBal = round((float) $oldVendor->current_balance - (float) $purchase->grand_total, 2);
+                DistributorVendorLedger::create([
+                    'distributor_id'        => $distributor->id,
+                    'distributor_vendor_id' => $oldVendor->id,
+                    'date'                  => now()->toDateString(),
+                    'type'                  => 'purchase_edit',
+                    'reference_no'          => $purchase->invoice_no,
+                    'description'           => "Edit reversal for purchase #{$purchase->invoice_no}",
+                    'debit'                 => (float) $purchase->grand_total,
+                    'credit'                => 0,
+                    'balance'               => $oldRevBal,
+                    'created_by'            => Auth::id(),
+                ]);
+
+                if ((float) $purchase->paid_amount > 0 && $purchase->account_id) {
+                    $oldAccount = Account::where('distributor_id', $distributor->id)
+                        ->where('id', $purchase->account_id)
+                        ->first();
+
+                    $oldRevBal = round($oldRevBal + (float) $purchase->paid_amount, 2);
+                    DistributorVendorLedger::create([
+                        'distributor_id'        => $distributor->id,
+                        'distributor_vendor_id' => $oldVendor->id,
+                        'date'                  => now()->toDateString(),
+                        'type'                  => 'purchase_edit',
+                        'reference_no'          => $purchase->invoice_no,
+                        'account_id'            => $oldAccount?->id,
+                        'description'           => "Payment reversal on edit of purchase #{$purchase->invoice_no}",
+                        'debit'                 => 0,
+                        'credit'                => (float) $purchase->paid_amount,
+                        'balance'               => $oldRevBal,
+                        'created_by'            => Auth::id(),
+                    ]);
+
+                    if ($oldAccount) {
+                        $oldAccount->adjustBalance((float) $purchase->paid_amount, [
+                            'reference_type' => 'Distributor Vendor Purchase Edit Reversal',
+                            'reference_no'   => $purchase->invoice_no,
+                            'reference_id'   => $purchase->id,
+                            'description'    => "Edit refund for purchase #{$purchase->invoice_no}",
+                        ]);
+                    }
+                }
+
+                $oldVendor->update(['current_balance' => $oldRevBal]);
+            }
+
+            // Refresh $newVendor in case $oldVendor->id === $newVendor->id
+            $newVendor->refresh();
+
+            // 4. Update purchase & items
+            $purchase->update([
+                'distributor_vendor_id' => $newVendor->id,
+                'purchase_date'         => $request->purchase_date,
+                'subtotal'              => round($subtotal, 2),
+                'discount'              => $billDiscount,
+                'extra_cost'            => $extraCost,
+                'grand_total'           => $grandTotal,
+                'paid_amount'           => $paidAmount,
+                'due_amount'            => $dueAmount,
+                'payment_type'          => $paymentType,
+                'account_id'            => $newAccount?->id,
+                'notes'                 => $request->notes,
+            ]);
+
+            $purchase->items()->delete();
+            foreach ($itemsData as $item) {
+                DistributorPurchaseItem::create([
+                    'distributor_purchase_id' => $purchase->id,
+                    'product_id'              => $item['product_id'],
+                    'variant_id'              => $item['variant_id'],
+                    'qty'                     => $item['qty'],
+                    'unit_price'              => $item['unit_price'],
+                    'discount_percent'        => $item['discount_percent'],
+                    'discount'                => $item['discount'],
+                    'subtotal'                => $item['subtotal'],
+                ]);
+            }
+
+            // 5. Post updated purchase & payment to vendor ledger
+            $runningBalance = round((float) $newVendor->current_balance + $grandTotal, 2);
+            DistributorVendorLedger::create([
+                'distributor_id'        => $distributor->id,
+                'distributor_vendor_id' => $newVendor->id,
+                'date'                  => $request->purchase_date,
+                'type'                  => 'purchase',
+                'reference_no'          => $purchase->invoice_no,
+                'description'           => "Updated vendor purchase #{$purchase->invoice_no} (" . count($itemsData) . " items)",
+                'debit'                 => 0,
+                'credit'                => $grandTotal,
+                'balance'               => $runningBalance,
+                'created_by'            => Auth::id(),
+            ]);
+
+            if ($paidAmount > 0 && $newAccount) {
+                $newAccount->refresh();
+                $runningBalance = round($runningBalance - $paidAmount, 2);
+                DistributorVendorLedger::create([
+                    'distributor_id'        => $distributor->id,
+                    'distributor_vendor_id' => $newVendor->id,
+                    'date'                  => $request->purchase_date,
+                    'type'                  => 'payment',
+                    'reference_no'          => $purchase->invoice_no,
+                    'account_id'            => $newAccount->id,
+                    'description'           => "Updated payment for purchase #{$purchase->invoice_no} via {$newAccount->title}",
+                    'debit'                 => $paidAmount,
+                    'credit'                => 0,
+                    'balance'               => $runningBalance,
+                    'created_by'            => Auth::id(),
+                ]);
+
+                $newAccount->adjustBalance(-$paidAmount, [
+                    'reference_type' => 'Distributor Vendor Purchase',
+                    'reference_no'   => $purchase->invoice_no,
+                    'reference_id'   => $purchase->id,
+                    'description'    => "Updated purchase #{$purchase->invoice_no} from {$newVendor->name}",
+                ]);
+            }
+
+            $newVendor->update(['current_balance' => $runningBalance]);
+
+            DB::commit();
+            return redirect()->route('distributor.purchases.show', $purchase->id)
+                ->with('success', "Vendor Purchase #{$purchase->invoice_no} updated successfully!");
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->withInput()->with('error', 'Error updating vendor purchase: ' . $e->getMessage());
+        }
     }
 
     /**

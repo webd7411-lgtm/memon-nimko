@@ -83,11 +83,12 @@
                 <table class="table align-middle mb-0" id="purchaseItemsTable">
                     <thead style="background: #f8fafc; font-size: 0.78rem; text-transform: uppercase; color: #475569;">
                         <tr>
-                            <th class="ps-3" style="width: 30%;">Product</th>
-                            <th style="width: 18%;">Variant</th>
-                            <th style="width: 12%;">Qty</th>
+                            <th class="ps-3" style="width: 26%;">Product</th>
+                            <th style="width: 15%;">Variant</th>
+                            <th style="width: 10%;">Qty</th>
                             <th style="width: 14%;">Unit Price (Rs.)</th>
-                            <th style="width: 12%;">Disc / Unit</th>
+                            <th style="width: 10%;">Disc %</th>
+                            <th style="width: 11%;">Disc / Unit</th>
                             <th class="text-end" style="width: 10%;">Line Total</th>
                             <th class="text-center pe-3" style="width: 4%;"></th>
                         </tr>
@@ -98,8 +99,11 @@
                                 <select name="product_id[]" class="form-select product-select" onchange="onProductSelect(this)" required>
                                     <option value="">-- Choose Product --</option>
                                     @foreach($products as $prod)
+                                    @php
+                                        $defaultCost = (float) ($prod->defaultVariant?->cost_price ?? $prod->variants->first()?->cost_price ?? 0);
+                                    @endphp
                                     <option value="{{ $prod->id }}"
-                                            data-price="{{ (float)($prod->wholesale_price ?? $prod->price ?? 0) }}"
+                                            data-price="{{ $defaultCost }}"
                                             data-variants='@json($prod->variants)'>
                                         {{ $prod->item_name }}
                                     </option>
@@ -112,13 +116,16 @@
                                 </select>
                             </td>
                             <td>
-                                <input type="number" step="0.01" min="0.01" name="qty[]" class="form-control qty-input" value="1" oninput="recalcTotals()" required>
+                                <input type="number" step="0.01" min="0.01" name="qty[]" class="form-control qty-input" value="1" onfocus="this.select()" oninput="recalcTotals()" required>
                             </td>
                             <td>
-                                <input type="number" step="0.01" min="0" name="unit_price[]" class="form-control price-input" value="0" oninput="recalcTotals()" required>
+                                <input type="number" step="0.01" min="0" name="unit_price[]" class="form-control price-input" value="0" onfocus="this.select()" oninput="onPriceInput(this)" required>
                             </td>
                             <td>
-                                <input type="number" step="0.01" min="0" name="item_discount[]" class="form-control disc-input" value="0" oninput="recalcTotals()">
+                                <input type="number" step="0.01" min="0" max="100" name="item_discount_pct[]" class="form-control disc-pct-input" value="0" onfocus="this.select()" oninput="onDiscPctInput(this)" placeholder="%">
+                            </td>
+                            <td>
+                                <input type="number" step="0.01" min="0" name="item_discount[]" class="form-control disc-input" value="0" onfocus="this.select()" oninput="onDiscRsInput(this)">
                             </td>
                             <td class="text-end fw-bold line-total">0.00</td>
                             <td class="text-center pe-3">
@@ -222,9 +229,13 @@
                     <label class="form-label fw-semibold small">Company Name</label>
                     <input type="text" id="qvCompany" class="form-control">
                 </div>
-                <div class="mb-0">
+                <div class="mb-3">
                     <label class="form-label fw-semibold small">Phone</label>
                     <input type="text" id="qvPhone" class="form-control">
+                </div>
+                <div class="mb-0">
+                    <label class="form-label fw-semibold small">Opening Balance (Rs.)</label>
+                    <input type="number" step="0.01" min="0" id="qvOpeningBalance" class="form-control" value="0" onfocus="this.select()">
                 </div>
             </div>
             <div class="modal-footer border-top">
@@ -261,11 +272,9 @@ function removePurchaseRow(btn) {
 function onProductSelect(select) {
     const row = select.closest('tr');
     const opt = select.options[select.selectedIndex];
-    const price = parseFloat(opt.getAttribute('data-price') || 0);
     const variantsRaw = opt.getAttribute('data-variants');
     const variantSelect = row.querySelector('.variant-select');
 
-    row.querySelector('.price-input').value = price.toFixed(2);
     variantSelect.innerHTML = '<option value="">Default</option>';
 
     if (variantsRaw) {
@@ -275,17 +284,12 @@ function onProductSelect(select) {
                 const o = document.createElement('option');
                 o.value = v.id;
                 o.textContent = v.variant_name || v.name || ('Variant #' + v.id);
-                const vPrice = parseFloat(v.wholesale_price || v.price || 0);
-                if (vPrice > 0) {
-                    o.setAttribute('data-price', vPrice);
-                }
                 variantSelect.appendChild(o);
             });
 
             // Auto-select if product has only 1 variant
             if (variants.length === 1) {
                 variantSelect.value = String(variants[0].id);
-                onVariantSelect(variantSelect);
             }
         } catch (e) {}
     }
@@ -293,12 +297,32 @@ function onProductSelect(select) {
 }
 
 function onVariantSelect(select) {
-    const row = select.closest('tr');
-    const opt = select.options[select.selectedIndex];
-    const vPrice = parseFloat(opt ? (opt.getAttribute('data-price') || 0) : 0);
-    if (vPrice > 0) {
-        row.querySelector('.price-input').value = vPrice.toFixed(2);
+    recalcTotals();
+}
+
+function onPriceInput(input) {
+    const row = input.closest('tr');
+    const price = parseFloat(input.value || 0);
+    const pct = parseFloat(row.querySelector('.disc-pct-input').value || 0);
+    if (pct > 0) {
+        row.querySelector('.disc-input').value = ((price * pct) / 100).toFixed(2);
     }
+    recalcTotals();
+}
+
+function onDiscPctInput(input) {
+    const row = input.closest('tr');
+    const price = parseFloat(row.querySelector('.price-input').value || 0);
+    const pct = Math.min(100, Math.max(0, parseFloat(input.value || 0)));
+    row.querySelector('.disc-input').value = ((price * pct) / 100).toFixed(2);
+    recalcTotals();
+}
+
+function onDiscRsInput(input) {
+    const row = input.closest('tr');
+    const price = parseFloat(row.querySelector('.price-input').value || 0);
+    const disc = Math.max(0, parseFloat(input.value || 0));
+    row.querySelector('.disc-pct-input').value = price > 0 ? ((disc / price) * 100).toFixed(2) : '0';
     recalcTotals();
 }
 
@@ -376,7 +400,7 @@ function saveQuickVendor() {
             name: name,
             company_name: document.getElementById('qvCompany').value.trim(),
             phone: document.getElementById('qvPhone').value.trim(),
-            opening_balance: 0
+            opening_balance: parseFloat(document.getElementById('qvOpeningBalance').value || 0)
         })
     })
     .then(r => r.json())
@@ -388,14 +412,16 @@ function saveQuickVendor() {
         }
         const sel = document.getElementById('vendorSelect');
         const opt = document.createElement('option');
+        const bal = parseFloat(data.vendor.current_balance || 0).toFixed(2);
         opt.value = data.vendor.id;
-        opt.textContent = data.vendor.name + (data.vendor.company_name ? ' (' + data.vendor.company_name + ')' : '') + ' — Bal: Rs. 0.00';
+        opt.textContent = data.vendor.name + (data.vendor.company_name ? ' (' + data.vendor.company_name + ')' : '') + ' — Bal: Rs. ' + bal;
         opt.selected = true;
         sel.appendChild(opt);
 
         document.getElementById('qvName').value = '';
         document.getElementById('qvCompany').value = '';
         document.getElementById('qvPhone').value = '';
+        document.getElementById('qvOpeningBalance').value = '0';
         bootstrap.Modal.getInstance(document.getElementById('quickVendorModal')).hide();
     })
     .catch(() => {

@@ -18,6 +18,9 @@
             <h4 class="mb-0 mt-1 fw-bold text-white">Vendor Purchase Invoice</h4>
         </div>
         <div class="d-flex gap-2">
+            <a href="{{ route('distributor.purchases.edit', $purchase->id) }}" class="btn btn-outline-light btn-sm rounded-pill px-3">
+                <i class="fas fa-edit me-1"></i> Edit
+            </a>
             <button onclick="window.print()" class="btn btn-outline-light btn-sm rounded-pill px-3">
                 <i class="fas fa-print me-1"></i> Print
             </button>
@@ -59,6 +62,7 @@
                         <th>Variant</th>
                         <th class="text-end">Qty</th>
                         <th class="text-end">Unit Price</th>
+                        <th class="text-end">Disc %</th>
                         <th class="text-end">Disc / Unit</th>
                         <th class="text-end">Subtotal</th>
                     </tr>
@@ -71,6 +75,7 @@
                         <td>{{ $item->variant->variant_name ?? $item->variant->name ?? 'Default' }}</td>
                         <td class="text-end">{{ number_format($item->qty, 2) }}</td>
                         <td class="text-end">Rs. {{ number_format($item->unit_price, 2) }}</td>
+                        <td class="text-end">{{ number_format($item->discount_percent ?? 0, 2) }}%</td>
                         <td class="text-end">Rs. {{ number_format($item->discount, 2) }}</td>
                         <td class="text-end fw-bold">Rs. {{ number_format($item->subtotal, 2) }}</td>
                     </tr>

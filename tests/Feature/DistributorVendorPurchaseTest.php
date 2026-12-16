@@ -286,4 +286,122 @@ class DistributorVendorPurchaseTest extends TestCase
         $this->get(route('distributor.purchases.create'))->assertRedirect(route('distributor.booker.create'));
         $this->get(route('distributor.vendors.index'))->assertRedirect(route('distributor.booker.create'));
     }
+
+    public function test_distributor_can_edit_existing_purchase_rate_qty_and_payment(): void
+    {
+        $this->actingAs($this->distUser);
+
+        $vendor = DistributorVendor::create([
+            'distributor_id' => $this->distributor->id,
+            'name'           => 'Editable Purchase Vendor',
+            'status'         => 'active',
+        ]);
+
+        // Initial purchase: 10 qty @ Rs 80 = 800, paid 300 from distAccount, due 500
+        $this->post(route('distributor.purchases.store'), [
+            'distributor_vendor_id' => $vendor->id,
+            'purchase_date'         => now()->toDateString(),
+            'product_id'            => [$this->product->id],
+            'qty'                   => [10],
+            'unit_price'            => [80],
+            'payment_type'          => 'partial',
+            'paid_amount'           => 300,
+            'account_id'            => $this->distAccount->id,
+        ])->assertRedirect();
+
+        $purchase = DistributorPurchase::where('distributor_id', $this->distributor->id)->latest('id')->firstOrFail();
+
+        // Edit page loads
+        $this->get(route('distributor.purchases.edit', $purchase->id))->assertStatus(200);
+
+        // Update purchase: 12 qty @ Rs 75 = 900, paid 500 from distAccount, due 400
+        $this->post(route('distributor.purchases.update', $purchase->id), [
+            'distributor_vendor_id' => $vendor->id,
+            'purchase_date'         => now()->toDateString(),
+            'product_id'            => [$this->product->id],
+            'qty'                   => [12],
+            'unit_price'            => [75],
+            'payment_type'          => 'partial',
+            'paid_amount'           => 500,
+            'account_id'            => $this->distAccount->id,
+        ])->assertRedirect(route('distributor.purchases.show', $purchase->id));
+
+        $purchase->refresh();
+        $this->assertEquals(900.0, $purchase->grand_total);
+        $this->assertEquals(500.0, $purchase->paid_amount);
+        $this->assertEquals(400.0, $purchase->due_amount);
+
+        $stock = DistributorStock::where('distributor_id', $this->distributor->id)
+            ->where('product_id', $this->product->id)
+            ->firstOrFail();
+        $this->assertEquals(12.0, (float) $stock->qty);
+
+        $vendor->refresh();
+        $this->assertEquals(400.0, (float) $vendor->current_balance);
+
+        $this->distAccount->refresh();
+        $this->assertEquals(49500.0, (float) $this->distAccount->opening_balance); // 50000 - 500
+    }
+
+    public function test_percentage_discount_calculates_per_unit_discount_and_persists(): void
+    {
+        $this->actingAs($this->distUser);
+
+        $vendor = DistributorVendor::create([
+            'distributor_id' => $this->distributor->id,
+            'name'           => 'Pct Discount Vendor',
+            'status'         => 'active',
+        ]);
+
+        // 10 qty @ Rs 1000 with 7% discount (item_discount omitted/0 so backend computes from pct) => 70/unit => 930/unit => 9300 total
+        $this->post(route('distributor.purchases.store'), [
+            'distributor_vendor_id' => $vendor->id,
+            'purchase_date'         => now()->toDateString(),
+            'product_id'            => [$this->product->id],
+            'qty'                   => [10],
+            'unit_price'            => [1000],
+            'item_discount_pct'     => [7],
+            'item_discount'         => [0],
+            'payment_type'          => 'credit',
+        ])->assertRedirect();
+
+        $purchase = DistributorPurchase::where('distributor_id', $this->distributor->id)->latest('id')->firstOrFail();
+        $this->assertEquals(9300.0, $purchase->grand_total);
+        $this->assertDatabaseHas('distributor_purchase_items', [
+            'distributor_purchase_id' => $purchase->id,
+            'discount_percent'        => 7.00,
+            'discount'                => 70.00,
+            'subtotal'                => 9300.00,
+        ]);
+    }
+
+    public function test_distributor_can_add_opening_stock_and_quick_vendor_with_opening_balance(): void
+    {
+        $this->actingAs($this->distUser);
+
+        // Quick Add Vendor with opening balance via JSON
+        $res = $this->postJson(route('distributor.vendors.store'), [
+            'name'            => 'Maaz Diaper Quick',
+            'company_name'    => 'Maaz Plastic Industries',
+            'opening_balance' => 2500,
+        ]);
+        $res->assertStatus(200)->assertJson(['success' => true]);
+        $this->assertEquals(2500.0, (float) $res->json('vendor.current_balance'));
+
+        // Stock page loads & Opening Stock stores into DistributorStock
+        $this->get(route('distributor.stock.index'))->assertStatus(200);
+
+        $this->post(route('distributor.stock.opening'), [
+            'product_id' => $this->product->id,
+            'qty'        => 25,
+            'avg_price'  => 1400,
+        ])->assertRedirect();
+
+        $stock = DistributorStock::where('distributor_id', $this->distributor->id)
+            ->where('product_id', $this->product->id)
+            ->firstOrFail();
+
+        $this->assertEquals(25.0, (float) $stock->qty);
+        $this->assertEquals(1400.0, (float) $stock->avg_price);
+    }
 }

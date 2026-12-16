@@ -12,10 +12,11 @@ class DistributorPurchaseItem extends Model
     protected $guarded = [];
 
     protected $casts = [
-        'qty'        => 'float',
-        'unit_price' => 'float',
-        'discount'   => 'float',
-        'subtotal'   => 'float',
+        'qty'              => 'float',
+        'unit_price'       => 'float',
+        'discount_percent' => 'float',
+        'discount'         => 'float',
+        'subtotal'         => 'float',
     ];
 
     public function purchase()

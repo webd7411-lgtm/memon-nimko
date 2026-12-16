@@ -522,6 +522,7 @@ Route::middleware('auth')->group(function () {
         
         // Stock
         Route::get('/stock', [DistributorPortalController::class, 'myStock'])->name('stock.index');
+        Route::post('/stock/opening', [DistributorPortalController::class, 'storeOpeningStock'])->name('stock.opening');
         
         // Demand Orders (to Super Admin)
         Route::get('/orders', [DistributorPortalController::class, 'myOrders'])->name('orders.index');
@@ -609,6 +610,8 @@ Route::middleware('auth')->group(function () {
         Route::get('/purchases/create', [DistributorPortalController::class, 'createPurchase'])->name('purchases.create');
         Route::post('/purchases/store', [DistributorPortalController::class, 'storePurchase'])->name('purchases.store');
         Route::get('/purchases/{id}', [DistributorPortalController::class, 'showPurchase'])->name('purchases.show');
+        Route::get('/purchases/{id}/edit', [DistributorPortalController::class, 'editPurchase'])->name('purchases.edit');
+        Route::post('/purchases/{id}/update', [DistributorPortalController::class, 'updatePurchase'])->name('purchases.update');
         Route::delete('/purchases/{id}/delete', [DistributorPortalController::class, 'destroyPurchase'])->name('purchases.destroy');
 
         // Distributor Employees (Staff managed by Distributor)
