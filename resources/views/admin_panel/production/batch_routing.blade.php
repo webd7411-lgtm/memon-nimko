@@ -530,6 +530,12 @@
                         title="Add Finishing / Packing Cost">
                   <i class="bi bi-cash-coin"></i> Cost
                 </button>
+                <a href="{{ route('production.batch-routing.batch-slip', ['id' => $b->id, 'autoprint' => 1]) }}"
+                   target="_blank"
+                   class="btn btn-sm btn-outline-dark"
+                   title="Print Container Token / Transfer Slip">
+                  <i class="bi bi-printer"></i>
+                </a>
                 <button type="button"
                         class="btn btn-sm btn-outline-secondary btn-view-history"
                         data-id="{{ $b->id }}"
@@ -584,8 +590,6 @@
                 @endforeach
               </select>
             </div>
-
-            <div class="col-md-6">
 
             <div class="col-md-6">
               <label class="br-filter-label">Quantity to Move (<span id="trUnitLabel">Unit</span>) <span class="text-danger">*</span></label>
@@ -656,11 +660,22 @@
             Moving to <strong>Warehouse</strong> will automatically add this quantity to your Finished Goods Stock.
           </div>
         </div>
-        <div class="modal-footer bg-light" style="border-radius:0 0 12px 12px;">
-          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
-          <button type="submit" class="btn btn-success fw-bold px-4" id="trSubmitBtn">
-            <i class="bi bi-check2-circle me-1"></i> Confirm Move
-          </button>
+        <div class="modal-footer bg-light d-flex justify-content-between align-items-center flex-wrap gap-2" style="border-radius:0 0 12px 12px;">
+          <div>
+            <div class="form-check form-switch mb-0">
+              <input class="form-check-input" type="checkbox" id="trPrintSlip" checked>
+              <label class="form-check-label fw-semibold small text-dark" for="trPrintSlip">
+                <i class="bi bi-printer me-1"></i>Print Container Token / Slip
+              </label>
+            </div>
+            <div class="small text-muted" id="trPrintSlipHint">Will print 1 transfer token to attach to container</div>
+          </div>
+          <div class="d-flex gap-2">
+            <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn btn-success fw-bold px-4" id="trSubmitBtn">
+              <i class="bi bi-check2-circle me-1"></i> Confirm Move
+            </button>
+          </div>
         </div>
       </form>
     </div>
@@ -877,6 +892,22 @@ $(document).ready(function() {
     });
   }
 
+  function updatePrintSlipHint() {
+    const qty = parseInt($('#trContainerQty').val(), 10) || 0;
+    const containerText = $('#trContainerId option:selected').val()
+      ? $('#trContainerId option:selected').text().split('(')[0].trim()
+      : 'container';
+    if (!$('#trPrintSlip').is(':checked')) {
+      $('#trPrintSlipHint').text('Token slip will not auto-print (reprint anytime from table or timeline)');
+    } else if (qty > 1) {
+      $('#trPrintSlipHint').text(`Will print ${qty} tokens (1/${qty} to ${qty}/${qty}) for each ${containerText}`);
+    } else {
+      $('#trPrintSlipHint').text(`Will print 1 transfer token to attach to ${containerText}`);
+    }
+  }
+
+  $('#trContainerQty, #trContainerId, #trPrintSlip').on('input change', updatePrintSlipHint);
+
   // Open Move Stage Modal
   $(document).on('click', '.btn-move-stage', function() {
     const btn = $(this);
@@ -895,6 +926,7 @@ $(document).ready(function() {
     $('#trRemarks').val('');
     $('#trStageCost').val('');
     $('#trCostNotes').val('');
+    updatePrintSlipHint();
     new bootstrap.Modal(document.getElementById('transitionModal')).show();
   });
 
@@ -954,6 +986,8 @@ $(document).ready(function() {
     e.preventDefault();
     const id = $('#trBatchId').val();
     const btn = $('#trSubmitBtn');
+    const shouldPrint = $('#trPrintSlip').is(':checked');
+    let printWin = shouldPrint ? window.open('about:blank', '_blank') : null;
     btn.prop('disabled', true);
 
     $.ajax({
@@ -962,13 +996,36 @@ $(document).ready(function() {
       data: $(this).serialize(),
       success: function(res) {
         if (res.success) {
-          Swal.fire({ icon: 'success', title: 'Updated', text: res.message, timer: 1600, showConfirmButton: false })
-            .then(() => location.reload());
+          if (shouldPrint && res.slip_url) {
+            if (printWin && !printWin.closed) {
+              printWin.location.href = res.slip_url;
+              Swal.fire({ icon: 'success', title: 'Updated', text: res.message, timer: 1600, showConfirmButton: false })
+                .then(() => location.reload());
+            } else {
+              Swal.fire({
+                icon: 'success',
+                title: 'Updated',
+                text: res.message,
+                showCancelButton: true,
+                confirmButtonText: 'Print Token Slip',
+                cancelButtonText: 'Close'
+              }).then((r) => {
+                if (r.isConfirmed) window.open(res.slip_url, '_blank');
+                location.reload();
+              });
+            }
+          } else {
+            if (printWin && !printWin.closed) printWin.close();
+            Swal.fire({ icon: 'success', title: 'Updated', text: res.message, timer: 1600, showConfirmButton: false })
+              .then(() => location.reload());
+          }
         } else {
+          if (printWin && !printWin.closed) printWin.close();
           Swal.fire('Warning', res.message, 'warning');
         }
       },
       error: function(xhr) {
+        if (printWin && !printWin.closed) printWin.close();
         Swal.fire('Error', xhr.responseJSON?.message || 'Failed to update batch stage.', 'error');
       },
       complete: function() { btn.prop('disabled', false); }
@@ -1007,12 +1064,18 @@ $(document).ready(function() {
           const costBadge = l.stage_cost > 0
             ? `<span class="badge bg-info text-dark ms-1">${(l.cost_type || 'stage').toUpperCase()} COST: Rs ${Number(l.stage_cost).toLocaleString()}</span>`
             : '';
+          const slipBtn = (l.is_transfer && l.slip_url)
+            ? `<a href="${l.slip_url}" target="_blank" class="btn btn-xs btn-outline-dark py-0 px-2 ms-2" title="Reprint Transfer Token"><i class="bi bi-printer me-1"></i>Slip</a>`
+            : '';
           html += `
             <div class="br-tl-item">
               <div class="br-tl-dot"></div>
-              <div class="d-flex justify-content-between flex-wrap">
+              <div class="d-flex justify-content-between flex-wrap align-items-center">
                 <div class="fw-bold text-dark">${l.from_stage} &rarr; ${l.to_stage} ${costBadge}</div>
-                <small class="text-muted">${l.moved_at}</small>
+                <div>
+                  <small class="text-muted">${l.moved_at}</small>
+                  ${slipBtn}
+                </div>
               </div>
               <div class="small text-secondary mt-1">
                 Qty: <strong>${l.qty_moved} ${l.unit}</strong>

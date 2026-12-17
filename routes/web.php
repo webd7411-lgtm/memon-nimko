@@ -221,6 +221,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/production/batch-routing/{id}/transition', [BatchRoutingController::class, 'transition'])->name('production.batch-routing.transition')->middleware('permission:Production|Purchase');
     Route::post('/production/batch-routing/{id}/add-cost', [BatchRoutingController::class, 'addCost'])->name('production.batch-routing.add-cost')->middleware('permission:Production|Purchase');
     Route::get('/production/batch-routing/{id}/history', [BatchRoutingController::class, 'history'])->name('production.batch-routing.history')->middleware('permission:Production|Purchase');
+    Route::get('/production/batch-routing/slip/{logId}', [BatchRoutingController::class, 'transferSlip'])->whereNumber('logId')->name('production.batch-routing.slip')->middleware('permission:Production|Purchase');
+    Route::get('/production/batch-routing/{id}/slip', [BatchRoutingController::class, 'batchSlip'])->whereNumber('id')->name('production.batch-routing.batch-slip')->middleware('permission:Production|Purchase');
     Route::get('/production/containers', [BatchRoutingController::class, 'containersList'])->name('production.containers.list')->middleware('permission:Production|Purchase');
     Route::post('/production/containers', [BatchRoutingController::class, 'storeContainer'])->name('production.containers.store')->middleware('permission:Production|Purchase');
     Route::put('/production/containers/{id}', [BatchRoutingController::class, 'updateContainer'])->name('production.containers.update')->middleware('permission:Production|Purchase');

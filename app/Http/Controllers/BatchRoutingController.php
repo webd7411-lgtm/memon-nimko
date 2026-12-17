@@ -13,6 +13,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Milon\Barcode\DNS1D;
 
 class BatchRoutingController extends Controller
 {
@@ -207,7 +208,7 @@ class BatchRoutingController extends Controller
 
                 $batch->save();
 
-                BatchRoutingLog::create([
+                $log = BatchRoutingLog::create([
                     'batch_id'        => $batch->id,
                     'from_stage'      => $fromStage,
                     'to_stage'        => $toStage,
@@ -227,10 +228,12 @@ class BatchRoutingController extends Controller
                 DB::commit();
 
                 return response()->json([
-                    'success' => true,
-                    'message' => $isFullMove
+                    'success'  => true,
+                    'message'  => $isFullMove
                         ? 'Batch moved to Warehouse and stock updated!'
                         : "Partial quantity ({$qtyMoved} {$batch->unit}) moved to Warehouse and stock updated!",
+                    'log_id'   => $log->id,
+                    'slip_url' => route('production.batch-routing.slip', ['logId' => $log->id, 'autoprint' => 1]),
                 ]);
             }
 
@@ -246,7 +249,7 @@ class BatchRoutingController extends Controller
                 }
                 $batch->save();
 
-                BatchRoutingLog::create([
+                $log = BatchRoutingLog::create([
                     'batch_id'        => $batch->id,
                     'from_stage'      => $fromStage,
                     'to_stage'        => $toStage,
@@ -266,8 +269,10 @@ class BatchRoutingController extends Controller
                 DB::commit();
 
                 return response()->json([
-                    'success' => true,
-                    'message' => 'Batch stage updated to ' . $batch->stageLabel($toStage) . '.',
+                    'success'  => true,
+                    'message'  => 'Batch stage updated to ' . $batch->stageLabel($toStage) . '.',
+                    'log_id'   => $log->id,
+                    'slip_url' => route('production.batch-routing.slip', ['logId' => $log->id, 'autoprint' => 1]),
                 ]);
             }
 
@@ -334,7 +339,7 @@ class BatchRoutingController extends Controller
                 'moved_at'        => now(),
             ]);
 
-            BatchRoutingLog::create([
+            $splitLog = BatchRoutingLog::create([
                 'batch_id'        => $splitBatch->id,
                 'from_stage'      => $fromStage,
                 'to_stage'        => $toStage,
@@ -354,8 +359,10 @@ class BatchRoutingController extends Controller
             DB::commit();
 
             return response()->json([
-                'success' => true,
-                'message' => "Split {$qtyMoved} {$batch->unit} into new batch {$splitBatch->batch_no} at " . $splitBatch->stageLabel($toStage) . '.',
+                'success'  => true,
+                'message'  => "Split {$qtyMoved} {$batch->unit} into new batch {$splitBatch->batch_no} at " . $splitBatch->stageLabel($toStage) . '.',
+                'log_id'   => $splitLog->id,
+                'slip_url' => route('production.batch-routing.slip', ['logId' => $splitLog->id, 'autoprint' => 1]),
             ]);
         } catch (\Throwable $e) {
             DB::rollBack();
@@ -505,6 +512,8 @@ class BatchRoutingController extends Controller
                 'remarks'       => $log->remarks,
                 'moved_by'      => $log->mover ? $log->mover->name : 'System',
                 'moved_at'      => $log->moved_at ? $log->moved_at->format('d M Y, h:i A') : '',
+                'is_transfer'   => (float) $log->qty_moved > 0,
+                'slip_url'      => route('production.batch-routing.slip', ['logId' => $log->id, 'autoprint' => 1]),
             ];
         });
 
@@ -528,6 +537,154 @@ class BatchRoutingController extends Controller
             ],
             'logs' => $logs,
         ]);
+    }
+
+    public function transferSlip(Request $request, $logId)
+    {
+        $log = BatchRoutingLog::with([
+            'batch.product.unit',
+            'batch.variant',
+            'batch.productionEntry',
+            'batch.branch',
+            'batch.warehouse',
+            'container',
+            'warehouse',
+            'mover',
+        ])->findOrFail($logId);
+
+        return $this->renderTransferSlip($request, $log, false);
+    }
+
+    public function batchSlip(Request $request, $id)
+    {
+        $batch = ProductionBatch::with([
+            'product.unit',
+            'variant',
+            'productionEntry',
+            'branch',
+            'warehouse',
+            'container',
+            'creator',
+        ])->findOrFail($id);
+
+        $log = BatchRoutingLog::where('batch_id', $batch->id)
+            ->where('qty_moved', '>', 0)
+            ->orderBy('moved_at', 'desc')
+            ->orderBy('id', 'desc')
+            ->first();
+
+        if (!$log) {
+            $log = BatchRoutingLog::where('batch_id', $batch->id)
+                ->orderBy('moved_at', 'desc')
+                ->orderBy('id', 'desc')
+                ->first();
+        }
+
+        if ($log) {
+            return redirect()->route(
+                'production.batch-routing.slip',
+                array_merge(['logId' => $log->id], $request->only(['mode', 'copies', 'layout', 'autoprint']))
+            );
+        }
+
+        $syntheticLog = new BatchRoutingLog([
+            'batch_id'      => $batch->id,
+            'from_stage'    => null,
+            'to_stage'      => $batch->current_stage,
+            'container_id'  => $batch->container_id,
+            'container_qty' => $batch->container_qty,
+            'qty_moved'     => $batch->qty_wip > 0 ? $batch->qty_wip : $batch->qty_total,
+            'warehouse_id'  => $batch->warehouse_id,
+            'remarks'       => $batch->notes,
+            'moved_at'      => $batch->created_at ?? now(),
+        ]);
+        $syntheticLog->setRelation('batch', $batch);
+        $syntheticLog->setRelation('container', $batch->container);
+        $syntheticLog->setRelation('warehouse', $batch->warehouse);
+        $syntheticLog->setRelation('mover', $batch->creator);
+
+        return $this->renderTransferSlip($request, $syntheticLog, true);
+    }
+
+    private function renderTransferSlip(Request $request, BatchRoutingLog $log, bool $isFallbackTag = false)
+    {
+        $batch = $log->batch;
+        $tokenNo = $isFallbackTag
+            ? 'BATCH-TAG'
+            : ('TKN-' . str_pad((string) $log->id, 6, '0', STR_PAD_LEFT));
+        $fromStageName = $log->from_stage ? ProductionStage::nameOf($log->from_stage) : 'Production';
+        $toStageName = ProductionStage::nameOf($log->to_stage);
+        $containerQty = max(0, (int) ($log->container_qty ?? 0));
+
+        $defaultMode = $containerQty > 1 ? 'per_container' : 'single';
+        $mode = in_array($request->query('mode'), ['per_container', 'single'], true)
+            ? $request->query('mode')
+            : $defaultMode;
+        $requestedLayout = $request->query('layout');
+        if ($requestedLayout === 'thermal') {
+            $requestedLayout = 'sticker';
+        }
+        $layout = in_array($requestedLayout, ['sticker', 'mini', 'a4'], true)
+            ? $requestedLayout
+            : 'sticker';
+
+        if ($request->filled('copies')) {
+            $copies = max(1, min(100, (int) $request->query('copies')));
+        } elseif ($mode === 'per_container') {
+            $copies = max(1, min(100, $containerQty ?: 1));
+        } else {
+            $copies = 1;
+        }
+
+        $autoprint = $request->boolean('autoprint');
+        $branch = $batch->branch
+            ?? ($batch->branch_id ? \App\Models\Branch::find($batch->branch_id) : null)
+            ?? \App\Models\Branch::find(active_branch_id())
+            ?? \App\Models\Branch::first();
+
+        $barcodePng = null;
+        try {
+            if (!empty($batch->batch_no)) {
+                $dns1d = new DNS1D();
+                $barcodePng = 'data:image/png;base64,' . $dns1d->getBarcodePNG($batch->batch_no, 'C128', 1.3, 22);
+            }
+        } catch (\Throwable $e) {
+            $barcodePng = null;
+        }
+
+        $unitStr = $batch->unit ? ' ' . $batch->unit : '';
+        $qtyMovedFloat = (float) $log->qty_moved;
+        $formattedQty = rtrim(rtrim(number_format($qtyMovedFloat, 3, '.', ''), '0'), '.');
+        $qtyDisplay = ($formattedQty === '' ? '0' : $formattedQty) . $unitStr;
+
+        $perContainerQtyDisplay = null;
+        if ($copies > 1 && $mode === 'per_container' && $qtyMovedFloat > 0) {
+            $perQty = rtrim(rtrim(number_format(round($qtyMovedFloat / $copies, 3), 3, '.', ''), '0'), '.');
+            $perContainerQtyDisplay = '~' . ($perQty === '' ? '0' : $perQty) . $unitStr;
+        }
+
+        $slipUrlBase = $isFallbackTag
+            ? route('production.batch-routing.batch-slip', ['id' => $batch->id])
+            : route('production.batch-routing.slip', ['logId' => $log->id]);
+
+        return view('admin_panel.production.batch_transfer_slip', compact(
+            'log',
+            'batch',
+            'isFallbackTag',
+            'tokenNo',
+            'fromStageName',
+            'toStageName',
+            'containerQty',
+            'mode',
+            'layout',
+            'copies',
+            'autoprint',
+            'branch',
+            'barcodePng',
+            'qtyDisplay',
+            'perContainerQtyDisplay',
+            'slipUrlBase'
+        ));
     }
 
     // ══════════ CUSTOM CONTAINERS MODAL CRUD ══════════
