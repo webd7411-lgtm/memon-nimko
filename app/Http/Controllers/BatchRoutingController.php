@@ -6,6 +6,7 @@ use App\Models\BatchContainer;
 use App\Models\BatchRoutingLog;
 use App\Models\Product;
 use App\Models\ProductionBatch;
+use App\Models\ProductionMachine;
 use App\Models\ProductionStage;
 use App\Models\Stock;
 use App\Models\Warehouse;
@@ -53,6 +54,7 @@ class BatchRoutingController extends Controller
             'product.unit',
             'variant',
             'container',
+            'machine',
             'warehouse',
             'productionEntry',
             'creator',
@@ -68,6 +70,10 @@ class BatchRoutingController extends Controller
 
         if ($request->filled('container_id')) {
             $query->where('container_id', $request->container_id);
+        }
+
+        if ($request->filled('machine_id')) {
+            $query->where('machine_id', $request->machine_id);
         }
 
         if ($request->filled('product_id')) {
@@ -87,7 +93,8 @@ class BatchRoutingController extends Controller
             $query->where(function ($q) use ($s) {
                 $q->where('batch_no', 'like', "%{$s}%")
                   ->orWhereHas('product', fn($pq) => $pq->where('item_name', 'like', "%{$s}%"))
-                  ->orWhereHas('container', fn($cq) => $cq->where('name', 'like', "%{$s}%"));
+                  ->orWhereHas('container', fn($cq) => $cq->where('name', 'like', "%{$s}%"))
+                  ->orWhereHas('machine', fn($mq) => $mq->where('name', 'like', "%{$s}%"));
             });
         }
 
@@ -98,6 +105,12 @@ class BatchRoutingController extends Controller
 
         $containers = BatchContainer::orderBy('name')->get();
         $activeContainers = BatchContainer::active()->orderBy('name')->get();
+        $machineQuery = ProductionMachine::query();
+        if (!is_all_branches()) {
+            $machineQuery->where('branch_id', active_branch_id());
+        }
+        $machines = (clone $machineQuery)->orderBy('name')->get();
+        $activeMachines = (clone $machineQuery)->active()->orderBy('name')->get();
         $warehouses = Warehouse::orderBy('warehouse_name')->get();
         $products = Product::orderBy('item_name')->get();
 
@@ -107,6 +120,8 @@ class BatchRoutingController extends Controller
             'stageStats',
             'containers',
             'activeContainers',
+            'machines',
+            'activeMachines',
             'warehouses',
             'products'
         ));
@@ -115,15 +130,19 @@ class BatchRoutingController extends Controller
     public function transition(Request $request, $id)
     {
         $request->validate([
-            'to_stage'      => ['required', 'string', Rule::in(ProductionStage::ordered(true)->pluck('code')->all())],
-            'qty_moved'     => 'required|numeric|min:0.001',
-            'container_id'  => 'nullable|exists:batch_containers,id',
-            'container_qty' => 'nullable|integer|min:1',
-            'warehouse_id'  => 'nullable|exists:warehouses,id',
-            'stage_cost'    => 'nullable|numeric|min:0',
-            'cost_type'     => 'nullable|in:finishing,packing,other',
-            'cost_notes'    => 'nullable|string|max:255',
-            'remarks'       => 'nullable|string|max:500',
+            'to_stage'                => ['required', 'string', Rule::in(ProductionStage::ordered(true)->pluck('code')->all())],
+            'qty_moved'               => 'required|numeric|min:0.001',
+            'container_id'            => 'nullable|exists:batch_containers,id',
+            'container_qty'           => 'nullable|integer|min:1',
+            'machine_id'              => 'nullable|string',
+            'warehouse_id'            => 'nullable|exists:warehouses,id',
+            'stage_cost'              => 'nullable|numeric|min:0',
+            'cost_type'               => 'nullable|in:finishing,packing,other',
+            'cost_notes'              => 'nullable|string|max:255',
+            'remarks'                 => 'nullable|string|max:500',
+            'packet_breakdown'        => 'nullable|array',
+            'packet_breakdown.*.bags' => 'required_with:packet_breakdown|integer|min:1|max:200',
+            'packet_breakdown.*.qty'  => 'required_with:packet_breakdown|numeric|min:0.001',
         ]);
 
         try {
@@ -152,10 +171,70 @@ class BatchRoutingController extends Controller
             $toStage = $request->to_stage;
             $containerId = $request->filled('container_id') ? (int) $request->container_id : $batch->container_id;
             $containerQty = $request->filled('container_qty') ? (int) $request->container_qty : $batch->container_qty;
+
+            $requestedMachine = $request->input('machine_id');
+            if ($requestedMachine === 'none') {
+                $machineId = null;
+            } elseif ($request->filled('machine_id')) {
+                $machineId = (int) $requestedMachine;
+                if (!ProductionMachine::where('id', $machineId)->exists()) {
+                    DB::rollBack();
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Selected machine was not found.',
+                    ], 422);
+                }
+            } else {
+                $machineId = $batch->machine_id;
+            }
+
             $targetWarehouseId = $request->filled('warehouse_id') ? (int) $request->warehouse_id : $batch->warehouse_id;
             $stageCost = round((float) ($request->input('stage_cost', 0) ?? 0), 2);
             $costType = $request->input('cost_type') ?: $this->inferCostType($fromStage, $toStage);
             $costNotes = $request->filled('cost_notes') ? trim($request->cost_notes) : null;
+
+            $packetBreakdown = [];
+            if (is_array($request->input('packet_breakdown'))) {
+                foreach ($request->input('packet_breakdown') as $row) {
+                    $bags = (int) ($row['bags'] ?? 0);
+                    $pQty = round((float) ($row['qty'] ?? 0), 3);
+                    if ($bags >= 1 && $pQty > 0) {
+                        $packetBreakdown[] = [
+                            'bags' => $bags,
+                            'qty'  => $pQty,
+                        ];
+                    }
+                }
+            }
+
+            if (!empty($packetBreakdown)) {
+                $totalBags = array_sum(array_column($packetBreakdown, 'bags'));
+                if ($totalBags > 200) {
+                    DB::rollBack();
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Maximum 200 packet stickers allowed per transfer.',
+                    ], 422);
+                }
+
+                $breakdownTotal = 0.0;
+                foreach ($packetBreakdown as $row) {
+                    $breakdownTotal += $row['bags'] * $row['qty'];
+                }
+                $breakdownTotal = round($breakdownTotal, 3);
+
+                if (abs($breakdownTotal - round($qtyMoved, 3)) > 0.01) {
+                    DB::rollBack();
+                    return response()->json([
+                        'success' => false,
+                        'message' => "Packet breakdown total ({$breakdownTotal}) must equal quantity to move ({$qtyMoved}).",
+                    ], 422);
+                }
+
+                if (empty($containerQty)) {
+                    $containerQty = $totalBags;
+                }
+            }
 
             if (ProductionStage::isFinalCode($toStage)) {
                 if ($isFullMove) {
@@ -204,25 +283,28 @@ class BatchRoutingController extends Controller
                     $batch->qty_wip = 0;
                     $batch->current_stage = $toStage;
                     $batch->status = 'completed';
+                    $batch->machine_id = null;
                 }
 
                 $batch->save();
 
                 $log = BatchRoutingLog::create([
-                    'batch_id'        => $batch->id,
-                    'from_stage'      => $fromStage,
-                    'to_stage'        => $toStage,
-                    'container_id'    => $containerId,
-                    'container_qty'   => $containerQty,
-                    'qty_moved'       => $qtyMoved,
-                    'stock_qty_moved' => $stockQtyToAdd,
-                    'warehouse_id'    => $targetWarehouseId,
-                    'cost_type'       => $stageCost > 0 ? $costType : null,
-                    'stage_cost'      => $stageCost,
-                    'cost_notes'      => $costNotes,
-                    'remarks'         => $request->remarks ?: ($isFullMove ? 'Full batch moved to Warehouse' : 'Partial batch moved to Warehouse'),
-                    'moved_by'        => Auth::id(),
-                    'moved_at'        => now(),
+                    'batch_id'         => $batch->id,
+                    'from_stage'       => $fromStage,
+                    'to_stage'         => $toStage,
+                    'container_id'     => $containerId,
+                    'container_qty'    => $containerQty,
+                    'machine_id'       => $machineId,
+                    'packet_breakdown' => !empty($packetBreakdown) ? $packetBreakdown : null,
+                    'qty_moved'        => $qtyMoved,
+                    'stock_qty_moved'  => $stockQtyToAdd,
+                    'warehouse_id'     => $targetWarehouseId,
+                    'cost_type'        => $stageCost > 0 ? $costType : null,
+                    'stage_cost'       => $stageCost,
+                    'cost_notes'       => $costNotes,
+                    'remarks'          => $request->remarks ?: ($isFullMove ? 'Full batch moved to Warehouse' : 'Partial batch moved to Warehouse'),
+                    'moved_by'         => Auth::id(),
+                    'moved_at'         => now(),
                 ]);
 
                 DB::commit();
@@ -242,6 +324,7 @@ class BatchRoutingController extends Controller
                 $batch->current_stage = $toStage;
                 $batch->container_id = $containerId;
                 $batch->container_qty = $containerQty;
+                $batch->machine_id = $machineId;
                 $batch->warehouse_id = $targetWarehouseId;
                 if ($stageCost > 0) {
                     $this->applyStageCost($batch, $stageCost, $costType);
@@ -250,20 +333,22 @@ class BatchRoutingController extends Controller
                 $batch->save();
 
                 $log = BatchRoutingLog::create([
-                    'batch_id'        => $batch->id,
-                    'from_stage'      => $fromStage,
-                    'to_stage'        => $toStage,
-                    'container_id'    => $containerId,
-                    'container_qty'   => $containerQty,
-                    'qty_moved'       => $qtyMoved,
-                    'stock_qty_moved' => 0,
-                    'warehouse_id'    => $targetWarehouseId,
-                    'cost_type'       => $stageCost > 0 ? $costType : null,
-                    'stage_cost'      => $stageCost,
-                    'cost_notes'      => $costNotes,
-                    'remarks'         => $request->remarks,
-                    'moved_by'        => Auth::id(),
-                    'moved_at'        => now(),
+                    'batch_id'         => $batch->id,
+                    'from_stage'       => $fromStage,
+                    'to_stage'         => $toStage,
+                    'container_id'     => $containerId,
+                    'container_qty'    => $containerQty,
+                    'machine_id'       => $machineId,
+                    'packet_breakdown' => !empty($packetBreakdown) ? $packetBreakdown : null,
+                    'qty_moved'        => $qtyMoved,
+                    'stock_qty_moved'  => 0,
+                    'warehouse_id'     => $targetWarehouseId,
+                    'cost_type'        => $stageCost > 0 ? $costType : null,
+                    'stage_cost'       => $stageCost,
+                    'cost_notes'       => $costNotes,
+                    'remarks'          => $request->remarks,
+                    'moved_by'         => Auth::id(),
+                    'moved_at'         => now(),
                 ]);
 
                 DB::commit();
@@ -296,6 +381,7 @@ class BatchRoutingController extends Controller
                 'branch_id'                => $batch->branch_id,
                 'production_entry_id'      => $batch->production_entry_id,
                 'production_entry_item_id' => $batch->production_entry_item_id,
+                'parent_batch_id'          => $batch->id,
                 'batch_no'                 => ProductionBatch::generateBatchNo(),
                 'product_id'               => $batch->product_id,
                 'variant_id'               => $batch->variant_id,
@@ -314,6 +400,7 @@ class BatchRoutingController extends Controller
                 'current_stage'            => $toStage,
                 'container_id'             => $containerId,
                 'container_qty'            => $containerQty,
+                'machine_id'               => $machineId,
                 'status'                   => 'in_progress',
                 'notes'                    => 'Split from ' . $batch->batch_no . ($request->remarks ? ' — ' . $request->remarks : ''),
                 'created_by'               => Auth::id(),
@@ -340,20 +427,22 @@ class BatchRoutingController extends Controller
             ]);
 
             $splitLog = BatchRoutingLog::create([
-                'batch_id'        => $splitBatch->id,
-                'from_stage'      => $fromStage,
-                'to_stage'        => $toStage,
-                'container_id'    => $containerId,
-                'container_qty'   => $containerQty,
-                'qty_moved'       => $qtyMoved,
-                'stock_qty_moved' => 0,
-                'warehouse_id'    => $targetWarehouseId,
-                'cost_type'       => $stageCost > 0 ? $costType : null,
-                'stage_cost'      => $stageCost,
-                'cost_notes'      => $costNotes,
-                'remarks'         => 'Split from ' . $batch->batch_no . ($request->remarks ? ' — ' . $request->remarks : ''),
-                'moved_by'        => Auth::id(),
-                'moved_at'        => now(),
+                'batch_id'         => $splitBatch->id,
+                'from_stage'       => $fromStage,
+                'to_stage'         => $toStage,
+                'container_id'     => $containerId,
+                'container_qty'    => $containerQty,
+                'machine_id'       => $machineId,
+                'packet_breakdown' => !empty($packetBreakdown) ? $packetBreakdown : null,
+                'qty_moved'        => $qtyMoved,
+                'stock_qty_moved'  => 0,
+                'warehouse_id'     => $targetWarehouseId,
+                'cost_type'        => $stageCost > 0 ? $costType : null,
+                'stage_cost'       => $stageCost,
+                'cost_notes'       => $costNotes,
+                'remarks'          => 'Split from ' . $batch->batch_no . ($request->remarks ? ' — ' . $request->remarks : ''),
+                'moved_by'         => Auth::id(),
+                'moved_at'         => now(),
             ]);
 
             DB::commit();
@@ -485,58 +574,186 @@ class BatchRoutingController extends Controller
 
     public function history($id)
     {
-        $batch = ProductionBatch::with([
-            'product',
-            'variant',
-            'container',
-            'warehouse',
-            'logs.container',
-            'logs.warehouse',
-            'logs.mover',
-        ])->findOrFail($id);
-
-        $logs = $batch->logs->map(function ($log) use ($batch) {
-            return [
-                'id'            => $log->id,
-                'from_stage'    => $log->from_stage ? $batch->stageLabel($log->from_stage) : 'Production Start',
-                'to_stage'      => $batch->stageLabel($log->to_stage),
-                'to_stage_key'  => $log->to_stage,
-                'container'     => $log->container ? $log->container->name : '—',
-                'container_qty' => $log->container_qty,
-                'qty_moved'     => $log->qty_moved,
-                'unit'          => $batch->unit,
-                'warehouse'     => $log->warehouse ? $log->warehouse->warehouse_name : '—',
-                'cost_type'     => $log->cost_type,
-                'stage_cost'    => (float)$log->stage_cost,
-                'cost_notes'    => $log->cost_notes,
-                'remarks'       => $log->remarks,
-                'moved_by'      => $log->mover ? $log->mover->name : 'System',
-                'moved_at'      => $log->moved_at ? $log->moved_at->format('d M Y, h:i A') : '',
-                'is_transfer'   => (float) $log->qty_moved > 0,
-                'slip_url'      => route('production.batch-routing.slip', ['logId' => $log->id, 'autoprint' => 1]),
-            ];
-        });
+        $batch = ProductionBatch::findOrFail($id);
 
         return response()->json([
             'success' => true,
-            'batch'   => [
-                'batch_no'      => $batch->batch_no,
-                'product'       => ($batch->product->item_name ?? 'Unknown') . ($batch->variant ? ' - ' . ($batch->variant->size_label ?: $batch->variant->variant_name) : ''),
-                'produced_date' => $batch->produced_date ? $batch->produced_date->format('d M Y') : '',
-                'qty_total'     => $batch->qty_total,
-                'qty_wip'       => $batch->qty_wip,
-                'qty_warehouse' => $batch->qty_warehouse,
-                'unit'          => $batch->unit,
-                'current_stage' => $batch->stageLabel(),
-                'container'          => $batch->container ? $batch->container->name : '—',
-                'container_qty'      => $batch->container_qty,
-                'finishing_cost'     => (float)$batch->finishing_cost,
-                'packing_cost'       => (float)$batch->packing_cost,
-                'other_routing_cost' => (float)$batch->other_routing_cost,
-                'total_routing_cost' => (float)$batch->total_routing_cost,
-            ],
-            'logs' => $logs,
+        ] + $this->buildBatchTracePayload($batch));
+    }
+
+    public function trace(Request $request)
+    {
+        $code = trim((string) $request->query('code', ''));
+        if ($code === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Please enter or scan a Badge / Batch Number.',
+            ], 422);
+        }
+
+        $batchQuery = ProductionBatch::query();
+        if (!is_all_branches()) {
+            $batchQuery->where('branch_id', active_branch_id());
+        }
+
+        // 1. Exact batch_no (case-insensitive)
+        $batch = (clone $batchQuery)
+            ->whereRaw('LOWER(batch_no) = ?', [strtolower($code)])
+            ->first();
+
+        // 2. Token number e.g. TKN-000042
+        if (!$batch && preg_match('/^TKN-(\d+)$/i', $code, $m)) {
+            $log = BatchRoutingLog::with('batch')->find((int) $m[1]);
+            if ($log && $log->batch) {
+                if (is_all_branches() || (int) $log->batch->branch_id === active_branch_id()) {
+                    $batch = $log->batch;
+                }
+            }
+        }
+
+        // 3. Partial batch_no match (latest first)
+        if (!$batch) {
+            $batch = (clone $batchQuery)
+                ->where('batch_no', 'like', '%' . $code . '%')
+                ->orderByDesc('id')
+                ->first();
+        }
+
+        if (!$batch) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No batch / badge number found matching "' . $code . '".',
+            ], 404);
+        }
+
+        return response()->json([
+            'success' => true,
+        ] + $this->buildBatchTracePayload($batch));
+    }
+
+    private function buildBatchTracePayload(ProductionBatch $batch): array
+    {
+        $batch->load([
+            'product.unit',
+            'variant',
+            'container',
+            'machine',
+            'warehouse',
+            'productionEntry.creator',
+            'productionEntry.warehouse',
+            'creator',
+            'logs.container',
+            'logs.machine',
+            'logs.warehouse',
+            'logs.mover',
+            'parentBatch',
+            'childBatches',
         ]);
+
+        $formatLogs = function ($logsCollection, ProductionBatch $ownerBatch) {
+            return $logsCollection->map(function ($log) use ($ownerBatch) {
+                $unitStr = (string) ($ownerBatch->unit ?? '');
+                return [
+                    'id'               => $log->id,
+                    'batch_no'         => $ownerBatch->batch_no,
+                    'from_stage'       => $log->from_stage ? $ownerBatch->stageLabel($log->from_stage) : 'Production Start',
+                    'to_stage'         => $ownerBatch->stageLabel($log->to_stage),
+                    'to_stage_key'     => $log->to_stage,
+                    'container'        => $log->container ? $log->container->name : '—',
+                    'container_qty'    => $log->container_qty,
+                    'machine'          => $log->machine ? $log->machine->name : '—',
+                    'qty_moved'        => $log->qty_moved,
+                    'unit'             => $ownerBatch->unit,
+                    'warehouse'        => $log->warehouse ? $log->warehouse->warehouse_name : '—',
+                    'cost_type'        => $log->cost_type,
+                    'stage_cost'       => (float) $log->stage_cost,
+                    'cost_notes'       => $log->cost_notes,
+                    'remarks'          => $log->remarks,
+                    'moved_by'         => $log->mover ? $log->mover->name : 'System',
+                    'moved_at'         => $log->moved_at ? $log->moved_at->format('d M Y, h:i A') : '',
+                    'is_transfer'      => (float) $log->qty_moved > 0,
+                    'packet_breakdown' => $log->packet_breakdown,
+                    'packet_summary'   => $log->packetBreakdownSummary($unitStr),
+                    'slip_url'         => route('production.batch-routing.slip', ['logId' => $log->id, 'autoprint' => 1]),
+                ];
+            })->values();
+        };
+
+        $logs = $formatLogs($batch->logs, $batch);
+
+        // Walk ancestor chain (up to 10 hops; includes legacy "Split from BATCH-..." fallback)
+        $parentLogs = [];
+        $immediateParentNo = $batch->parentBatch ? $batch->parentBatch->batch_no : null;
+        $visitedIds = [$batch->id => true];
+        $current = $batch;
+        for ($hop = 0; $hop < 10; $hop++) {
+            $ancestor = $current->parentBatch;
+            if (!$ancestor && !empty($current->notes) && preg_match('/Split from\s+(BATCH-[A-Z0-9-]+)/i', $current->notes, $m)) {
+                $ancestor = ProductionBatch::where('batch_no', $m[1])->first();
+                if ($hop === 0 && $ancestor) {
+                    $immediateParentNo = $ancestor->batch_no;
+                }
+            }
+            if (!$ancestor || isset($visitedIds[$ancestor->id])) {
+                break;
+            }
+            $visitedIds[$ancestor->id] = true;
+            $ancestor->load(['logs.container', 'logs.machine', 'logs.warehouse', 'logs.mover', 'parentBatch']);
+            foreach ($formatLogs($ancestor->logs, $ancestor) as $entry) {
+                $parentLogs[] = $entry;
+            }
+            $current = $ancestor;
+        }
+
+        $producedAt = null;
+        if ($batch->productionEntry && $batch->productionEntry->created_at) {
+            $producedAt = $batch->productionEntry->created_at->format('d M Y, h:i A');
+        } elseif ($batch->created_at) {
+            $producedAt = $batch->created_at->format('d M Y, h:i A');
+        }
+
+        $producedBy = $batch->productionEntry && $batch->productionEntry->creator
+            ? $batch->productionEntry->creator->name
+            : ($batch->creator ? $batch->creator->name : 'System');
+
+        $latestTransfer = $batch->logs->first(fn ($l) => (float) $l->qty_moved > 0) ?: $batch->logs->first();
+        $latestSlipUrl = $latestTransfer
+            ? route('production.batch-routing.slip', ['logId' => $latestTransfer->id, 'autoprint' => 1])
+            : route('production.batch-routing.batch-slip', ['id' => $batch->id, 'autoprint' => 1]);
+
+        $varLabel = $batch->variant ? trim((string) ($batch->variant->size_label ?: $batch->variant->variant_name)) : '';
+        $productLabel = ($batch->product->item_name ?? 'Unknown') . ($varLabel !== '' ? ' - ' . $varLabel : '');
+
+        return [
+            'batch' => [
+                'id'                  => $batch->id,
+                'batch_no'            => $batch->batch_no,
+                'product'             => $productLabel,
+                'produced_date'       => $batch->produced_date ? $batch->produced_date->format('d M Y') : '',
+                'produced_at'         => $producedAt,
+                'production_entry_no' => $batch->productionEntry ? $batch->productionEntry->entry_no : null,
+                'produced_by'         => $producedBy,
+                'qty_total'           => $batch->qty_total,
+                'qty_wip'             => $batch->qty_wip,
+                'qty_warehouse'       => $batch->qty_warehouse,
+                'unit'                => $batch->unit,
+                'current_stage'       => $batch->stageLabel(),
+                'status'              => $batch->status,
+                'container'           => $batch->container ? $batch->container->name : '—',
+                'container_qty'       => $batch->container_qty,
+                'machine'             => $batch->machine ? $batch->machine->name : '—',
+                'warehouse'           => $batch->warehouse ? $batch->warehouse->warehouse_name : 'Branch / Default',
+                'finishing_cost'      => (float) $batch->finishing_cost,
+                'packing_cost'        => (float) $batch->packing_cost,
+                'other_routing_cost'  => (float) $batch->other_routing_cost,
+                'total_routing_cost'  => (float) $batch->total_routing_cost,
+                'parent_batch_no'     => $immediateParentNo,
+                'child_batches'       => $batch->childBatches->pluck('batch_no')->values()->all(),
+                'latest_slip_url'     => $latestSlipUrl,
+            ],
+            'logs'        => $logs,
+            'parent_logs' => $parentLogs,
+        ];
     }
 
     public function transferSlip(Request $request, $logId)
@@ -615,8 +832,13 @@ class BatchRoutingController extends Controller
         $fromStageName = $log->from_stage ? ProductionStage::nameOf($log->from_stage) : 'Production';
         $toStageName = ProductionStage::nameOf($log->to_stage);
         $containerQty = max(0, (int) ($log->container_qty ?? 0));
+        $expandedPackets = $log->expandedPackets();
+        $hasPacketBreakdown = count($expandedPackets) > 0;
+        $packetTotalBags = count($expandedPackets);
 
-        $defaultMode = $containerQty > 1 ? 'per_container' : 'single';
+        $defaultMode = ($hasPacketBreakdown ? ($packetTotalBags > 1) : ($containerQty > 1))
+            ? 'per_container'
+            : 'single';
         $mode = in_array($request->query('mode'), ['per_container', 'single'], true)
             ? $request->query('mode')
             : $defaultMode;
@@ -629,9 +851,11 @@ class BatchRoutingController extends Controller
             : 'sticker';
 
         if ($request->filled('copies')) {
-            $copies = max(1, min(100, (int) $request->query('copies')));
+            $copies = max(1, min(200, (int) $request->query('copies')));
         } elseif ($mode === 'per_container') {
-            $copies = max(1, min(100, $containerQty ?: 1));
+            $copies = $hasPacketBreakdown
+                ? max(1, min(200, $packetTotalBags))
+                : max(1, min(200, $containerQty ?: 1));
         } else {
             $copies = 1;
         }
@@ -658,9 +882,55 @@ class BatchRoutingController extends Controller
         $qtyDisplay = ($formattedQty === '' ? '0' : $formattedQty) . $unitStr;
 
         $perContainerQtyDisplay = null;
-        if ($copies > 1 && $mode === 'per_container' && $qtyMovedFloat > 0) {
-            $perQty = rtrim(rtrim(number_format(round($qtyMovedFloat / $copies, 3), 3, '.', ''), '0'), '.');
-            $perContainerQtyDisplay = '~' . ($perQty === '' ? '0' : $perQty) . $unitStr;
+        $stickers = [];
+        if ($hasPacketBreakdown && $mode === 'per_container' && !$request->filled('copies')) {
+            foreach ($expandedPackets as $pkt) {
+                $pQty = rtrim(rtrim(number_format((float) $pkt['qty'], 3, '.', ''), '0'), '.');
+                $stickers[] = [
+                    'index'           => $pkt['index'],
+                    'total'           => $pkt['total'],
+                    'qty_display'     => ($pQty === '' ? '0' : $pQty) . $unitStr,
+                    'is_exact_bag'    => true,
+                    'per_ctn_display' => null,
+                ];
+            }
+            $copies = count($stickers);
+        } elseif ($mode === 'per_container' && $copies > 1 && $qtyMovedFloat > 0) {
+            $base = (int) floor($qtyMovedFloat / $copies);
+            if ($base >= 1) {
+                $lastFloat = round($qtyMovedFloat - ($base * ($copies - 1)), 3);
+                $lastFormatted = rtrim(rtrim(number_format($lastFloat, 3, '.', ''), '0'), '.');
+                for ($i = 1; $i <= $copies; $i++) {
+                    $bagQtyText = ($i < $copies) ? (string) $base : ($lastFormatted === '' ? '0' : $lastFormatted);
+                    $stickers[] = [
+                        'index'           => $i,
+                        'total'           => $copies,
+                        'qty_display'     => $bagQtyText . $unitStr,
+                        'is_exact_bag'    => true,
+                        'per_ctn_display' => null,
+                    ];
+                }
+            } else {
+                for ($i = 1; $i <= $copies; $i++) {
+                    $stickers[] = [
+                        'index'           => $i,
+                        'total'           => $copies,
+                        'qty_display'     => $qtyDisplay,
+                        'is_exact_bag'    => false,
+                        'per_ctn_display' => null,
+                    ];
+                }
+            }
+        } else {
+            for ($i = 1; $i <= $copies; $i++) {
+                $stickers[] = [
+                    'index'           => $i,
+                    'total'           => $copies,
+                    'qty_display'     => $qtyDisplay,
+                    'is_exact_bag'    => false,
+                    'per_ctn_display' => null,
+                ];
+            }
         }
 
         $slipUrlBase = $isFallbackTag
@@ -675,6 +945,9 @@ class BatchRoutingController extends Controller
             'fromStageName',
             'toStageName',
             'containerQty',
+            'hasPacketBreakdown',
+            'packetTotalBags',
+            'stickers',
             'mode',
             'layout',
             'copies',
@@ -933,6 +1206,338 @@ class BatchRoutingController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Stage deleted.',
+        ]);
+    }
+
+    // ══════════ PRODUCTION MACHINES & LIVE WIP BOARD ══════════
+
+    public function machinesBoard(Request $request)
+    {
+        $machineQuery = ProductionMachine::with([
+            'activeBatches' => function ($q) {
+                $q->with(['product.unit', 'variant', 'container', 'warehouse', 'productionEntry']);
+            },
+        ]);
+
+        if (!is_all_branches()) {
+            $machineQuery->where('branch_id', active_branch_id());
+        }
+
+        $machines = $machineQuery->orderBy('name')->get();
+
+        $activeOnly = $machines->where('status', 'active');
+        $runningCount = $activeOnly->filter(fn ($m) => $m->activeBatches->count() > 0)->count();
+        $idleCount = $activeOnly->filter(fn ($m) => $m->activeBatches->count() === 0)->count();
+        $maintenanceCount = $machines->where('status', 'maintenance')->count();
+        $activeBatchTotal = $machines->sum(fn ($m) => $m->activeBatches->count());
+
+        $kpis = [
+            'total_machines'             => $machines->where('status', '!=', 'inactive')->count(),
+            'running_machines'           => $runningCount,
+            'idle_machines'              => $idleCount,
+            'maintenance_machines'       => $maintenanceCount,
+            'active_batches_on_machines' => $activeBatchTotal,
+        ];
+
+        $wipQuery = ProductionBatch::with(['product.unit', 'variant', 'machine', 'container'])
+            ->where('status', 'in_progress')
+            ->where('qty_wip', '>', 0);
+        if (!is_all_branches()) {
+            $wipQuery->where('branch_id', active_branch_id());
+        }
+        $wipBatches = $wipQuery->orderByDesc('produced_date')->orderByDesc('id')->get();
+
+        $stageStats = ProductionStage::ordered(true)->map(function ($stage) {
+            return [
+                'code'   => $stage->code,
+                'name'   => $stage->name,
+                'colour' => $stage->colour ?: '#e2e8f0',
+                'final'  => (bool) $stage->is_final,
+            ];
+        })->values();
+
+        $wipStages = ProductionStage::wipStages();
+        $activeContainers = BatchContainer::active()->orderBy('name')->get();
+        $warehouses = Warehouse::orderBy('warehouse_name')->get();
+        $activeMachines = $machines->where('status', 'active')->values();
+
+        return view('admin_panel.production.machines_board', compact(
+            'machines',
+            'activeMachines',
+            'kpis',
+            'wipBatches',
+            'stageStats',
+            'wipStages',
+            'activeContainers',
+            'warehouses'
+        ));
+    }
+
+    public function machinesList()
+    {
+        $query = ProductionMachine::withCount('activeBatches');
+        if (!is_all_branches()) {
+            $query->where('branch_id', active_branch_id());
+        }
+
+        $machines = $query->orderBy('name')->get()->map(function ($m) {
+            return [
+                'id'                 => $m->id,
+                'name'               => $m->name,
+                'code'               => $m->code,
+                'default_stage_code' => $m->default_stage_code,
+                'default_stage_name' => $m->defaultStageName(),
+                'capacity_note'      => $m->capacity_note,
+                'status'             => $m->status,
+                'notes'              => $m->notes,
+                'active_batch_count' => (int) $m->active_batches_count,
+            ];
+        });
+
+        return response()->json([
+            'success'  => true,
+            'machines' => $machines,
+        ]);
+    }
+
+    public function storeMachine(Request $request)
+    {
+        $request->validate([
+            'name'               => 'required|string|max:120',
+            'code'               => 'nullable|string|max:40',
+            'default_stage_code' => ['nullable', 'string', Rule::in(ProductionStage::ordered()->pluck('code')->all())],
+            'capacity_note'      => 'nullable|string|max:120',
+            'status'             => 'nullable|in:active,maintenance,inactive',
+            'notes'              => 'nullable|string|max:500',
+        ]);
+
+        $name = trim($request->name);
+        $existsQuery = ProductionMachine::whereRaw('LOWER(name) = ?', [strtolower($name)]);
+        if (!is_all_branches()) {
+            $existsQuery->where('branch_id', active_branch_id());
+        }
+        if ($existsQuery->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'A machine with this name already exists.',
+            ], 422);
+        }
+
+        $machine = ProductionMachine::create([
+            'branch_id'          => active_branch_id(),
+            'name'               => $name,
+            'code'               => $request->filled('code') ? strtoupper(trim($request->code)) : null,
+            'default_stage_code' => $request->filled('default_stage_code') ? $request->default_stage_code : null,
+            'capacity_note'      => $request->filled('capacity_note') ? trim($request->capacity_note) : null,
+            'status'             => $request->input('status', 'active') ?: 'active',
+            'notes'              => $request->filled('notes') ? trim($request->notes) : null,
+            'created_by'         => Auth::id(),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Machine "' . $machine->name . '" created successfully.',
+            'machine' => $machine,
+        ]);
+    }
+
+    public function updateMachine(Request $request, $id)
+    {
+        $machine = ProductionMachine::findOrFail($id);
+
+        $request->validate([
+            'name'               => 'required|string|max:120',
+            'code'               => 'nullable|string|max:40',
+            'default_stage_code' => ['nullable', 'string', Rule::in(ProductionStage::ordered()->pluck('code')->all())],
+            'capacity_note'      => 'nullable|string|max:120',
+            'status'             => 'nullable|in:active,maintenance,inactive',
+            'notes'              => 'nullable|string|max:500',
+        ]);
+
+        $name = trim($request->name);
+        $existsQuery = ProductionMachine::where('id', '!=', $id)
+            ->whereRaw('LOWER(name) = ?', [strtolower($name)]);
+        if (!is_all_branches()) {
+            $existsQuery->where('branch_id', $machine->branch_id ?? active_branch_id());
+        }
+        if ($existsQuery->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Another machine with this name already exists.',
+            ], 422);
+        }
+
+        $machine->update([
+            'name'               => $name,
+            'code'               => $request->filled('code') ? strtoupper(trim($request->code)) : null,
+            'default_stage_code' => $request->filled('default_stage_code') ? $request->default_stage_code : null,
+            'capacity_note'      => $request->filled('capacity_note') ? trim($request->capacity_note) : null,
+            'status'             => $request->filled('status') ? $request->status : $machine->status,
+            'notes'              => $request->filled('notes') ? trim($request->notes) : null,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Machine "' . $machine->name . '" updated successfully.',
+            'machine' => $machine,
+        ]);
+    }
+
+    public function destroyMachine($id)
+    {
+        $machine = ProductionMachine::findOrFail($id);
+        $inUse = ProductionBatch::where('machine_id', $id)->exists()
+            || BatchRoutingLog::where('machine_id', $id)->exists();
+
+        if ($inUse) {
+            $machine->update(['status' => 'inactive']);
+            return response()->json([
+                'success' => true,
+                'message' => 'Machine is linked to existing production batches/history, so it has been marked Inactive instead of deleted.',
+            ]);
+        }
+
+        $machine->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Machine deleted successfully.',
+        ]);
+    }
+
+    public function assignBatchToMachine(Request $request, $id)
+    {
+        $machine = ProductionMachine::findOrFail($id);
+        if ($machine->status !== 'active') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Cannot assign a batch because this machine is currently ' . ucfirst($machine->status) . '.',
+            ], 422);
+        }
+
+        $wipStageCodes = ProductionStage::wipStages()->pluck('code')->all();
+        $request->validate([
+            'batch_id' => 'required|exists:production_batches,id',
+            'to_stage' => ['nullable', 'string', Rule::in($wipStageCodes)],
+            'remarks'  => 'nullable|string|max:500',
+        ]);
+
+        try {
+            DB::beginTransaction();
+
+            $batch = ProductionBatch::lockForUpdate()->findOrFail($request->batch_id);
+            if ($batch->status !== 'in_progress' || $batch->qty_wip <= 0) {
+                DB::rollBack();
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Only active Own Production WIP batches can be assigned to a machine.',
+                ], 422);
+            }
+
+            $fromStage = $batch->current_stage;
+            $toStage = $fromStage;
+            if ($request->filled('to_stage') && in_array($request->to_stage, $wipStageCodes, true)) {
+                $toStage = $request->to_stage;
+            } elseif ($machine->default_stage_code && in_array($machine->default_stage_code, $wipStageCodes, true)) {
+                $toStage = $machine->default_stage_code;
+            }
+
+            $batch->machine_id = $machine->id;
+            $batch->current_stage = $toStage;
+            $batch->save();
+
+            BatchRoutingLog::create([
+                'batch_id'        => $batch->id,
+                'from_stage'      => $fromStage,
+                'to_stage'        => $toStage,
+                'container_id'    => $batch->container_id,
+                'container_qty'   => $batch->container_qty,
+                'machine_id'      => $machine->id,
+                'qty_moved'       => $batch->qty_wip,
+                'stock_qty_moved' => 0,
+                'warehouse_id'    => $batch->warehouse_id,
+                'remarks'         => $request->filled('remarks')
+                    ? trim($request->remarks)
+                    : ('Assigned to machine ' . $machine->name),
+                'moved_by'        => Auth::id(),
+                'moved_at'        => now(),
+            ]);
+
+            DB::commit();
+
+            return response()->json([
+                'success' => true,
+                'message' => "Batch {$batch->batch_no} assigned to {$machine->name} ({$batch->stageLabel($toStage)}).",
+            ]);
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            return response()->json([
+                'success' => false,
+                'message' => 'Error assigning batch: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    public function machineHistory($id)
+    {
+        $machine = ProductionMachine::findOrFail($id);
+        $logs = BatchRoutingLog::with(['batch.product', 'batch.variant', 'batch.machine', 'container', 'warehouse', 'mover'])
+            ->where('machine_id', $machine->id)
+            ->orderByDesc('moved_at')
+            ->orderByDesc('id')
+            ->limit(60)
+            ->get()
+            ->map(function ($log) use ($machine) {
+                $batch = $log->batch;
+                $varLabel = ($batch && $batch->variant)
+                    ? trim((string) ($batch->variant->size_label ?: $batch->variant->variant_name))
+                    : '';
+                $product = $batch
+                    ? (($batch->product->item_name ?? 'Unknown') . ($varLabel !== '' ? ' (' . $varLabel . ')' : ''))
+                    : '—';
+
+                $batchStatus = '—';
+                if ($batch) {
+                    if ($batch->status === 'completed') {
+                        $batchStatus = 'Completed (Warehouse)';
+                    } elseif ((int) $batch->machine_id === (int) $machine->id) {
+                        $batchStatus = 'Running Here';
+                    } elseif ($batch->machine) {
+                        $batchStatus = 'Moved to ' . $batch->machine->name;
+                    } else {
+                        $batchStatus = 'In WIP (No Machine)';
+                    }
+                }
+
+                return [
+                    'id'           => $log->id,
+                    'batch_no'     => $batch ? $batch->batch_no : '—',
+                    'product'      => $product,
+                    'from_stage'   => $log->from_stage ? ProductionStage::nameOf($log->from_stage) : 'Production Start',
+                    'to_stage'     => ProductionStage::nameOf($log->to_stage),
+                    'qty_moved'    => $log->qty_moved,
+                    'unit'         => $batch ? $batch->unit : '',
+                    'container'    => $log->container ? $log->container->name : '—',
+                    'warehouse'    => $log->warehouse ? $log->warehouse->warehouse_name : '—',
+                    'moved_by'     => $log->mover ? $log->mover->name : 'System',
+                    'moved_at'     => $log->moved_at ? $log->moved_at->format('d M Y, h:i A') : '',
+                    'remarks'      => $log->remarks,
+                    'batch_status' => $batchStatus,
+                ];
+            });
+
+        return response()->json([
+            'success' => true,
+            'machine' => [
+                'id'            => $machine->id,
+                'name'          => $machine->name,
+                'code'          => $machine->code,
+                'capacity_note' => $machine->capacity_note,
+                'status'        => $machine->status,
+                'default_stage' => $machine->defaultStageName(),
+                'total_entries' => $logs->count(),
+            ],
+            'logs' => $logs,
         ]);
     }
 }

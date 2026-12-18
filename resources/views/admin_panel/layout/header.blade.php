@@ -431,6 +431,7 @@
                                         @canany(['Production','Purchase'])
                                         <li><a href="{{ route('production.index') }}"><i class="fas fa-industry"></i> Own Production</a></li>
                                         <li><a href="{{ route('production.batch-routing.index') }}"><i class="fas fa-route"></i> Batch Routing (WIP)</a></li>
+                                        <li><a href="{{ route('production.machines.index') }}"><i class="fas fa-cogs"></i> Machines (Live WIP)</a></li>
                                         @endcanany
                                         @canany(['Raw Materials','Purchase'])
                                         <li><a href="{{ route('raw-materials.index') }}"><i class="fas fa-cubes"></i> Raw Materials</a></li>

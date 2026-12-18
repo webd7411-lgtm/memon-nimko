@@ -218,6 +218,7 @@ Route::middleware('auth')->group(function () {
 
     // Batch Routing & Custom Containers Routes
     Route::get('/production/batch-routing', [BatchRoutingController::class, 'index'])->name('production.batch-routing.index')->middleware('permission:Production|Purchase');
+    Route::get('/production/batch-routing/trace', [BatchRoutingController::class, 'trace'])->name('production.batch-routing.trace')->middleware('permission:Production|Purchase');
     Route::post('/production/batch-routing/{id}/transition', [BatchRoutingController::class, 'transition'])->name('production.batch-routing.transition')->middleware('permission:Production|Purchase');
     Route::post('/production/batch-routing/{id}/add-cost', [BatchRoutingController::class, 'addCost'])->name('production.batch-routing.add-cost')->middleware('permission:Production|Purchase');
     Route::get('/production/batch-routing/{id}/history', [BatchRoutingController::class, 'history'])->name('production.batch-routing.history')->middleware('permission:Production|Purchase');
@@ -231,6 +232,13 @@ Route::middleware('auth')->group(function () {
     Route::post('/production/stages', [BatchRoutingController::class, 'storeStage'])->name('production.stages.store')->middleware('permission:Production|Purchase');
     Route::put('/production/stages/{id}', [BatchRoutingController::class, 'updateStage'])->name('production.stages.update')->middleware('permission:Production|Purchase');
     Route::delete('/production/stages/{id}', [BatchRoutingController::class, 'destroyStage'])->name('production.stages.destroy')->middleware('permission:Production|Purchase');
+    Route::get('/production/machines', [BatchRoutingController::class, 'machinesBoard'])->name('production.machines.index')->middleware('permission:Production|Purchase');
+    Route::get('/production/machines/list', [BatchRoutingController::class, 'machinesList'])->name('production.machines.list')->middleware('permission:Production|Purchase');
+    Route::post('/production/machines', [BatchRoutingController::class, 'storeMachine'])->name('production.machines.store')->middleware('permission:Production|Purchase');
+    Route::put('/production/machines/{id}', [BatchRoutingController::class, 'updateMachine'])->whereNumber('id')->name('production.machines.update')->middleware('permission:Production|Purchase');
+    Route::delete('/production/machines/{id}', [BatchRoutingController::class, 'destroyMachine'])->whereNumber('id')->name('production.machines.destroy')->middleware('permission:Production|Purchase');
+    Route::post('/production/machines/{id}/assign-batch', [BatchRoutingController::class, 'assignBatchToMachine'])->whereNumber('id')->name('production.machines.assign-batch')->middleware('permission:Production|Purchase');
+    Route::get('/production/machines/{id}/history', [BatchRoutingController::class, 'machineHistory'])->whereNumber('id')->name('production.machines.history')->middleware('permission:Production|Purchase');
 
     // Raw Material Routes (old - to be removed after migration)
     Route::get('/raw-materials', [RawMaterialController::class, 'index'])->name('raw-materials.index')->middleware('permission:Raw Materials|Purchase');

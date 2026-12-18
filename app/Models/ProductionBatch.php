@@ -83,6 +83,11 @@ class ProductionBatch extends Model
         return $this->belongsTo(BatchContainer::class, 'container_id');
     }
 
+    public function machine()
+    {
+        return $this->belongsTo(ProductionMachine::class, 'machine_id');
+    }
+
     public function productionEntry()
     {
         return $this->belongsTo(ProductionEntry::class, 'production_entry_id');
@@ -101,5 +106,15 @@ class ProductionBatch extends Model
     public function branch()
     {
         return $this->belongsTo(Branch::class, 'branch_id');
+    }
+
+    public function parentBatch()
+    {
+        return $this->belongsTo(self::class, 'parent_batch_id');
+    }
+
+    public function childBatches()
+    {
+        return $this->hasMany(self::class, 'parent_batch_id');
     }
 }

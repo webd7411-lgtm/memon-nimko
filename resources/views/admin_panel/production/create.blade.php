@@ -366,6 +366,21 @@
           <label class="pc-label"><i class="bi bi-123 me-1 text-success"></i> Container Count</label>
           <input type="number" name="container_qty" class="pc-input" min="1" placeholder="e.g. 3">
         </div>
+
+        <div class="col-12 col-sm-6 col-md-4 wip-routing-field">
+          <label class="pc-label d-flex justify-content-between align-items-center">
+            <span><i class="bi bi-cpu me-1 text-success"></i> Machine (Optional)</span>
+            <button type="button" class="btn btn-sm btn-outline-success py-0 px-2" style="font-size:0.72rem;font-weight:700;border-radius:6px;" data-bs-toggle="modal" data-bs-target="#quickMachineModal">
+              <i class="bi bi-plus-lg"></i> New Machine
+            </button>
+          </label>
+          <select name="machine_id" id="createMachineSelect" class="pc-select">
+            <option value="">-- Select Machine --</option>
+            @foreach($machines ?? [] as $m)
+              <option value="{{ $m->id }}">{{ $m->name }}{{ $m->code ? ' [' . $m->code . ']' : '' }}</option>
+            @endforeach
+          </select>
+        </div>
       </div>
     </div>
 
@@ -904,8 +919,90 @@ $(document).ready(function() {
       complete: function() { btn.prop('disabled', false); }
     });
   });
+
+  // Quick Create Machine
+  $('#quickMachineSaveBtn').on('click', function() {
+    let name = $('#qmName').val().trim();
+    if (!name) {
+      alert('Machine name is required.');
+      return;
+    }
+    let btn = $(this);
+    btn.prop('disabled', true);
+    $.ajax({
+      url: "{{ route('production.machines.store') }}",
+      type: "POST",
+      data: {
+        _token: "{{ csrf_token() }}",
+        name: name,
+        code: $('#qmCode').val().trim(),
+        capacity_note: $('#qmCapacity').val().trim(),
+        default_stage_code: $('#qmStage').val()
+      },
+      success: function(res) {
+        if (res.success && res.machine) {
+          let label = res.machine.name + (res.machine.code ? ' [' + res.machine.code + ']' : '');
+          let opt = new Option(label, res.machine.id, true, true);
+          $('#createMachineSelect').append(opt).trigger('change');
+          $('#qmName, #qmCode, #qmCapacity').val('');
+          $('#qmStage').val('');
+          bootstrap.Modal.getInstance(document.getElementById('quickMachineModal')).hide();
+          if (typeof Swal !== 'undefined') {
+            Swal.fire({ icon: 'success', title: 'Machine Created', text: res.message, timer: 1600, showConfirmButton: false });
+          }
+        }
+      },
+      error: function(xhr) {
+        let msg = xhr.responseJSON?.message || 'Could not create machine.';
+        if (typeof Swal !== 'undefined') Swal.fire('Error', msg, 'error');
+        else alert(msg);
+      },
+      complete: function() { btn.prop('disabled', false); }
+    });
+  });
 });
 </script>
+
+{{-- Quick Create Machine Modal --}}
+<div class="modal fade" id="quickMachineModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content" style="border-radius:12px;border:none;box-shadow:0 15px 40px rgba(0,0,0,0.15);">
+      <div class="modal-header" style="background:linear-gradient(135deg,#090d16,#0f766e);color:#fff;border-radius:12px 12px 0 0;">
+        <h5 class="modal-title fw-bold"><i class="bi bi-cpu-fill me-2"></i>Create Production Machine</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-4">
+        <div class="mb-3">
+          <label class="pc-label">Machine Name <span class="text-danger">*</span></label>
+          <input type="text" id="qmName" class="pc-input" placeholder="e.g. Fryer #1, Sev Extruder A">
+        </div>
+        <div class="row g-3">
+          <div class="col-md-4">
+            <label class="pc-label">Code</label>
+            <input type="text" id="qmCode" class="pc-input" placeholder="e.g. FRY-01">
+          </div>
+          <div class="col-md-4">
+            <label class="pc-label">Default Stage</label>
+            <select id="qmStage" class="pc-select">
+              <option value="">Any</option>
+              @foreach($stages ?? [] as $stage)
+                <option value="{{ $stage->code }}">{{ $stage->name }}</option>
+              @endforeach
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label class="pc-label">Capacity</label>
+            <input type="text" id="qmCapacity" class="pc-input" placeholder="e.g. 100 kg/hr">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer bg-light" style="border-radius:0 0 12px 12px;">
+        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" id="quickMachineSaveBtn" class="btn btn-success fw-bold px-4"><i class="bi bi-check2-circle me-1"></i> Save Machine</button>
+      </div>
+    </div>
+  </div>
+</div>
 
 {{-- Quick Create Container Modal --}}
 <div class="modal fade" id="quickContainerModal" tabindex="-1" aria-hidden="true">

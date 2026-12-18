@@ -11,6 +11,7 @@ use App\Models\ProductRawMaterialBom;
 use App\Models\ProductVariant;
 use App\Models\BatchContainer;
 use App\Models\ProductionBatch;
+use App\Models\ProductionMachine;
 use App\Models\ProductionStage;
 use App\Models\BatchRoutingLog;
 use App\Services\ProductCostService;
@@ -86,8 +87,13 @@ class ProductionController extends Controller
         $this->attachResolvedLabourCosts($products);
         $rawMaterials = RawMaterial::with('stock')->orderBy('name')->get();
         $containers = BatchContainer::active()->orderBy('name')->get();
+        $machineQuery = ProductionMachine::active();
+        if (!is_all_branches()) {
+            $machineQuery->where('branch_id', active_branch_id());
+        }
+        $machines = $machineQuery->orderBy('name')->get();
         $stages = ProductionStage::wipStages();
-        return view('admin_panel.production.create', compact('products', 'rawMaterials', 'containers', 'stages'));
+        return view('admin_panel.production.create', compact('products', 'rawMaterials', 'containers', 'machines', 'stages'));
     }
 
     public function store(Request $request)
@@ -578,6 +584,7 @@ class ProductionController extends Controller
                     : (ProductionStage::defaultWipCode() ?? ProductionBatch::STAGE_FLOOR_HOLD);
                 $containerId = $request->filled('container_id') ? (int)$request->container_id : null;
                 $containerQty = $request->filled('container_qty') ? (int)$request->container_qty : null;
+                $machineId = $request->filled('machine_id') ? (int)$request->machine_id : null;
                 $qtyToAdd = (float)($pi['qty_to_add'] ?? $pi['qty_entered']);
 
                 if ($routingMode === 'direct') {
@@ -610,6 +617,7 @@ class ProductionController extends Controller
                         'to_stage'        => ProductionBatch::STAGE_WAREHOUSE,
                         'container_id'    => $containerId,
                         'container_qty'   => $containerQty,
+                        'machine_id'      => $machineId,
                         'qty_moved'       => $pi['qty_entered'],
                         'stock_qty_moved' => $qtyToAdd,
                         'warehouse_id'    => $targetWarehouseId,
@@ -636,6 +644,7 @@ class ProductionController extends Controller
                         'current_stage'            => $initialStage,
                         'container_id'             => $containerId,
                         'container_qty'            => $containerQty,
+                        'machine_id'               => $machineId,
                         'status'                   => 'in_progress',
                         'notes'                    => $pi['notes'] ?? $request->notes,
                         'created_by'               => Auth::id(),
@@ -647,6 +656,7 @@ class ProductionController extends Controller
                         'to_stage'        => $initialStage,
                         'container_id'    => $containerId,
                         'container_qty'   => $containerQty,
+                        'machine_id'      => $machineId,
                         'qty_moved'       => $pi['qty_entered'],
                         'stock_qty_moved' => 0,
                         'warehouse_id'    => $targetWarehouseId,

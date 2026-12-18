@@ -321,6 +321,12 @@
     </div>
 
     <div class="br-actions">
+      <a href="{{ route('production.machines.index') }}" class="br-btn br-btn-dark">
+        <i class="bi bi-cpu-fill"></i> Live Machine Board
+      </a>
+      <button type="button" class="br-btn br-btn-dark" data-bs-toggle="modal" data-bs-target="#machinesModal">
+        <i class="bi bi-gear-fill"></i> Manage Machines
+      </button>
       <button type="button" class="br-btn br-btn-dark" data-bs-toggle="modal" data-bs-target="#stagesModal">
         <i class="bi bi-signpost-split-fill"></i> Manage Stages
       </button>
@@ -367,6 +373,20 @@
 
   {{-- ══════════ FILTERS & TABULAR DATA ══════════ --}}
   <div class="br-card">
+    {{-- Quick Badge / Batch Trace Search --}}
+    <div class="p-2 px-3 mb-3 rounded border d-flex flex-wrap align-items-center justify-content-between gap-2" style="background:#f8fafc;">
+      <div class="d-flex align-items-center gap-2">
+        <span class="badge bg-dark"><i class="bi bi-upc-scan me-1"></i>Badge Trace</span>
+        <span class="small fw-semibold text-secondary">Scan or enter Badge / Batch # to view full production &amp; stage history</span>
+      </div>
+      <div class="d-flex align-items-center gap-2" style="min-width:300px;max-width:440px;flex:1;">
+        <input type="text" id="traceBatchInput" class="form-control form-control-sm" placeholder="e.g. BATCH-2026-0001 or TKN-000001 (Enter)">
+        <button type="button" id="traceBatchBtn" class="btn btn-sm btn-dark fw-semibold text-nowrap">
+          <i class="bi bi-search me-1"></i>Trace Badge #
+        </button>
+      </div>
+    </div>
+
     @php $activeStage = request('stage', 'all'); @endphp
     <div class="br-stage-tabs">
       <a href="{{ route('production.batch-routing.index', array_merge(request()->except('stage'), ['stage' => 'all'])) }}"
@@ -379,9 +399,18 @@
 
     <form method="GET" action="{{ route('production.batch-routing.index') }}" class="row g-2 align-items-end mb-3">
       <input type="hidden" name="stage" value="{{ $activeStage }}">
-      <div class="col-md-3">
-        <label class="br-filter-label">Search Batch / Product / Container</label>
+      <div class="col-md-2">
+        <label class="br-filter-label">Search Batch / Product</label>
         <input type="text" name="search" class="form-control form-control-sm" value="{{ request('search') }}" placeholder="BATCH-2026... or product">
+      </div>
+      <div class="col-md-2">
+        <label class="br-filter-label">Machine</label>
+        <select name="machine_id" class="form-select form-select-sm">
+          <option value="">All Machines</option>
+          @foreach($machines as $m)
+            <option value="{{ $m->id }}" {{ request('machine_id') == $m->id ? 'selected' : '' }}>{{ $m->name }}</option>
+          @endforeach
+        </select>
       </div>
       <div class="col-md-2">
         <label class="br-filter-label">Container</label>
@@ -401,8 +430,8 @@
           @endforeach
         </select>
       </div>
-      <div class="col-md-2">
-        <label class="br-filter-label">From Date</label>
+      <div class="col-md-1">
+        <label class="br-filter-label">From</label>
         <input type="date" name="date_from" class="form-control form-control-sm" value="{{ request('date_from') }}">
       </div>
       <div class="col-md-2">
@@ -427,6 +456,7 @@
             <th>Warehouse Qty</th>
             <th>Current Stage</th>
             <th>Container</th>
+            <th>Machine</th>
             <th>Routing Cost</th>
             <th>Target Warehouse</th>
             <th class="text-end">Actions</th>
@@ -438,7 +468,8 @@
               $daysOld = $b->produced_date ? (int) $b->produced_date->diffInDays(now()->startOfDay()) : 0;
               $agingClass = $b->status === 'completed' ? 'aging-fresh' : ($daysOld >= 3 ? 'aging-high' : ($daysOld >= 1 ? 'aging-warn' : 'aging-fresh'));
               $agingText = $b->status === 'completed' ? 'Completed' : ($daysOld === 0 ? 'Today' : $daysOld . 'd in WIP');
-              $productTitle = ($b->product->item_name ?? 'Unknown') . ($b->variant ? ' (' . ($b->variant->size_label ?: $b->variant->variant_name) . ')' : '');
+              $varLabel = $b->variant ? trim((string) ($b->variant->size_label ?: $b->variant->variant_name)) : '';
+              $productTitle = ($b->product->item_name ?? 'Unknown') . ($varLabel !== '' ? ' (' . $varLabel . ')' : '');
             @endphp
             <tr>
               <td>
@@ -492,6 +523,16 @@
                 @endif
               </td>
               <td>
+                @if($b->machine)
+                  <span class="container-pill" style="background:#ecfdf5;border-color:#a7f3d0;color:#065f46;">
+                    <i class="bi bi-cpu"></i>
+                    {{ $b->machine->name }}
+                  </span>
+                @else
+                  <span class="text-muted">—</span>
+                @endif
+              </td>
+              <td>
                 @if($b->total_routing_cost > 0)
                   <div class="fw-bold text-dark">Rs {{ number_format($b->total_routing_cost, 2) }}</div>
                   <small class="text-muted">
@@ -517,6 +558,7 @@
                           data-unit="{{ $b->unit }}"
                           data-container-id="{{ $b->container_id }}"
                           data-container-qty="{{ $b->container_qty }}"
+                          data-machine-id="{{ $b->machine_id }}"
                           data-warehouse-id="{{ $b->warehouse_id }}">
                     <i class="bi bi-arrow-right-circle me-1"></i> Move Stage
                   </button>
@@ -546,7 +588,7 @@
             </tr>
           @empty
             <tr>
-              <td colspan="11" class="text-center py-5 text-muted">
+              <td colspan="12" class="text-center py-5 text-muted">
                 <i class="bi bi-inbox fs-2 d-block mb-2"></i>
                 No batches found matching the current filters.
               </td>
@@ -558,129 +600,7 @@
   </div>
 </div>
 
-{{-- ══════════ MODAL 1: MOVE / TRANSITION STAGE ══════════ --}}
-<div class="modal fade" id="transitionModal" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered modal-lg">
-    <div class="modal-content" style="border-radius:12px;border:none;box-shadow:0 20px 50px rgba(0,0,0,0.18);">
-      <div class="modal-header" style="background:linear-gradient(135deg,#090d16,#0f766e);color:#fff;border-radius:12px 12px 0 0;">
-        <h5 class="modal-title fw-bold"><i class="bi bi-arrow-left-right me-2"></i>Move Batch Stage</h5>
-        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-      </div>
-      <form id="transitionForm">
-        @csrf
-        <input type="hidden" id="trBatchId">
-        <div class="modal-body p-4">
-          <div class="alert alert-light border d-flex justify-content-between align-items-center mb-3">
-            <div>
-              <div class="fw-bold text-dark" id="trBatchTitle">—</div>
-              <small class="text-muted" id="trProductTitle">—</small>
-            </div>
-            <div class="text-end">
-              <div class="small text-muted">Remaining WIP</div>
-              <div class="fw-bold text-danger fs-6" id="trWipLabel">—</div>
-            </div>
-          </div>
-
-          <div class="row g-3">
-            <div class="col-md-6">
-              <label class="br-filter-label">Target Stage <span class="text-danger">*</span></label>
-              <select name="to_stage" id="trToStage" class="form-select" required>
-                @foreach($stageStats as $st)
-                  <option value="{{ $st['code'] }}">{{ $st['name'] }}{{ $st['final'] ? ' (Adds to Finished Stock)' : '' }}</option>
-                @endforeach
-              </select>
-            </div>
-
-            <div class="col-md-6">
-              <label class="br-filter-label">Quantity to Move (<span id="trUnitLabel">Unit</span>) <span class="text-danger">*</span></label>
-              <input type="number" step="0.001" min="0.001" name="qty_moved" id="trQtyMoved" class="form-control" required>
-              <small class="text-muted" id="trSplitHint">Enter less than remaining WIP to split a partial batch.</small>
-            </div>
-
-            <div class="col-md-5">
-              <label class="br-filter-label d-flex justify-content-between align-items-center">
-                <span>Container</span>
-                <a href="javascript:void(0)" class="text-success fw-bold text-decoration-none" data-bs-toggle="modal" data-bs-target="#containersModal">+ Manage</a>
-              </label>
-              <select name="container_id" id="trContainerId" class="form-select container-dropdown">
-                <option value="">-- None / Unchanged --</option>
-                @foreach($activeContainers as $c)
-                  <option value="{{ $c->id }}">{{ $c->name }}{{ $c->capacity_note ? ' (' . $c->capacity_note . ')' : '' }}</option>
-                @endforeach
-              </select>
-            </div>
-
-            <div class="col-md-3">
-              <label class="br-filter-label">Container Count</label>
-              <input type="number" min="1" name="container_qty" id="trContainerQty" class="form-control" placeholder="e.g. 2">
-            </div>
-
-            <div class="col-md-4">
-              <label class="br-filter-label">Target Warehouse</label>
-              <select name="warehouse_id" id="trWarehouseId" class="form-select">
-                <option value="">Branch / Default</option>
-                @foreach($warehouses as $w)
-                  <option value="{{ $w->id }}">{{ $w->warehouse_name }}</option>
-                @endforeach
-              </select>
-            </div>
-
-            <div class="col-12">
-              <label class="br-filter-label">Remarks / Operator Notes</label>
-              <input type="text" name="remarks" id="trRemarks" class="form-control" placeholder="e.g. Shifted from Drum to Finishing line 2">
-            </div>
-
-            <div class="col-12">
-              <div class="p-3 rounded border" style="background:#f8fafc;">
-                <div class="fw-bold small text-dark mb-2"><i class="bi bi-cash-coin me-1 text-success"></i> Stage Costing (Optional — Finishing / Packing Charges)</div>
-                <div class="row g-2">
-                  <div class="col-md-4">
-                    <label class="br-filter-label">Cost Type</label>
-                    <select name="cost_type" id="trCostType" class="form-select form-select-sm">
-                      <option value="finishing">Finishing Cost</option>
-                      <option value="packing">Packing Cost</option>
-                      <option value="other">Other Routing Cost</option>
-                    </select>
-                  </div>
-                  <div class="col-md-3">
-                    <label class="br-filter-label">Amount (Rs)</label>
-                    <input type="number" step="0.01" min="0" name="stage_cost" id="trStageCost" class="form-control form-control-sm" placeholder="0.00">
-                  </div>
-                  <div class="col-md-5">
-                    <label class="br-filter-label">Cost Note</label>
-                    <input type="text" name="cost_notes" id="trCostNotes" class="form-control form-control-sm" placeholder="e.g. Packing labour / wrappers">
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div id="trWarehouseNotice" class="alert alert-success mt-3 mb-0 py-2 small d-none">
-            <i class="bi bi-info-circle-fill me-1"></i>
-            Moving to <strong>Warehouse</strong> will automatically add this quantity to your Finished Goods Stock.
-          </div>
-        </div>
-        <div class="modal-footer bg-light d-flex justify-content-between align-items-center flex-wrap gap-2" style="border-radius:0 0 12px 12px;">
-          <div>
-            <div class="form-check form-switch mb-0">
-              <input class="form-check-input" type="checkbox" id="trPrintSlip" checked>
-              <label class="form-check-label fw-semibold small text-dark" for="trPrintSlip">
-                <i class="bi bi-printer me-1"></i>Print Container Token / Slip
-              </label>
-            </div>
-            <div class="small text-muted" id="trPrintSlipHint">Will print 1 transfer token to attach to container</div>
-          </div>
-          <div class="d-flex gap-2">
-            <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
-            <button type="submit" class="btn btn-success fw-bold px-4" id="trSubmitBtn">
-              <i class="bi bi-check2-circle me-1"></i> Confirm Move
-            </button>
-          </div>
-        </div>
-      </form>
-    </div>
-  </div>
-</div>
+@include('admin_panel.production.partials.move_stage_modal', ['showContainerManage' => true, 'showMachineManage' => true])
 
 {{-- ══════════ MODAL 2: ADD STAGE COST ══════════ --}}
 <div class="modal fade" id="addCostModal" tabindex="-1" aria-hidden="true">
@@ -879,6 +799,99 @@
     </div>
   </div>
 </div>
+
+{{-- ══════════ MODAL 4: MACHINES MANAGER ══════════ --}}
+<div class="modal fade" id="machinesModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content" style="border-radius:12px;border:none;box-shadow:0 20px 50px rgba(0,0,0,0.18);">
+      <div class="modal-header" style="background:linear-gradient(135deg,#090d16,#0f766e);color:#fff;border-radius:12px 12px 0 0;">
+        <h5 class="modal-title fw-bold"><i class="bi bi-cpu-fill me-2"></i>Manage Production Machines</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-4">
+        <form id="machineCrudForm" class="row g-2 align-items-end p-3 bg-light border rounded mb-3">
+          @csrf
+          <input type="hidden" id="mEditId" value="">
+          <div class="col-md-3">
+            <label class="br-filter-label">Machine Name <span class="text-danger">*</span></label>
+            <input type="text" id="mName" name="name" class="form-control form-control-sm" placeholder="e.g. Fryer #1" required>
+          </div>
+          <div class="col-md-2">
+            <label class="br-filter-label">Code</label>
+            <input type="text" id="mCode" name="code" class="form-control form-control-sm" placeholder="FRY-01">
+          </div>
+          <div class="col-md-2">
+            <label class="br-filter-label">Default Stage</label>
+            <select id="mStage" name="default_stage_code" class="form-select form-select-sm">
+              <option value="">Any</option>
+              @foreach($stageStats as $st)
+                @if(!$st['final'])
+                  <option value="{{ $st['code'] }}">{{ $st['name'] }}</option>
+                @endif
+              @endforeach
+            </select>
+          </div>
+          <div class="col-md-2">
+            <label class="br-filter-label">Capacity</label>
+            <input type="text" id="mCapacity" name="capacity_note" class="form-control form-control-sm" placeholder="100 kg/hr">
+          </div>
+          <div class="col-md-1">
+            <label class="br-filter-label">Status</label>
+            <select id="mStatus" name="status" class="form-select form-select-sm">
+              <option value="active">Active</option>
+              <option value="inactive">Off</option>
+            </select>
+          </div>
+          <div class="col-md-2 d-flex gap-1">
+            <button type="submit" class="btn btn-sm btn-success fw-bold w-100" id="mSaveBtn">Add</button>
+            <button type="button" class="btn btn-sm btn-light border d-none" id="mCancelEditBtn">Reset</button>
+          </div>
+        </form>
+
+        <div class="table-responsive">
+          <table class="table table-sm table-hover align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Name</th>
+                <th>Code</th>
+                <th>Default Stage</th>
+                <th>Capacity</th>
+                <th>Status</th>
+                <th class="text-end">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="machinesTableBody">
+              @foreach($machines as $m)
+                <tr data-id="{{ $m->id }}">
+                  <td class="fw-semibold">{{ $m->name }}</td>
+                  <td>{{ $m->code ?: '—' }}</td>
+                  <td>{{ $m->defaultStageName() ?: 'Any' }}</td>
+                  <td>{{ $m->capacity_note ?: '—' }}</td>
+                  <td>
+                    <span class="badge {{ $m->status === 'active' ? 'bg-success' : ($m->status === 'maintenance' ? 'bg-warning text-dark' : 'bg-secondary') }}">
+                      {{ ucfirst($m->status) }}
+                    </span>
+                  </td>
+                  <td class="text-end">
+                    <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 btn-edit-machine-row"
+                            data-id="{{ $m->id }}"
+                            data-name="{{ $m->name }}"
+                            data-code="{{ $m->code }}"
+                            data-stage="{{ $m->default_stage_code }}"
+                            data-capacity="{{ $m->capacity_note }}"
+                            data-status="{{ $m->status }}">Edit</button>
+                    <button type="button" class="btn btn-xs btn-outline-danger py-0 px-2 btn-del-machine-row"
+                            data-id="{{ $m->id }}">Delete</button>
+                  </td>
+                </tr>
+              @endforeach
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
 @endsection
 
 @section('scripts')
@@ -892,56 +905,7 @@ $(document).ready(function() {
     });
   }
 
-  function updatePrintSlipHint() {
-    const qty = parseInt($('#trContainerQty').val(), 10) || 0;
-    const containerText = $('#trContainerId option:selected').val()
-      ? $('#trContainerId option:selected').text().split('(')[0].trim()
-      : 'container';
-    if (!$('#trPrintSlip').is(':checked')) {
-      $('#trPrintSlipHint').text('Token slip will not auto-print (reprint anytime from table or timeline)');
-    } else if (qty > 1) {
-      $('#trPrintSlipHint').text(`Will print ${qty} tokens (1/${qty} to ${qty}/${qty}) for each ${containerText}`);
-    } else {
-      $('#trPrintSlipHint').text(`Will print 1 transfer token to attach to ${containerText}`);
-    }
-  }
-
-  $('#trContainerQty, #trContainerId, #trPrintSlip').on('input change', updatePrintSlipHint);
-
-  // Open Move Stage Modal
-  $(document).on('click', '.btn-move-stage', function() {
-    const btn = $(this);
-    $('#trBatchId').val(btn.data('id'));
-    $('#trBatchTitle').text(btn.data('batch'));
-    $('#trProductTitle').text(btn.data('product'));
-    $('#trWipLabel').text(btn.data('wip') + ' ' + btn.data('unit'));
-    $('#trUnitLabel').text(btn.data('unit'));
-    $('#trQtyMoved').val(btn.data('wip')).attr('max', btn.data('wip'));
-    const nextStage = btn.data('next-stage');
-    if (nextStage) $('#trToStage').val(nextStage);
-    $('#trToStage').trigger('change');
-    $('#trContainerId').val(btn.data('container-id') || '');
-    $('#trContainerQty').val(btn.data('container-qty') || '');
-    $('#trWarehouseId').val(btn.data('warehouse-id') || '');
-    $('#trRemarks').val('');
-    $('#trStageCost').val('');
-    $('#trCostNotes').val('');
-    updatePrintSlipHint();
-    new bootstrap.Modal(document.getElementById('transitionModal')).show();
-  });
-
-  $('#trToStage').on('change', function() {
-    const val = $(this).val();
-    if (val === 'warehouse') {
-      $('#trWarehouseNotice').removeClass('d-none');
-      $('#trCostType').val('packing');
-    } else {
-      $('#trWarehouseNotice').addClass('d-none');
-      if (val === 'packing') $('#trCostType').val('packing');
-      else if (val === 'finishing') $('#trCostType').val('finishing');
-      else $('#trCostType').val('other');
-    }
-  });
+@include('admin_panel.production.partials.move_stage_modal_script')
 
   // Open Add Cost Modal
   $(document).on('click', '.btn-add-cost', function() {
@@ -981,55 +945,133 @@ $(document).ready(function() {
     });
   });
 
-  // Submit Transition
-  $('#transitionForm').on('submit', function(e) {
-    e.preventDefault();
-    const id = $('#trBatchId').val();
-    const btn = $('#trSubmitBtn');
-    const shouldPrint = $('#trPrintSlip').is(':checked');
-    let printWin = shouldPrint ? window.open('about:blank', '_blank') : null;
-    btn.prop('disabled', true);
-
-    $.ajax({
-      url: "{{ url('/production/batch-routing') }}/" + id + "/transition",
-      type: "POST",
-      data: $(this).serialize(),
-      success: function(res) {
-        if (res.success) {
-          if (shouldPrint && res.slip_url) {
-            if (printWin && !printWin.closed) {
-              printWin.location.href = res.slip_url;
-              Swal.fire({ icon: 'success', title: 'Updated', text: res.message, timer: 1600, showConfirmButton: false })
-                .then(() => location.reload());
-            } else {
-              Swal.fire({
-                icon: 'success',
-                title: 'Updated',
-                text: res.message,
-                showCancelButton: true,
-                confirmButtonText: 'Print Token Slip',
-                cancelButtonText: 'Close'
-              }).then((r) => {
-                if (r.isConfirmed) window.open(res.slip_url, '_blank');
-                location.reload();
-              });
-            }
-          } else {
-            if (printWin && !printWin.closed) printWin.close();
-            Swal.fire({ icon: 'success', title: 'Updated', text: res.message, timer: 1600, showConfirmButton: false })
-              .then(() => location.reload());
-          }
-        } else {
-          if (printWin && !printWin.closed) printWin.close();
-          Swal.fire('Warning', res.message, 'warning');
-        }
-      },
-      error: function(xhr) {
-        if (printWin && !printWin.closed) printWin.close();
-        Swal.fire('Error', xhr.responseJSON?.message || 'Failed to update batch stage.', 'error');
-      },
-      complete: function() { btn.prop('disabled', false); }
+  function renderLogItems(logs) {
+    let html = '';
+    logs.forEach(l => {
+      const costBadge = l.stage_cost > 0
+        ? `<span class="badge bg-info text-dark ms-1">${(l.cost_type || 'stage').toUpperCase()} COST: Rs ${Number(l.stage_cost).toLocaleString()}</span>`
+        : '';
+      const pktBadge = l.packet_summary
+        ? `<div class="small text-success fw-semibold mt-1"><i class="bi bi-tags-fill me-1"></i>Packets: ${l.packet_summary}</div>`
+        : '';
+      const slipBtn = (l.is_transfer && l.slip_url)
+        ? `<a href="${l.slip_url}" target="_blank" class="btn btn-xs btn-outline-dark py-0 px-2 ms-2" title="Reprint Packet / Transfer Sticker"><i class="bi bi-printer me-1"></i>Sticker</a>`
+        : '';
+      html += `
+        <div class="br-tl-item">
+          <div class="br-tl-dot"></div>
+          <div class="d-flex justify-content-between flex-wrap align-items-center">
+            <div class="fw-bold text-dark">
+              <span class="badge bg-light text-dark border me-1">${l.batch_no || ''}</span>
+              ${l.from_stage} &rarr; ${l.to_stage} ${costBadge}
+            </div>
+            <div>
+              <small class="text-muted fw-semibold">${l.moved_at}</small>
+              ${slipBtn}
+            </div>
+          </div>
+          <div class="small text-secondary mt-1">
+            Qty: <strong>${l.qty_moved} ${l.unit || ''}</strong>
+            ${l.machine && l.machine !== '—' ? `&bull; Machine: <strong>${l.machine}</strong>` : ''}
+            &bull; Container: <strong>${l.container}${l.container_qty ? ' (' + l.container_qty + ')' : ''}</strong>
+            &bull; Warehouse: <strong>${l.warehouse || '—'}</strong>
+            &bull; By: ${l.moved_by}
+          </div>
+          ${pktBadge}
+          ${l.cost_notes ? `<div class="small text-primary mt-1">Cost Note: ${l.cost_notes}</div>` : ''}
+          ${l.remarks ? `<div class="small text-muted fst-italic mt-1">"${l.remarks}"</div>` : ''}
+        </div>
+      `;
     });
+    return html;
+  }
+
+  function renderTraceModal(res) {
+    if (!res.success) return;
+    const b = res.batch;
+    const parentLink = b.parent_batch_no
+      ? `<span class="badge bg-warning text-dark ms-1" style="cursor:pointer;" onclick="traceByCode('${b.parent_batch_no}')">Parent: ${b.parent_batch_no}</span>`
+      : '';
+    const childLinks = (b.child_batches && b.child_batches.length)
+      ? `<div class="small mt-1">Split Children: ${b.child_batches.map(c => `<span class="badge bg-secondary me-1" style="cursor:pointer;" onclick="traceByCode('${c}')">${c}</span>`).join('')}</div>`
+      : '';
+
+    $('#histHeader').html(`
+      <div class="d-flex justify-content-between flex-wrap gap-2">
+        <div>
+          <div class="fw-bold fs-6">
+            <span class="badge bg-dark me-1">${b.batch_no}</span> ${b.product} ${parentLink}
+          </div>
+          <div class="small text-muted mt-1">
+            Produced On: <strong>${b.produced_at || b.produced_date}</strong>
+            ${b.production_entry_no ? ` | Entry: <strong>${b.production_entry_no}</strong>` : ''}
+            | By: <strong>${b.produced_by || 'System'}</strong>
+          </div>
+          <div class="small text-muted">
+            Current Stage: <strong>${b.current_stage}</strong> | Machine: <strong>${b.machine || '—'}</strong> | Warehouse: <strong>${b.warehouse}</strong>
+          </div>
+          ${childLinks}
+        </div>
+        <div class="text-end small">
+          <div>Total: <strong>${b.qty_total} ${b.unit}</strong></div>
+          <div>WIP: <strong class="text-danger">${b.qty_wip}</strong> | Warehouse: <strong class="text-success">${b.qty_warehouse}</strong></div>
+          <div class="mt-1">Routing Cost: <strong class="text-primary">Rs ${Number(b.total_routing_cost || 0).toLocaleString()}</strong> <span class="text-muted">(Fin: ${Number(b.finishing_cost || 0).toLocaleString()} | Pack: ${Number(b.packing_cost || 0).toLocaleString()})</span></div>
+          ${b.latest_slip_url ? `<div class="mt-2"><a href="${b.latest_slip_url}" target="_blank" class="btn btn-xs btn-dark py-1 px-2"><i class="bi bi-printer me-1"></i>Print Latest Stickers</a></div>` : ''}
+        </div>
+      </div>
+    `);
+
+    let html = '';
+    if (res.logs.length === 0) {
+      html += '<div class="text-muted small">No routing logs recorded yet.</div>';
+    } else {
+      html += renderLogItems(res.logs);
+    }
+
+    if (res.parent_logs && res.parent_logs.length > 0) {
+      html += `
+        <div class="mt-3 mb-2 pt-2 border-top">
+          <div class="fw-bold small text-uppercase text-secondary"><i class="bi bi-diagram-2 me-1"></i>Origin / Parent Batch History</div>
+        </div>
+      `;
+      html += renderLogItems(res.parent_logs);
+    }
+
+    $('#histTimeline').html(html);
+  }
+
+  window.traceByCode = function(code) {
+    const clean = (code || '').trim();
+    if (!clean) {
+      Swal.fire('Info', 'Please enter or scan a Badge / Batch Number.', 'info');
+      return;
+    }
+    $('#traceBatchInput').val(clean);
+    $.get("{{ route('production.batch-routing.trace') }}", { code: clean })
+      .done(function(res) {
+        if (!res.success) {
+          Swal.fire('Not Found', res.message || 'Batch not found.', 'warning');
+          return;
+        }
+        renderTraceModal(res);
+        const modalEl = document.getElementById('historyModal');
+        const inst = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
+        inst.show();
+      })
+      .fail(function(xhr) {
+        Swal.fire('Not Found', xhr.responseJSON?.message || `No batch found matching "${clean}".`, 'warning');
+      });
+  };
+
+  $('#traceBatchBtn').on('click', function() {
+    window.traceByCode($('#traceBatchInput').val());
+  });
+
+  $('#traceBatchInput').on('keydown', function(e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      window.traceByCode($(this).val());
+    }
   });
 
   // View Batch Timeline
@@ -1040,55 +1082,7 @@ $(document).ready(function() {
     new bootstrap.Modal(document.getElementById('historyModal')).show();
 
     $.get("{{ url('/production/batch-routing') }}/" + id + "/history", function(res) {
-      if (!res.success) return;
-      const b = res.batch;
-      $('#histHeader').html(`
-        <div class="d-flex justify-content-between flex-wrap gap-2">
-          <div>
-            <div class="fw-bold fs-6">${b.batch_no} — ${b.product}</div>
-            <div class="small text-muted">Produced: ${b.produced_date} | Current Stage: <strong>${b.current_stage}</strong></div>
-          </div>
-          <div class="text-end small">
-            <div>Total: <strong>${b.qty_total} ${b.unit}</strong></div>
-            <div>WIP: <strong class="text-danger">${b.qty_wip}</strong> | Warehouse: <strong class="text-success">${b.qty_warehouse}</strong></div>
-            <div class="mt-1">Routing Cost: <strong class="text-primary">Rs ${Number(b.total_routing_cost || 0).toLocaleString()}</strong> <span class="text-muted">(Fin: ${Number(b.finishing_cost || 0).toLocaleString()} | Pack: ${Number(b.packing_cost || 0).toLocaleString()})</span></div>
-          </div>
-        </div>
-      `);
-
-      let html = '';
-      if (res.logs.length === 0) {
-        html = '<div class="text-muted small">No routing logs recorded yet.</div>';
-      } else {
-        res.logs.forEach(l => {
-          const costBadge = l.stage_cost > 0
-            ? `<span class="badge bg-info text-dark ms-1">${(l.cost_type || 'stage').toUpperCase()} COST: Rs ${Number(l.stage_cost).toLocaleString()}</span>`
-            : '';
-          const slipBtn = (l.is_transfer && l.slip_url)
-            ? `<a href="${l.slip_url}" target="_blank" class="btn btn-xs btn-outline-dark py-0 px-2 ms-2" title="Reprint Transfer Token"><i class="bi bi-printer me-1"></i>Slip</a>`
-            : '';
-          html += `
-            <div class="br-tl-item">
-              <div class="br-tl-dot"></div>
-              <div class="d-flex justify-content-between flex-wrap align-items-center">
-                <div class="fw-bold text-dark">${l.from_stage} &rarr; ${l.to_stage} ${costBadge}</div>
-                <div>
-                  <small class="text-muted">${l.moved_at}</small>
-                  ${slipBtn}
-                </div>
-              </div>
-              <div class="small text-secondary mt-1">
-                Qty: <strong>${l.qty_moved} ${l.unit}</strong>
-                &bull; Container: <strong>${l.container}${l.container_qty ? ' (' + l.container_qty + ')' : ''}</strong>
-                &bull; By: ${l.moved_by}
-              </div>
-              ${l.cost_notes ? `<div class="small text-primary mt-1">Cost Note: ${l.cost_notes}</div>` : ''}
-              ${l.remarks ? `<div class="small text-muted fst-italic mt-1">"${l.remarks}"</div>` : ''}
-            </div>
-          `;
-        });
-      }
-      $('#histTimeline').html(html);
+      renderTraceModal(res);
     });
   });
 
@@ -1272,6 +1266,105 @@ $(document).ready(function() {
         },
         error: function (xhr) {
           Swal.fire('Error', xhr.responseJSON?.message || 'Failed to delete stage.', 'error');
+        }
+      });
+    });
+  });
+  // ══════════ MACHINES MODAL CRUD ══════════
+  function refreshMachinesUI() {
+    $.get("{{ route('production.machines.list') }}", function(res) {
+      if (!res.success) return;
+      let tbody = '';
+      let options = '<option value="">-- Unchanged --</option><option value="none">-- Clear / No Machine --</option>';
+      res.machines.forEach(m => {
+        if (m.status === 'active') {
+          options += `<option value="${m.id}">${m.name}${m.code ? ' [' + m.code + ']' : ''}</option>`;
+        }
+        const badgeCls = m.status === 'active' ? 'bg-success' : (m.status === 'maintenance' ? 'bg-warning text-dark' : 'bg-secondary');
+        tbody += `
+          <tr data-id="${m.id}">
+            <td class="fw-semibold">${m.name}</td>
+            <td>${m.code || '—'}</td>
+            <td>${m.default_stage_name || 'Any'}</td>
+            <td>${m.capacity_note || '—'}</td>
+            <td><span class="badge ${badgeCls}">${m.status.charAt(0).toUpperCase() + m.status.slice(1)}</span></td>
+            <td class="text-end">
+              <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 btn-edit-machine-row"
+                data-id="${m.id}" data-name="${m.name}" data-code="${m.code || ''}"
+                data-stage="${m.default_stage_code || ''}" data-capacity="${m.capacity_note || ''}"
+                data-status="${m.status}">Edit</button>
+              <button type="button" class="btn btn-xs btn-outline-danger py-0 px-2 btn-del-machine-row" data-id="${m.id}">Delete</button>
+            </td>
+          </tr>
+        `;
+      });
+      $('#machinesTableBody').html(tbody);
+      $('.machine-dropdown').html(options);
+    });
+  }
+
+  $('#machineCrudForm').on('submit', function(e) {
+    e.preventDefault();
+    const editId = $('#mEditId').val();
+    const url = editId
+      ? "{{ url('/production/machines') }}/" + editId
+      : "{{ route('production.machines.store') }}";
+    const method = editId ? 'PUT' : 'POST';
+
+    $.ajax({
+      url: url,
+      type: method,
+      data: $(this).serialize(),
+      success: function(res) {
+        if (res.success) {
+          $('#mCancelEditBtn').click();
+          refreshMachinesUI();
+          Swal.fire({ icon: 'success', title: 'Saved', text: res.message, timer: 1400, showConfirmButton: false });
+        }
+      },
+      error: function(xhr) {
+        Swal.fire('Error', xhr.responseJSON?.message || 'Failed to save machine.', 'error');
+      }
+    });
+  });
+
+  $(document).on('click', '.btn-edit-machine-row', function() {
+    const b = $(this);
+    $('#mEditId').val(b.data('id'));
+    $('#mName').val(b.data('name'));
+    $('#mCode').val(b.data('code'));
+    $('#mStage').val(b.data('stage'));
+    $('#mCapacity').val(b.data('capacity'));
+    $('#mStatus').val(b.data('status') || 'active');
+    $('#mSaveBtn').text('Update');
+    $('#mCancelEditBtn').removeClass('d-none');
+  });
+
+  $('#mCancelEditBtn').on('click', function() {
+    $('#mEditId').val('');
+    $('#machineCrudForm')[0].reset();
+    $('#mStatus').val('active');
+    $('#mSaveBtn').text('Add');
+    $(this).addClass('d-none');
+  });
+
+  $(document).on('click', '.btn-del-machine-row', function() {
+    const id = $(this).data('id');
+    Swal.fire({
+      title: 'Delete Machine?',
+      text: 'If used by batches or history, it will be marked Inactive instead.',
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Yes, proceed'
+    }).then((result) => {
+      if (!result.isConfirmed) return;
+      $.ajax({
+        url: "{{ url('/production/machines') }}/" + id,
+        type: 'DELETE',
+        data: { _token: "{{ csrf_token() }}" },
+        success: function(res) {
+          refreshMachinesUI();
+          Swal.fire({ icon: 'success', title: 'Done', text: res.message, timer: 1500, showConfirmButton: false });
         }
       });
     });

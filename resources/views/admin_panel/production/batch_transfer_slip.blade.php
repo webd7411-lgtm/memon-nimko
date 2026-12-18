@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>{{ $tokenNo }} - {{ $batch->batch_no }} | Container Sticker</title>
+<title>{{ $tokenNo }} - {{ $batch->batch_no }} | Packet Sticker</title>
 <style>
     *, *::before, *::after {
         box-sizing: border-box;
@@ -273,7 +273,7 @@
         display: flex;
         flex-direction: column;
         justify-content: center;
-        gap: 0.4mm;
+        gap: 0.5mm;
         font-size: 8px;
         font-weight: 700;
         line-height: 1.2;
@@ -281,15 +281,16 @@
 
     .st-batch {
         font-family: 'Courier New', Courier, monospace;
-        font-size: 9.5px;
+        font-size: 10px;
         font-weight: 900;
+        letter-spacing: 0.2px;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
     }
 
     .st-ctn,
-    .st-time {
+    .st-wh {
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -311,7 +312,7 @@
     }
 
     .st-qty {
-        font-size: 12px;
+        font-size: 12.5px;
         font-weight: 900;
         line-height: 1.05;
         white-space: nowrap;
@@ -511,11 +512,9 @@
     $containerCode = $log->container && $log->container->code ? $log->container->code : null;
     $containerShort = $containerName
         ? strtoupper($containerName) . ($containerCode ? ' [' . strtoupper($containerCode) . ']' : '')
-        : 'CONTAINER';
-    $movedAtText = $log->moved_at
-        ? $log->moved_at->format('d-M h:iA')
-        : now()->format('d-M h:iA');
+        : null;
     $warehouseName = $log->warehouse ? $log->warehouse->warehouse_name : null;
+    $stickerCount = count($stickers);
 @endphp
 
 <div class="control-bar no-print">
@@ -526,7 +525,11 @@
 
         <a href="{{ $slipUrlBase }}?mode=per_container&layout={{ $layout }}"
            class="ctrl-btn {{ $mode === 'per_container' ? 'active' : '' }}">
-            Per Container ({{ max(1, $containerQty) }})
+            @if($hasPacketBreakdown)
+                Packet Stickers ({{ $packetTotalBags }})
+            @else
+                Per Container ({{ max(1, $containerQty) }})
+            @endif
         </a>
         <a href="{{ $slipUrlBase }}?mode=single&layout={{ $layout }}"
            class="ctrl-btn {{ $mode === 'single' ? 'active' : '' }}">
@@ -552,7 +555,7 @@
             <input type="hidden" name="layout" value="{{ $layout }}">
             <input type="hidden" name="mode" id="copiesModeInput" value="{{ $copies > 1 ? 'per_container' : 'single' }}">
             <label for="copiesInput">Copies:</label>
-            <input type="number" id="copiesInput" name="copies" min="1" max="100" value="{{ $copies }}">
+            <input type="number" id="copiesInput" name="copies" min="1" max="200" value="{{ $copies }}">
             <button type="submit" class="ctrl-btn" style="padding:3px 8px;">Apply</button>
         </form>
 
@@ -564,16 +567,16 @@
 
 <div class="stickers-wrapper">
     <div class="stickers-grid layout-{{ $layout }}">
-        @for($i = 1; $i <= $copies; $i++)
-            <div class="sticker-card {{ ($layout !== 'a4' && $i < $copies) ? 'sticker-break' : '' }}">
+        @foreach($stickers as $idx => $sticker)
+            <div class="sticker-card {{ ($layout !== 'a4' && ($idx + 1) < $stickerCount) ? 'sticker-break' : '' }}">
                 {{-- 1. Single-line Inverted Header Bar --}}
                 <div class="st-head">
                     <div class="st-head-left">
                         <span class="st-shop">{{ shop_name() }}</span>
                         <span class="st-token">{{ $tokenNo }}</span>
                     </div>
-                    @if($mode === 'per_container' && $copies > 1)
-                        <span class="st-badge">{{ $i }}/{{ $copies }}</span>
+                    @if($sticker['total'] > 1)
+                        <span class="st-badge">{{ $sticker['index'] }}/{{ $sticker['total'] }}</span>
                     @elseif($containerQty > 0)
                         <span class="st-badge">×{{ $containerQty }}</span>
                     @endif
@@ -589,19 +592,25 @@
                     <span class="st-to">{{ strtoupper($toStageName) }}</span>
                 </div>
 
-                {{-- 4. 2-Column Core Info Grid --}}
+                {{-- 4. 2-Column Core Info Grid (NO Date/Time) --}}
                 <div class="st-grid">
                     <div class="st-col-left">
-                        <div class="st-batch">{{ $batch->batch_no }}</div>
-                        <div class="st-ctn">{{ $containerShort }}</div>
-                        <div class="st-time">
-                            {{ $movedAtText }}{{ $warehouseName ? ' • ' . $warehouseName : '' }}
-                        </div>
+                        <div class="st-batch">BADGE: {{ $batch->batch_no }}</div>
+                        @if($containerShort)
+                            <div class="st-ctn">{{ $containerShort }}</div>
+                        @elseif($sticker['is_exact_bag'])
+                            <div class="st-ctn">Packet {{ $sticker['index'] }} of {{ $sticker['total'] }}</div>
+                        @endif
+                        @if($warehouseName)
+                            <div class="st-wh">WH: {{ $warehouseName }}</div>
+                        @endif
                     </div>
                     <div class="st-col-right">
-                        <div class="st-qty">{{ $qtyDisplay }}</div>
-                        @if($mode === 'per_container' && $copies > 1 && $perContainerQtyDisplay)
-                            <div class="st-per-ctn">{{ $perContainerQtyDisplay }}/ctn</div>
+                        <div class="st-qty">{{ $sticker['qty_display'] }}</div>
+                        @if($sticker['is_exact_bag'])
+                            <div class="st-per-ctn">BAG {{ $sticker['index'] }}/{{ $sticker['total'] }}</div>
+                        @elseif($sticker['per_ctn_display'])
+                            <div class="st-per-ctn">{{ $sticker['per_ctn_display'] }}/ctn</div>
                         @endif
                     </div>
                 </div>
@@ -618,7 +627,7 @@
                     </div>
                 @endif
             </div>
-        @endfor
+        @endforeach
     </div>
 </div>
 
