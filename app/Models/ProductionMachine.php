@@ -26,6 +26,13 @@ class ProductionMachine extends Model
             ->orderByDesc('updated_at');
     }
 
+    public function runningItems()
+    {
+        return $this->hasMany(MachineRunningItem::class, 'machine_id')
+            ->where('status', 'running')
+            ->orderBy('started_at');
+    }
+
     public function batches()
     {
         return $this->hasMany(ProductionBatch::class, 'machine_id');

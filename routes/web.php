@@ -239,6 +239,10 @@ Route::middleware('auth')->group(function () {
     Route::delete('/production/machines/{id}', [BatchRoutingController::class, 'destroyMachine'])->whereNumber('id')->name('production.machines.destroy')->middleware('permission:Production|Purchase');
     Route::post('/production/machines/{id}/assign-batch', [BatchRoutingController::class, 'assignBatchToMachine'])->whereNumber('id')->name('production.machines.assign-batch')->middleware('permission:Production|Purchase');
     Route::get('/production/machines/{id}/history', [BatchRoutingController::class, 'machineHistory'])->whereNumber('id')->name('production.machines.history')->middleware('permission:Production|Purchase');
+Route::post('/production/machines/{id}/assign-products', [BatchRoutingController::class, 'assignProductsToMachine'])->whereNumber('id')->name('production.machines.assign-products')->middleware('permission:Production|Purchase');
+Route::post('/production/batch-routing/{id}/finish-machine', [BatchRoutingController::class, 'finishBatchOnMachine'])->whereNumber('id')->name('production.batch-routing.finish-machine')->middleware('permission:Production|Purchase');
+Route::delete('/production/machine-items/{itemId}', [BatchRoutingController::class, 'removeRunningItem'])->whereNumber('itemId')->name('production.machine-items.remove')->middleware('permission:Production|Purchase');
+Route::post('/production/machine-items/{itemId}/transfer', [BatchRoutingController::class, 'transferRunningItem'])->whereNumber('itemId')->name('production.machine-items.transfer')->middleware('permission:Production|Purchase');
 
     // Raw Material Routes (old - to be removed after migration)
     Route::get('/raw-materials', [RawMaterialController::class, 'index'])->name('raw-materials.index')->middleware('permission:Raw Materials|Purchase');

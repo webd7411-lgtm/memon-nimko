@@ -371,7 +371,8 @@
     <div class="mb-cards-grid" id="machinesCardsGrid">
       @foreach($machines as $m)
         @php
-          $activeCount = $m->activeBatches->count();
+          $runningItemCount = $m->runningItems->count();
+          $activeCount = $m->activeBatches->count() + $runningItemCount;
           if ($m->status === 'inactive') {
               $liveState = 'inactive';
               $statusLabel = 'INACTIVE';
@@ -392,7 +393,8 @@
 
           $searchTokens = strtolower(trim(
               $m->name . ' ' . ($m->code ?? '') . ' ' . ($m->capacity_note ?? '') . ' ' .
-              $m->activeBatches->map(fn($b) => $b->batch_no . ' ' . ($b->product->item_name ?? ''))->implode(' ')
+              $m->activeBatches->map(fn($b) => $b->batch_no . ' ' . ($b->product->item_name ?? ''))->implode(' ') . ' ' .
+              $m->runningItems->map(fn($ri) => $ri->productLabel())->implode(' ')
           ));
         @endphp
 
@@ -423,6 +425,30 @@
           {{-- Card Body --}}
           <div class="mb-card-body">
             @if($activeCount > 0)
+              @foreach($m->runningItems as $ri)
+                <div class="mb-batch-item" style="background:#f0fdf4;border-color:#bbf7d0;">
+                  <div class="d-flex justify-content-between align-items-start gap-2">
+                    <div>
+                      <div class="fw-bold text-dark small"><i class="bi bi-gear-wide-connected text-success me-1"></i>{{ $ri->productLabel() }}</div>
+                      <div class="text-muted" style="font-size:0.72rem;">
+                        Running since {{ $ri->started_at ? $ri->started_at->format('d M, h:i A') : '' }}
+                        @if($ri->remarks) &bull; {{ $ri->remarks }} @endif
+                      </div>
+                    </div>
+                    <div class="d-flex gap-1">
+                      <a href="{{ route('production.batch-routing.index') }}#machineOutputPanel"
+                         class="btn btn-xs btn-success py-0 px-2 fw-semibold" style="font-size:0.72rem;"
+                         title="Enter produced quantity in Batch Routing (WIP)">
+                        <i class="bi bi-arrow-right-circle"></i> To WIP
+                      </a>
+                      <button type="button" class="btn btn-xs btn-outline-danger py-0 px-2 btn-remove-running"
+                              style="font-size:0.72rem;" data-id="{{ $ri->id }}" title="Stop / remove from machine">
+                        <i class="bi bi-x-lg"></i>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              @endforeach
               @foreach($m->activeBatches as $ab)
                 @php
                   $varLabel = $ab->variant ? trim((string) ($ab->variant->size_label ?: $ab->variant->variant_name)) : '';
@@ -477,6 +503,16 @@
                         <i class="bi bi-arrow-right-circle"></i> Move
                       </button>
                       <button type="button"
+                              class="btn btn-xs btn-outline-primary py-0 px-2 fw-semibold btn-finish-machine"
+                              style="font-size:0.72rem;"
+                              data-id="{{ $ab->id }}"
+                              data-batch="{{ $ab->batch_no }}"
+                              data-machine="{{ $m->name }}"
+                              data-stage="{{ $ab->stageLabel() }}"
+                              title="Machine work done — free the machine, keep batch in same stage">
+                        <i class="bi bi-check2-square"></i> Finish
+                      </button>
+                      <button type="button"
                               class="btn btn-xs btn-outline-secondary py-0 px-2 btn-mb-trace"
                               style="font-size:0.72rem;"
                               data-id="{{ $ab->id }}"
@@ -505,7 +541,7 @@
                             data-machine-name="{{ $m->name }}"
                             data-default-stage="{{ $m->default_stage_code }}"
                             data-active-count="{{ $activeCount }}">
-                      <i class="bi bi-plus-circle me-1"></i>Assign Own Production Batch
+                      <i class="bi bi-plus-circle me-1"></i>Assign Product
                     </button>
                   </div>
                 @endif
@@ -528,7 +564,7 @@
                         data-machine-name="{{ $m->name }}"
                         data-default-stage="{{ $m->default_stage_code }}"
                         data-active-count="{{ $activeCount }}">
-                  <i class="bi bi-plus-circle me-1"></i>Assign Batch
+                  <i class="bi bi-plus-circle me-1"></i>Assign Product
                 </button>
               @endif
             </div>
@@ -629,7 +665,7 @@
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content" style="border-radius:12px;border:none;box-shadow:0 20px 50px rgba(0,0,0,0.18);">
       <div class="modal-header" style="background:linear-gradient(135deg,#090d16,#0f766e);color:#fff;border-radius:12px 12px 0 0;">
-        <h5 class="modal-title fw-bold"><i class="bi bi-box-arrow-in-right me-2"></i>Assign Own Production Batch</h5>
+        <h5 class="modal-title fw-bold"><i class="bi bi-box-arrow-in-right me-2"></i>Assign Product(s) to Machine</h5>
         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
       </div>
       <form id="assignBatchForm">
@@ -647,34 +683,20 @@
           </div>
 
           <div class="mb-3">
-            <label class="form-label small fw-bold">Select Active Own Production WIP Batch <span class="text-danger">*</span></label>
-            <select name="batch_id" id="abBatchId" class="form-select" required>
-              <option value="">-- Select WIP Batch --</option>
-              @foreach($wipBatches as $wb)
-                @php
-                  $wbVar = $wb->variant ? trim((string) ($wb->variant->size_label ?: $wb->variant->variant_name)) : '';
-                  $wbProd = ($wb->product->item_name ?? 'Unknown') . ($wbVar !== '' ? ' (' . $wbVar . ')' : '');
-                  $wbQty = rtrim(rtrim(number_format($wb->qty_wip, 3), '0'), '.');
-                  $wbMac = $wb->machine ? ('On: ' . $wb->machine->name) : 'Unassigned';
-                @endphp
-                <option value="{{ $wb->id }}" data-stage="{{ $wb->current_stage }}">
-                  {{ $wb->batch_no }} — {{ $wbProd }} ({{ $wbQty }} {{ $wb->unit }}) — {{ $wb->stageLabel() }} [{{ $wbMac }}]
-                </option>
+            <label class="form-label small fw-bold">Select Product(s) running on this machine <span class="text-danger">*</span></label>
+            <select id="abProducts" class="form-select" multiple required style="width:100%;">
+              @foreach($products as $p)
+                @if($p->variants && $p->variants->count())
+                  @foreach($p->variants as $v)
+                    @php $vl = trim((string) ($v->size_label ?: $v->variant_name)); @endphp
+                    <option value="{{ $p->id }}:{{ $v->id }}">{{ $p->item_name }}{{ $vl !== '' ? ' (' . $vl . ')' : '' }}</option>
+                  @endforeach
+                @else
+                  <option value="{{ $p->id }}:">{{ $p->item_name }}</option>
+                @endif
               @endforeach
             </select>
-            @if($wipBatches->isEmpty())
-              <small class="text-danger">No active Own Production WIP batches found. Create one in Own Production first.</small>
-            @endif
-          </div>
-
-          <div class="mb-3">
-            <label class="form-label small fw-bold">Process / Stage on this Machine</label>
-            <select name="to_stage" id="abStage" class="form-select">
-              <option value="">-- Keep Batch Current Stage --</option>
-              @foreach($wipStages as $st)
-                <option value="{{ $st->code }}">{{ $st->name }}</option>
-              @endforeach
-            </select>
+            <small class="text-muted">No batch or quantity needed now — enter the actual produced quantity later in <strong>Batch Routing (WIP)</strong>.</small>
           </div>
 
           <div>
@@ -849,11 +871,10 @@ $(document).ready(function() {
     const count = parseInt(b.data('active-count'), 10) || 0;
     $('#abMachineId').val(b.data('machine-id'));
     $('#abMachineTitle').text(b.data('machine-name'));
-    $('#abBatchId').val('');
-    $('#abStage').val(b.data('default-stage') || '');
+    $('#abProducts').val(null).trigger('change');
     $('#abRemarks').val('');
     if (count > 0) {
-      $('#abMultiNoticeText').text(`This machine currently has ${count} running batch(es) — multiple batches are allowed.`);
+      $('#abMultiNoticeText').text(`This machine currently has ${count} running item(s) — multiple products are allowed.`);
       $('#abMultiNotice').removeClass('d-none');
     } else {
       $('#abMultiNotice').addClass('d-none');
@@ -861,14 +882,28 @@ $(document).ready(function() {
     new bootstrap.Modal(document.getElementById('assignBatchModal')).show();
   });
 
+  if ($.fn.select2) {
+    $('#abProducts').select2({ dropdownParent: $('#assignBatchModal'), placeholder: 'Search & select product(s)...', width: '100%' });
+  }
+
   $('#assignBatchForm').on('submit', function(e) {
     e.preventDefault();
     const machineId = $('#abMachineId').val();
+    const selected = $('#abProducts').val() || [];
+    if (!selected.length) {
+      Swal.fire('Warning', 'Please select at least one product.', 'warning');
+      return;
+    }
+    const payload = { _token: "{{ csrf_token() }}", remarks: $('#abRemarks').val(), items: [] };
+    selected.forEach(v => {
+      const parts = String(v).split(':');
+      payload.items.push({ product_id: parts[0], variant_id: parts[1] || '' });
+    });
     $('#abSubmitBtn').prop('disabled', true);
     $.ajax({
-      url: "{{ url('/production/machines') }}/" + machineId + "/assign-batch",
+      url: "{{ url('/production/machines') }}/" + machineId + "/assign-products",
       type: 'POST',
-      data: $(this).serialize(),
+      data: payload,
       success: function(res) {
         if (res.success) {
           Swal.fire({ icon: 'success', title: 'Assigned', text: res.message, timer: 1500, showConfirmButton: false })
@@ -878,9 +913,53 @@ $(document).ready(function() {
         }
       },
       error: function(xhr) {
-        Swal.fire('Error', xhr.responseJSON?.message || 'Failed to assign batch.', 'error');
+        Swal.fire('Error', xhr.responseJSON?.message || 'Failed to assign product.', 'error');
       },
       complete: function() { $('#abSubmitBtn').prop('disabled', false); }
+    });
+  });
+
+  // Finish batch on machine without moving stage
+  $(document).on('click', '.btn-finish-machine', function() {
+    const b = $(this);
+    Swal.fire({
+      title: 'Finish on ' + b.data('machine') + '?',
+      html: `Batch <strong>${b.data('batch')}</strong> machine se free ho jayega aur <strong>${b.data('stage')}</strong> stage mein hi rahega.`,
+      input: 'text',
+      inputPlaceholder: 'Remarks (optional)',
+      icon: 'question',
+      showCancelButton: true,
+      confirmButtonText: 'Yes, finish'
+    }).then((r) => {
+      if (!r.isConfirmed) return;
+      $.post("{{ url('/production/batch-routing') }}/" + b.data('id') + "/finish-machine",
+        { _token: "{{ csrf_token() }}", remarks: r.value || '' })
+        .done(res => Swal.fire({ icon: 'success', title: 'Done', text: res.message, timer: 1500, showConfirmButton: false }).then(() => location.reload()))
+        .fail(xhr => Swal.fire('Error', xhr.responseJSON?.message || 'Failed.', 'error'));
+    });
+  });
+
+  // Remove running product from machine (no output recorded)
+  $(document).on('click', '.btn-remove-running', function() {
+    const id = $(this).data('id');
+    Swal.fire({
+      title: 'Remove product from machine?',
+      text: 'No quantity will be recorded. Use "To WIP" in Batch Routing to record produced quantity.',
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Yes, remove'
+    }).then((r) => {
+      if (!r.isConfirmed) return;
+      $.ajax({
+        url: "{{ url('/production/machine-items') }}/" + id,
+        type: 'DELETE',
+        data: { _token: "{{ csrf_token() }}" },
+        success: function(res) {
+          Swal.fire({ icon: 'success', title: 'Removed', text: res.message, timer: 1200, showConfirmButton: false })
+            .then(() => location.reload());
+        },
+        error: function(xhr) { Swal.fire('Error', xhr.responseJSON?.message || 'Failed.', 'error'); }
+      });
     });
   });
 

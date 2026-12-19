@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\BatchContainer;
 use App\Models\BatchRoutingLog;
+use App\Models\MachineRunningItem;
+use App\Models\ProductVariant;
 use App\Models\Product;
 use App\Models\ProductionBatch;
 use App\Models\ProductionMachine;
@@ -114,7 +116,16 @@ class BatchRoutingController extends Controller
         $warehouses = Warehouse::orderBy('warehouse_name')->get();
         $products = Product::orderBy('item_name')->get();
 
+        $runningQuery = MachineRunningItem::with(['machine', 'product.unit', 'variant', 'starter'])->running();
+        if (!is_all_branches()) {
+            $runningQuery->where('branch_id', active_branch_id());
+        }
+        $runningItems = $runningQuery->orderBy('machine_id')->orderBy('started_at')->get();
+        $wipStages = ProductionStage::wipStages();
+
         return view('admin_panel.production.batch_routing', compact(
+            'runningItems',
+            'wipStages',
             'batches',
             'kpis',
             'stageStats',
@@ -185,8 +196,12 @@ class BatchRoutingController extends Controller
                     ], 422);
                 }
             } else {
-                $machineId = $batch->machine_id;
+                // No machine chosen: once the batch leaves its current stage it is no longer
+                // on the machine, so release it (machine shows Free/Idle on the Live Board).
+                $machineId = ($request->to_stage !== $batch->current_stage) ? null : $batch->machine_id;
             }
+            // Machine used for history/logs (where the product came from)
+            $logMachineId = $machineId ?? $batch->machine_id;
 
             $targetWarehouseId = $request->filled('warehouse_id') ? (int) $request->warehouse_id : $batch->warehouse_id;
             $stageCost = round((float) ($request->input('stage_cost', 0) ?? 0), 2);
@@ -294,7 +309,7 @@ class BatchRoutingController extends Controller
                     'to_stage'         => $toStage,
                     'container_id'     => $containerId,
                     'container_qty'    => $containerQty,
-                    'machine_id'       => $machineId,
+                    'machine_id'       => $logMachineId,
                     'packet_breakdown' => !empty($packetBreakdown) ? $packetBreakdown : null,
                     'qty_moved'        => $qtyMoved,
                     'stock_qty_moved'  => $stockQtyToAdd,
@@ -338,7 +353,7 @@ class BatchRoutingController extends Controller
                     'to_stage'         => $toStage,
                     'container_id'     => $containerId,
                     'container_qty'    => $containerQty,
-                    'machine_id'       => $machineId,
+                    'machine_id'       => $logMachineId,
                     'packet_breakdown' => !empty($packetBreakdown) ? $packetBreakdown : null,
                     'qty_moved'        => $qtyMoved,
                     'stock_qty_moved'  => 0,
@@ -432,7 +447,7 @@ class BatchRoutingController extends Controller
                 'to_stage'         => $toStage,
                 'container_id'     => $containerId,
                 'container_qty'    => $containerQty,
-                'machine_id'       => $machineId,
+                'machine_id'       => $logMachineId,
                 'packet_breakdown' => !empty($packetBreakdown) ? $packetBreakdown : null,
                 'qty_moved'        => $qtyMoved,
                 'stock_qty_moved'  => 0,
@@ -1217,6 +1232,9 @@ class BatchRoutingController extends Controller
             'activeBatches' => function ($q) {
                 $q->with(['product.unit', 'variant', 'container', 'warehouse', 'productionEntry']);
             },
+            'runningItems.product.unit',
+            'runningItems.variant',
+            'runningItems.starter',
         ]);
 
         if (!is_all_branches()) {
@@ -1226,10 +1244,11 @@ class BatchRoutingController extends Controller
         $machines = $machineQuery->orderBy('name')->get();
 
         $activeOnly = $machines->where('status', 'active');
-        $runningCount = $activeOnly->filter(fn ($m) => $m->activeBatches->count() > 0)->count();
-        $idleCount = $activeOnly->filter(fn ($m) => $m->activeBatches->count() === 0)->count();
+        $busy = fn ($m) => ($m->activeBatches->count() + $m->runningItems->count()) > 0;
+        $runningCount = $activeOnly->filter($busy)->count();
+        $idleCount = $activeOnly->reject($busy)->count();
         $maintenanceCount = $machines->where('status', 'maintenance')->count();
-        $activeBatchTotal = $machines->sum(fn ($m) => $m->activeBatches->count());
+        $activeBatchTotal = $machines->sum(fn ($m) => $m->activeBatches->count() + $m->runningItems->count());
 
         $kpis = [
             'total_machines'             => $machines->where('status', '!=', 'inactive')->count(),
@@ -1260,8 +1279,10 @@ class BatchRoutingController extends Controller
         $activeContainers = BatchContainer::active()->orderBy('name')->get();
         $warehouses = Warehouse::orderBy('warehouse_name')->get();
         $activeMachines = $machines->where('status', 'active')->values();
+        $products = Product::with(['variants'])->orderBy('item_name')->get();
 
         return view('admin_panel.production.machines_board', compact(
+            'products',
             'machines',
             'activeMachines',
             'kpis',
@@ -1474,6 +1495,261 @@ class BatchRoutingController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Error assigning batch: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Put one or more products on a machine. No batch and no quantity is needed
+     * at this point - output is not pre-decided. Quantity is entered later in
+     * Batch Routing (WIP) when the machine output is transferred.
+     */
+    public function assignProductsToMachine(Request $request, $id)
+    {
+        $machine = ProductionMachine::findOrFail($id);
+        if ($machine->status !== 'active') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Cannot assign products because this machine is currently ' . ucfirst($machine->status) . '.',
+            ], 422);
+        }
+
+        $request->validate([
+            'items'              => 'required|array|min:1',
+            'items.*.product_id' => 'required|exists:products,id',
+            'items.*.variant_id' => 'nullable|exists:product_variants,id',
+            'remarks'            => 'nullable|string|max:500',
+        ]);
+
+        $added = [];
+        DB::transaction(function () use ($request, $machine, &$added) {
+            foreach ($request->input('items') as $row) {
+                $productId = (int) $row['product_id'];
+                $variantId = !empty($row['variant_id']) ? (int) $row['variant_id'] : null;
+
+                $exists = MachineRunningItem::running()
+                    ->where('machine_id', $machine->id)
+                    ->where('product_id', $productId)
+                    ->when($variantId, fn ($q) => $q->where('variant_id', $variantId), fn ($q) => $q->whereNull('variant_id'))
+                    ->exists();
+                if ($exists) {
+                    continue;
+                }
+
+                $item = MachineRunningItem::create([
+                    'branch_id'  => $machine->branch_id ?? active_branch_id(),
+                    'machine_id' => $machine->id,
+                    'product_id' => $productId,
+                    'variant_id' => $variantId,
+                    'stage_code' => $machine->default_stage_code,
+                    'status'     => 'running',
+                    'remarks'    => $request->filled('remarks') ? trim($request->remarks) : null,
+                    'started_at' => now(),
+                    'started_by' => Auth::id(),
+                ]);
+                $added[] = $item->load(['product', 'variant'])->productLabel();
+            }
+        });
+
+        if (empty($added)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Selected product(s) are already running on this machine.',
+            ], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => implode(', ', $added) . ' now running on ' . $machine->name . '.',
+        ]);
+    }
+
+    /**
+     * Machine work on a batch is done, but the batch stays in the same stage.
+     * Releases the machine (shows Idle) without moving the stage.
+     */
+    public function finishBatchOnMachine(Request $request, $id)
+    {
+        $request->validate(['remarks' => 'nullable|string|max:500']);
+
+        try {
+            DB::beginTransaction();
+            $batch = ProductionBatch::lockForUpdate()->findOrFail($id);
+            if (!$batch->machine_id) {
+                DB::rollBack();
+                return response()->json(['success' => false, 'message' => 'This batch is not running on any machine.'], 422);
+            }
+            $machine = ProductionMachine::find($batch->machine_id);
+            $machineName = $machine->name ?? 'Machine';
+
+            BatchRoutingLog::create([
+                'batch_id'        => $batch->id,
+                'from_stage'      => $batch->current_stage,
+                'to_stage'        => $batch->current_stage,
+                'container_id'    => $batch->container_id,
+                'container_qty'   => $batch->container_qty,
+                'machine_id'      => $batch->machine_id,
+                'qty_moved'       => 0,
+                'stock_qty_moved' => 0,
+                'warehouse_id'    => $batch->warehouse_id,
+                'remarks'         => 'Machine work finished on ' . $machineName . ' (stage unchanged: ' . $batch->stageLabel() . ')'
+                    . ($request->filled('remarks') ? ' — ' . trim($request->remarks) : ''),
+                'moved_by'        => Auth::id(),
+                'moved_at'        => now(),
+            ]);
+
+            $batch->machine_id = null;
+            $batch->save();
+            DB::commit();
+
+            return response()->json([
+                'success' => true,
+                'message' => "Batch {$batch->batch_no} finished on {$machineName}. It stays in {$batch->stageLabel()}.",
+            ]);
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            return response()->json(['success' => false, 'message' => 'Error: ' . $e->getMessage()], 500);
+        }
+    }
+
+    /** Stop a running product on a machine without recording any output. */
+    public function removeRunningItem($itemId)
+    {
+        $item = MachineRunningItem::running()->findOrFail($itemId);
+        $item->update([
+            'status'   => 'removed',
+            'ended_at' => now(),
+            'ended_by' => Auth::id(),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Product removed from machine.',
+        ]);
+    }
+
+    /**
+     * Transfer machine output into Batch Routing (WIP). User enters the actual
+     * quantity manufactured; a WIP batch is created at the chosen stage and the
+     * product is released from the machine (unless "keep running" is ticked).
+     */
+    public function transferRunningItem(Request $request, $itemId)
+    {
+        $wipStageCodes = ProductionStage::wipStages()->pluck('code')->all();
+        $request->validate([
+            'qty'           => 'required|numeric|min:0.001',
+            'to_stage'      => ['required', 'string', Rule::in($wipStageCodes)],
+            'container_id'  => 'nullable|exists:batch_containers,id',
+            'container_qty' => 'nullable|integer|min:1',
+            'warehouse_id'  => 'nullable|exists:warehouses,id',
+            'keep_running'  => 'nullable|boolean',
+            'remarks'       => 'nullable|string|max:500',
+        ]);
+
+        try {
+            DB::beginTransaction();
+
+            $item = MachineRunningItem::with(['machine', 'product.unit', 'variant'])
+                ->lockForUpdate()
+                ->findOrFail($itemId);
+
+            if ($item->status !== 'running') {
+                DB::rollBack();
+                return response()->json([
+                    'success' => false,
+                    'message' => 'This machine item has already been transferred.',
+                ], 422);
+            }
+
+            $product = $item->product;
+            $qty = round((float) $request->qty, 3);
+            $unit = $product->unit->name ?? ($product->unit_type ? strtoupper($product->unit_type) : 'Pc');
+
+            // Same stock-qty conversion as Own Production (loose gram/kg products are stocked in grams)
+            $unitName = strtolower($product->unit->name ?? '');
+            $prodName = strtolower($product->item_name);
+            $isGram = str_contains($unitName, 'gram') || str_contains($unitName, 'gm') ||
+                      str_contains($prodName, 'gram') || str_contains($prodName, ' gm') ||
+                      $product->unit_type === 'kg';
+            $stockQty = (!$item->variant_id && $isGram) ? $qty * 1000 : $qty;
+
+            $toStage = $request->to_stage;
+            $containerId = $request->filled('container_id') ? (int) $request->container_id : null;
+            $containerQty = $request->filled('container_qty') ? (int) $request->container_qty : null;
+            $warehouseId = $request->filled('warehouse_id') ? (int) $request->warehouse_id : null;
+            $remarks = $request->filled('remarks') ? trim($request->remarks) : null;
+            $machineName = $item->machine->name ?? 'Machine';
+
+            $batch = ProductionBatch::create([
+                'branch_id'           => $item->branch_id ?? active_branch_id(),
+                'batch_no'            => ProductionBatch::generateBatchNo(),
+                'product_id'          => $item->product_id,
+                'variant_id'          => $item->variant_id,
+                'warehouse_id'        => $warehouseId,
+                'produced_date'       => now()->toDateString(),
+                'unit'                => $unit,
+                'qty_total'           => $qty,
+                'qty_stock_total'     => $stockQty,
+                'qty_wip'             => $qty,
+                'qty_warehouse'       => 0,
+                'qty_stock_warehouse' => 0,
+                'current_stage'       => $toStage,
+                'container_id'        => $containerId,
+                'container_qty'       => $containerQty,
+                'machine_id'          => null, // moved off the machine into WIP
+                'status'              => 'in_progress',
+                'notes'               => 'Machine output from ' . $machineName . ($remarks ? ' — ' . $remarks : ''),
+                'created_by'          => Auth::id(),
+            ]);
+
+            $log = BatchRoutingLog::create([
+                'batch_id'        => $batch->id,
+                'from_stage'      => null,
+                'to_stage'        => $toStage,
+                'container_id'    => $containerId,
+                'container_qty'   => $containerQty,
+                'machine_id'      => $item->machine_id,
+                'qty_moved'       => $qty,
+                'stock_qty_moved' => 0,
+                'warehouse_id'    => $warehouseId,
+                'remarks'         => 'Produced on ' . $machineName . ' & moved to WIP (' . $batch->stageLabel($toStage) . ')' . ($remarks ? ' — ' . $remarks : ''),
+                'moved_by'        => Auth::id(),
+                'moved_at'        => now(),
+            ]);
+
+            $item->update([
+                'status'       => 'transferred',
+                'qty_produced' => $qty,
+                'batch_id'     => $batch->id,
+                'ended_at'     => now(),
+                'ended_by'     => Auth::id(),
+            ]);
+
+            if ($request->boolean('keep_running')) {
+                MachineRunningItem::create([
+                    'branch_id'  => $item->branch_id,
+                    'machine_id' => $item->machine_id,
+                    'product_id' => $item->product_id,
+                    'variant_id' => $item->variant_id,
+                    'stage_code' => $item->stage_code,
+                    'status'     => 'running',
+                    'started_at' => now(),
+                    'started_by' => Auth::id(),
+                ]);
+            }
+
+            DB::commit();
+
+            return response()->json([
+                'success'  => true,
+                'message'  => "{$qty} {$unit} of {$item->productLabel()} moved from {$machineName} to WIP as batch {$batch->batch_no}.",
+                'slip_url' => route('production.batch-routing.slip', ['logId' => $log->id, 'autoprint' => 1]),
+            ]);
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            return response()->json([
+                'success' => false,
+                'message' => 'Error transferring machine output: ' . $e->getMessage(),
             ], 500);
         }
     }

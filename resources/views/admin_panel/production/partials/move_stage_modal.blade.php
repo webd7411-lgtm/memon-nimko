@@ -70,7 +70,7 @@
                 @endif
               </label>
               <select name="machine_id" id="trMachineId" class="form-select machine-dropdown">
-                <option value="">-- Unchanged --</option>
+                <option value="">-- Auto (free machine on stage change) --</option>
                 <option value="none">-- Clear / No Machine --</option>
                 @foreach($activeMachines as $am)
                   <option value="{{ $am->id }}">{{ $am->name }}{{ $am->code ? ' [' . $am->code . ']' : '' }}</option>

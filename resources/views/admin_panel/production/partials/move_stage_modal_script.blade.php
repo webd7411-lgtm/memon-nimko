@@ -158,7 +158,8 @@
     $('#trToStage').trigger('change');
     $('#trContainerId').val(btn.data('container-id') || '');
     $('#trContainerQty').val(btn.data('container-qty') || '');
-    $('#trMachineId').val(btn.data('machine-id') || '');
+    // Default: let backend free the machine when batch moves to another stage
+    $('#trMachineId').val('');
     $('#trWarehouseId').val(btn.data('warehouse-id') || '');
     $('#trRemarks').val('');
     $('#trStageCost').val('');

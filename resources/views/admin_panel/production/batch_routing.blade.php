@@ -371,6 +371,49 @@
     </div>
   </div>
 
+  {{-- ══════════ MACHINE OUTPUT → WIP (enter actual produced qty) ══════════ --}}
+  <div class="br-card mb-3" id="machineOutputPanel">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+      <div>
+        <h6 class="fw-bold mb-0"><i class="bi bi-gear-wide-connected text-success me-1"></i>Running on Machines — Enter Produced Quantity</h6>
+        <small class="text-muted">Products currently running on machines. Enter how much was actually manufactured to move it into WIP.</small>
+      </div>
+      <a href="{{ route('production.machines.index') }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-cpu me-1"></i>Live Machine Board</a>
+    </div>
+    @if($runningItems->isEmpty())
+      <div class="text-muted small p-3 border rounded text-center" style="background:#f8fafc;">No products are running on any machine right now.</div>
+    @else
+      <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle mb-0">
+          <thead class="table-light">
+            <tr><th>Machine</th><th>Product</th><th>Running Since</th><th>Started By</th><th class="text-end">Action</th></tr>
+          </thead>
+          <tbody>
+            @foreach($runningItems as $ri)
+              @php $riUnit = $ri->product->unit->name ?? ($ri->product->unit_type ? strtoupper($ri->product->unit_type) : 'Pc'); @endphp
+              <tr>
+                <td class="fw-bold">{{ $ri->machine->name ?? '—' }}</td>
+                <td>{{ $ri->productLabel() }}</td>
+                <td class="small text-muted">{{ $ri->started_at ? $ri->started_at->format('d M Y, h:i A') : '' }}</td>
+                <td class="small text-muted">{{ $ri->starter->name ?? '—' }}</td>
+                <td class="text-end">
+                  <button type="button" class="btn btn-sm btn-success fw-semibold btn-machine-output"
+                          data-id="{{ $ri->id }}"
+                          data-machine="{{ $ri->machine->name ?? '' }}"
+                          data-product="{{ $ri->productLabel() }}"
+                          data-unit="{{ $riUnit }}"
+                          data-stage="{{ $ri->stage_code }}">
+                    <i class="bi bi-box-arrow-right me-1"></i>Enter Qty &amp; Move to WIP
+                  </button>
+                </td>
+              </tr>
+            @endforeach
+          </tbody>
+        </table>
+      </div>
+    @endif
+  </div>
+
   {{-- ══════════ FILTERS & TABULAR DATA ══════════ --}}
   <div class="br-card">
     {{-- Quick Badge / Batch Trace Search --}}
@@ -562,6 +605,17 @@
                           data-warehouse-id="{{ $b->warehouse_id }}">
                     <i class="bi bi-arrow-right-circle me-1"></i> Move Stage
                   </button>
+                  @if($b->machine)
+                    <button type="button"
+                            class="btn btn-sm btn-outline-success fw-semibold btn-finish-machine"
+                            data-id="{{ $b->id }}"
+                            data-batch="{{ $b->batch_no }}"
+                            data-machine="{{ $b->machine->name }}"
+                            data-stage="{{ $b->stageLabel() }}"
+                            title="Machine work done — free the machine, keep batch in same stage">
+                      <i class="bi bi-check2-square"></i> Finish Machine
+                    </button>
+                  @endif
                 @endif
                 <button type="button"
                         class="btn btn-sm btn-outline-primary btn-add-cost"
@@ -601,6 +655,80 @@
 </div>
 
 @include('admin_panel.production.partials.move_stage_modal', ['showContainerManage' => true, 'showMachineManage' => true])
+
+{{-- ══════════ MODAL: MACHINE OUTPUT → WIP ══════════ --}}
+<div class="modal fade" id="machineOutputModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content" style="border-radius:12px;border:none;">
+      <div class="modal-header" style="background:linear-gradient(135deg,#090d16,#0f766e);color:#fff;border-radius:12px 12px 0 0;">
+        <h5 class="modal-title fw-bold"><i class="bi bi-box-arrow-right me-2"></i>Machine Output → WIP</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <form id="machineOutputForm">
+        <input type="hidden" id="moItemId">
+        <div class="modal-body p-4">
+          <div class="alert alert-light border py-2 mb-3">
+            <div class="small text-muted">Machine: <strong id="moMachine">—</strong></div>
+            <div class="fw-bold text-dark" id="moProduct">—</div>
+          </div>
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label small fw-bold">Quantity Manufactured <span class="text-danger">*</span></label>
+              <div class="input-group">
+                <input type="number" step="0.001" min="0.001" name="qty" id="moQty" class="form-control" required placeholder="e.g. 5100">
+                <span class="input-group-text" id="moUnit">Pc</span>
+              </div>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label small fw-bold">Move to Stage <span class="text-danger">*</span></label>
+              <select name="to_stage" id="moStage" class="form-select" required>
+                @foreach($wipStages as $st)
+                  <option value="{{ $st->code }}">{{ $st->name }}</option>
+                @endforeach
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label small fw-bold">Container</label>
+              <select name="container_id" class="form-select">
+                <option value="">-- None --</option>
+                @foreach($activeContainers as $c)
+                  <option value="{{ $c->id }}">{{ $c->name }}</option>
+                @endforeach
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label small fw-bold">Ctn Count</label>
+              <input type="number" min="1" name="container_qty" class="form-control">
+            </div>
+            <div class="col-12">
+              <label class="form-label small fw-bold">Target Warehouse</label>
+              <select name="warehouse_id" class="form-select">
+                <option value="">Branch / Default</option>
+                @foreach($warehouses as $w)
+                  <option value="{{ $w->id }}">{{ $w->warehouse_name }}</option>
+                @endforeach
+              </select>
+            </div>
+            <div class="col-12">
+              <label class="form-label small fw-bold">Remarks</label>
+              <input type="text" name="remarks" class="form-control" placeholder="Optional">
+            </div>
+            <div class="col-12">
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" value="1" name="keep_running" id="moKeep">
+                <label class="form-check-label small" for="moKeep">Product is still running on this machine (keep it on the Machine Board)</label>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer bg-light">
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-success fw-bold px-4" id="moSubmitBtn">Move to WIP</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
 
 {{-- ══════════ MODAL 2: ADD STAGE COST ══════════ --}}
 <div class="modal fade" id="addCostModal" tabindex="-1" aria-hidden="true">
@@ -906,6 +1034,60 @@ $(document).ready(function() {
   }
 
 @include('admin_panel.production.partials.move_stage_modal_script')
+
+  // Finish batch on machine without moving stage
+  $(document).on('click', '.btn-finish-machine', function() {
+    const b = $(this);
+    Swal.fire({
+      title: 'Finish on ' + b.data('machine') + '?',
+      html: `Batch <strong>${b.data('batch')}</strong> machine se free ho jayega aur <strong>${b.data('stage')}</strong> stage mein hi rahega.`,
+      input: 'text',
+      inputPlaceholder: 'Remarks (optional)',
+      icon: 'question',
+      showCancelButton: true,
+      confirmButtonText: 'Yes, finish'
+    }).then((r) => {
+      if (!r.isConfirmed) return;
+      $.post("{{ url('/production/batch-routing') }}/" + b.data('id') + "/finish-machine",
+        { _token: "{{ csrf_token() }}", remarks: r.value || '' })
+        .done(res => Swal.fire({ icon: 'success', title: 'Done', text: res.message, timer: 1500, showConfirmButton: false }).then(() => location.reload()))
+        .fail(xhr => Swal.fire('Error', xhr.responseJSON?.message || 'Failed.', 'error'));
+    });
+  });
+
+  // Machine output → WIP
+  $(document).on('click', '.btn-machine-output', function() {
+    const b = $(this);
+    $('#machineOutputForm')[0].reset();
+    $('#moItemId').val(b.data('id'));
+    $('#moMachine').text(b.data('machine'));
+    $('#moProduct').text(b.data('product'));
+    $('#moUnit').text(b.data('unit'));
+    if (b.data('stage')) $('#moStage').val(b.data('stage'));
+    new bootstrap.Modal(document.getElementById('machineOutputModal')).show();
+    setTimeout(() => $('#moQty').focus(), 400);
+  });
+
+  $('#machineOutputForm').on('submit', function(e) {
+    e.preventDefault();
+    const id = $('#moItemId').val();
+    $('#moSubmitBtn').prop('disabled', true);
+    $.ajax({
+      url: "{{ url('/production/machine-items') }}/" + id + "/transfer",
+      type: 'POST',
+      data: $(this).serialize() + '&_token={{ csrf_token() }}',
+      success: function(res) {
+        if (res.success) {
+          Swal.fire({ icon: 'success', title: 'Moved to WIP', text: res.message, showCancelButton: true, confirmButtonText: 'Print Slip', cancelButtonText: 'OK' })
+            .then((r) => { if (r.isConfirmed && res.slip_url) window.open(res.slip_url, '_blank'); location.reload(); });
+        } else {
+          Swal.fire('Warning', res.message, 'warning');
+        }
+      },
+      error: function(xhr) { Swal.fire('Error', xhr.responseJSON?.message || 'Failed to move machine output.', 'error'); },
+      complete: function() { $('#moSubmitBtn').prop('disabled', false); }
+    });
+  });
 
   // Open Add Cost Modal
   $(document).on('click', '.btn-add-cost', function() {
