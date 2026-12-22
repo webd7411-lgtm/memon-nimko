@@ -694,7 +694,7 @@
                                 </li>
                                 @can('Distributor Staff Users')
                                 <li>
-                                    <a href="{{ route('admin.distributors.staff_users', ['usertype' => 'order_booker']) }}">
+                                    <a href="{{ route('admin.distributors.staff_users') }}">
                                         <i class="fas fa-users-gear text-teal" style="color: #0f766e;"></i>
                                         <span>Order Bookers &amp; Staff Users</span>
                                     </a>
