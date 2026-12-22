@@ -179,6 +179,7 @@ class DistributorAdminController extends Controller
             'area'            => 'nullable|string|max:100',
             'address'         => 'nullable|string',
             'status'          => 'required|in:active,inactive',
+            'email'           => 'nullable|email|max:255|unique:users,email,' . ($distributor->user_id ?? 'NULL') . ',id',
             'password'        => 'nullable|string|min:6',
             'opening_balance' => 'nullable|numeric|min:0',
         ]);
@@ -236,15 +237,59 @@ class DistributorAdminController extends Controller
             }
 
             if ($distributor->user) {
-                $distributor->user->update([
+                $userData = [
                     'name' => $request->name,
+                ];
+
+                if ($request->filled('email')) {
+                    $userData['email'] = $request->email;
+                }
+
+                if ($request->filled('password')) {
+                    $userData['password'] = Hash::make($request->password);
+                }
+
+                $distributor->user->update($userData);
+            } elseif ($request->filled('email')) {
+                if (!$request->filled('password')) {
+                    DB::rollBack();
+                    return back()->withInput()->with('error', 'Please enter a password (min 6 characters) to create a login account for this distributor.');
+                }
+
+                $user = User::create([
+                    'name'     => $request->name,
+                    'email'    => $request->email,
+                    'password' => Hash::make($request->password),
+                    'usertype' => 'distributor',
                 ]);
 
-                if (!empty($request->password)) {
-                    $distributor->user->update([
-                        'password' => Hash::make($request->password),
-                    ]);
+                try {
+                    if (class_exists(\Spatie\Permission\Models\Role::class)) {
+                        $role = \Spatie\Permission\Models\Role::firstOrCreate([
+                            'name'       => 'Distributor',
+                            'guard_name' => 'web',
+                        ]);
+
+                        if (class_exists(\Spatie\Permission\Models\Permission::class)) {
+                            $portalPerm = \Spatie\Permission\Models\Permission::firstOrCreate([
+                                'name'       => 'Distributor Portal',
+                                'guard_name' => 'web',
+                            ]);
+                            if (!$role->hasPermissionTo($portalPerm)) {
+                                $role->givePermissionTo($portalPerm);
+                            }
+                        }
+
+                        if (method_exists($user, 'assignRole')) {
+                            $user->assignRole($role);
+                        }
+                    }
+                } catch (\Throwable $roleEx) {
+                    \Illuminate\Support\Facades\Log::warning('Distributor role auto-assignment notice: ' . $roleEx->getMessage());
                 }
+
+                $distributor->user_id = $user->id;
+                $distributor->save();
             }
 
             DB::commit();

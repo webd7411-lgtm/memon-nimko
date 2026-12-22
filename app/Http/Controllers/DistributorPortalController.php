@@ -814,20 +814,93 @@ class DistributorPortalController extends Controller
             'phone'             => 'nullable|string|max:20',
             'area'              => 'nullable|string|max:100',
             'address'           => 'nullable|string',
+            'opening_balance'   => 'nullable|numeric|min:0',
             'approved_discount' => 'nullable|numeric|min:0|max:100',
         ]);
 
-        $customer->update([
-            'booker_user_id'    => $request->has('booker_user_id') ? ($request->booker_user_id ?: null) : $customer->booker_user_id,
-            'shop_name'         => $request->shop_name,
-            'owner_name'        => $request->owner_name,
-            'phone'             => $request->phone,
-            'area'              => $request->area,
-            'address'           => $request->address,
-            'approved_discount' => (float) ($request->approved_discount ?? 0),
-        ]);
+        DB::beginTransaction();
+        try {
+            $oldOpening = (float) ($customer->opening_balance ?? 0);
+            $hasOpening = $request->has('opening_balance');
+            $newOpening = $hasOpening ? (float) ($request->opening_balance ?? 0) : $oldOpening;
+            $diff = $newOpening - $oldOpening;
 
-        return back()->with('success', "Customer '{$customer->shop_name}' details updated successfully!");
+            $updateData = [
+                'booker_user_id' => $request->has('booker_user_id') ? ($request->booker_user_id ?: null) : $customer->booker_user_id,
+                'shop_name'      => $request->shop_name,
+                'owner_name'     => $request->owner_name,
+                'phone'          => $request->phone,
+                'area'           => $request->area,
+                'address'        => $request->address,
+            ];
+
+            if ($request->has('approved_discount')) {
+                $updateData['approved_discount'] = (float) ($request->approved_discount ?? 0);
+            }
+
+            if ($hasOpening) {
+                $updateData['opening_balance'] = $newOpening;
+            }
+
+            $customer->update($updateData);
+
+            // Sync Opening Balance ledger entry & recalculate running balances when changed
+            if ($hasOpening && abs($diff) > 0.0001) {
+                $openingLedger = DistributorCustomerLedger::where('distributor_customer_id', $customer->id)
+                    ->where('type', 'opening')
+                    ->first();
+
+                if ($openingLedger) {
+                    if ($newOpening > 0) {
+                        $openingLedger->debit = $newOpening;
+                        $openingLedger->credit = 0;
+                        $openingLedger->balance = $newOpening;
+                        $openingLedger->save();
+                    } else {
+                        $openingLedger->delete();
+                    }
+                } elseif ($newOpening > 0) {
+                    DistributorCustomerLedger::create([
+                        'distributor_customer_id' => $customer->id,
+                        'distributor_id'          => $distributor->id,
+                        'date'                    => $customer->created_at ? $customer->created_at->format('Y-m-d') : now()->format('Y-m-d'),
+                        'type'                    => 'opening',
+                        'reference_no'            => 'OP-' . $customer->id,
+                        'description'             => 'Opening Balance',
+                        'debit'                   => $newOpening,
+                        'credit'                  => 0,
+                        'balance'                 => $newOpening,
+                    ]);
+                }
+
+                // Recalculate running ledger balances in chronological order
+                $entries = DistributorCustomerLedger::where('distributor_customer_id', $customer->id)
+                    ->orderByRaw("CASE WHEN type = 'opening' THEN 0 ELSE 1 END")
+                    ->orderBy('date')
+                    ->orderBy('id')
+                    ->get();
+
+                $running = 0.0;
+                foreach ($entries as $entry) {
+                    $running += (float) $entry->debit - (float) $entry->credit;
+                    if (abs((float) $entry->balance - $running) > 0.0001) {
+                        $entry->balance = $running;
+                        $entry->save();
+                    }
+                }
+
+                $customer->current_balance = $entries->isNotEmpty()
+                    ? $running
+                    : max(0, (float) $customer->current_balance + $diff);
+                $customer->save();
+            }
+
+            DB::commit();
+            return back()->with('success', "Customer '{$customer->shop_name}' details updated successfully!");
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->withInput()->with('error', 'Error updating customer: ' . $e->getMessage());
+        }
     }
 
     /**

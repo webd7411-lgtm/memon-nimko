@@ -483,9 +483,15 @@
                             </div>
                         </div>
                     </div>
-                    <div class="mb-3">
-                        <label class="form-label fw-semibold">Change Password</label>
-                        <input type="password" name="password" class="form-control" placeholder="Leave blank to keep existing password">
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label fw-semibold">Login Email</label>
+                            <input type="email" name="email" class="form-control" value="{{ $dist->user->email ?? '' }}" placeholder="distributor@example.com">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label fw-semibold">Change Password</label>
+                            <input type="password" name="password" class="form-control" placeholder="{{ $dist->user ? 'Leave blank to keep existing' : 'Required for new login' }}">
+                        </div>
                     </div>
                 </div>
                 <div class="modal-footer bg-light">

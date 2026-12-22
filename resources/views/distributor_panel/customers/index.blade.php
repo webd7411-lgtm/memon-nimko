@@ -349,7 +349,7 @@
                                 <input type="text" name="shop_name" class="form-control form-control-sm" value="{{ $cust->shop_name }}" required>
                             </div>
 
-                            <div class="row g-2">
+                            <div class="row g-2 mb-3">
                                 <div class="col-6">
                                     <label class="form-label fw-semibold small text-dark mb-1">Owner / Proprietor</label>
                                     <input type="text" name="owner_name" class="form-control form-control-sm" value="{{ $cust->owner_name }}">
@@ -358,6 +358,17 @@
                                     <label class="form-label fw-semibold small text-dark mb-1">Mobile Number</label>
                                     <input type="text" name="phone" class="form-control form-control-sm" value="{{ $cust->phone }}">
                                 </div>
+                            </div>
+
+                            <div class="mb-2">
+                                <label class="form-label fw-semibold small text-dark mb-1">
+                                    <i class="fas fa-wallet text-teal me-1" style="color: #0f766e;"></i> Opening Balance (Rs)
+                                </label>
+                                <div class="input-group input-group-sm">
+                                    <span class="input-group-text">Rs.</span>
+                                    <input type="number" step="0.01" min="0" name="opening_balance" class="form-control fw-semibold" value="{{ number_format($cust->opening_balance ?? 0, 2, '.', '') }}">
+                                </div>
+                                <div class="form-text small" style="font-size: 0.72rem;">Current Balance: Rs. {{ number_format($cust->current_balance ?? 0, 2) }} — changing opening balance auto-updates the ledger &amp; receivable balance.</div>
                             </div>
                         </div>
 
