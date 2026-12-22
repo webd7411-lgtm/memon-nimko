@@ -971,55 +971,156 @@
     .ss-wrapper { overflow-x: hidden !important; max-width: 100% !important; padding: 0.5rem 0.6rem 1.25rem !important; }
     .ss-header { flex-direction: column !important; align-items: stretch !important; gap: 0.55rem !important; padding: 0.65rem 0.75rem !important; }
     .ss-header-left, .ss-header-right { flex-wrap: wrap !important; gap: 0.4rem !important; width: 100% !important; }
+    .ss-order-header { flex-wrap: wrap !important; gap: 0.45rem !important; padding: 0.55rem 0.65rem !important; border-radius: var(--ss-radius) !important; border-bottom: 1px solid var(--ss-border) !important; margin-bottom: 0.55rem !important; }
+    .ss-barcode-box { min-width: 0 !important; max-width: 100% !important; flex: 1 1 200px !important; }
+    .ss-btn-add-row { flex: 0 0 auto !important; }
     .ss-meta-grid, .ss-customer-bar { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 0.45rem !important; }
     .ss-table-card { border: none !important; background: transparent !important; box-shadow: none !important; overflow: visible !important; }
     .ss-table-responsive-wrap { max-height: none !important; min-height: 0 !important; overflow: visible !important; }
-    .ss-excel-table, .ss-excel-table tbody { display: block !important; width: 100% !important; table-layout: auto !important; }
+    .ss-excel-table, .ss-excel-table tbody { display: block !important; width: 100% !important; table-layout: auto !important; background: transparent !important; }
     .ss-excel-table thead { display: none !important; }
-    .ss-excel-table tbody { display: flex !important; flex-direction: column !important; gap: 0.55rem !important; }
+    .ss-excel-table tbody { display: flex !important; flex-direction: column !important; gap: 0.65rem !important; }
     .ss-excel-table tbody tr.ss-grid-row {
         display: grid !important;
         grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-        gap: 0.4rem 0.5rem !important;
+        gap: 0.5rem 0.55rem !important;
+        height: auto !important;
+        min-height: 0 !important;
         background: #ffffff !important;
-        border: 1px solid #e2e8f0 !important;
+        border: 1px solid #cbd5e1 !important;
         border-radius: 12px !important;
-        padding: 0.6rem 0.7rem !important;
-        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04) !important;
+        padding: 0.65rem 0.75rem !important;
+        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06) !important;
+        overflow: visible !important;
     }
     .ss-excel-table tbody tr.ss-grid-row td {
         display: flex !important;
         flex-direction: column !important;
+        gap: 0.18rem !important;
+        height: auto !important;
+        min-height: 0 !important;
         border: none !important;
         padding: 0 !important;
         min-width: 0 !important;
         width: 100% !important;
         text-align: left !important;
+        vertical-align: top !important;
     }
     .ss-excel-table tbody tr.ss-grid-row td:nth-child(1) {
-        order: 0; grid-column: 1; justify-self: start; width: fit-content !important;
-        background: #eef4ff; color: #2b5bb3 !important; border-radius: 6px; padding: 0.08rem 0.45rem !important; font-size: 0.68rem;
+        order: 0; grid-column: 1; justify-self: start; align-self: center;
+        width: fit-content !important; flex-direction: row !important; align-items: center !important;
+        background: #eef4ff; color: #2b5bb3 !important; border-radius: 6px;
+        padding: 0.18rem 0.55rem !important; font-size: 0.75rem; font-weight: 800; line-height: 1.2;
     }
     .ss-excel-table tbody tr.ss-grid-row td:nth-child(10) {
-        order: 0; grid-column: 2; justify-self: end; width: fit-content !important; align-items: flex-end;
+        order: 0; grid-column: 2; justify-self: end; align-self: center;
+        width: fit-content !important; align-items: flex-end;
+    }
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(10) .ss-btn-del-row {
+        width: 30px !important; height: 30px !important; border-radius: 6px !important;
+        background: #fef2f2 !important; border: 1px solid #fecaca !important; color: #dc2626 !important;
+        font-size: 13px !important;
     }
     .ss-excel-table tbody tr.ss-grid-row td:nth-child(2) { order: 1; grid-column: 1 / -1; }
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(2) .ss-prod-search-wrap {
+        height: auto !important; width: 100% !important;
+    }
     .ss-excel-table tbody tr.ss-grid-row td:nth-child(3) { order: 2; }
-    .ss-excel-table tbody tr.ss-grid-row td:nth-child(3)::before { content: "Stock"; font-size: 0.56rem; font-weight: 700; text-transform: uppercase; color: #64748b; }
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(3)::before { content: "Stock"; font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; color: #64748b; }
     .ss-excel-table tbody tr.ss-grid-row td:nth-child(4) { order: 3; }
-    .ss-excel-table tbody tr.ss-grid-row td:nth-child(4)::before { content: "Qty"; font-size: 0.56rem; font-weight: 700; text-transform: uppercase; color: #64748b; }
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(4)::before { content: "Qty"; font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; color: #64748b; }
     .ss-excel-table tbody tr.ss-grid-row td:nth-child(5) { order: 4; }
-    .ss-excel-table tbody tr.ss-grid-row td:nth-child(5)::before { content: "Size"; font-size: 0.56rem; font-weight: 700; text-transform: uppercase; color: #64748b; }
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(5)::before { content: "Size"; font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; color: #64748b; }
     .ss-excel-table tbody tr.ss-grid-row td:nth-child(6) { order: 5; }
-    .ss-excel-table tbody tr.ss-grid-row td:nth-child(6)::before { content: "Price"; font-size: 0.56rem; font-weight: 700; text-transform: uppercase; color: #64748b; }
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(6)::before { content: "Price"; font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; color: #64748b; }
     .ss-excel-table tbody tr.ss-grid-row td:nth-child(7) { order: 6; }
-    .ss-excel-table tbody tr.ss-grid-row td:nth-child(7)::before { content: "T.O"; font-size: 0.56rem; font-weight: 700; text-transform: uppercase; color: #64748b; }
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(7)::before { content: "T.O"; font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; color: #64748b; }
     .ss-excel-table tbody tr.ss-grid-row td:nth-child(8) { order: 7; }
-    .ss-excel-table tbody tr.ss-grid-row td:nth-child(8)::before { content: "Discount"; font-size: 0.56rem; font-weight: 700; text-transform: uppercase; color: #64748b; }
-    .ss-excel-table tbody tr.ss-grid-row td:nth-child(9) { order: 8; grid-column: 1 / -1; background: #f8fafc; padding: 0.35rem 0.5rem !important; border-radius: 8px; }
-    .ss-excel-table tbody tr.ss-grid-row td:nth-child(9)::before { content: "Amount"; font-size: 0.56rem; font-weight: 700; text-transform: uppercase; color: #64748b; }
-    .ss-excel-input { min-height: 34px !important; height: 34px !important; font-size: 0.8rem !important; width: 100% !important; }
-    #ssProdSearchDropdown { max-width: calc(100vw - 1.5rem) !important; left: 0.75rem !important; right: 0.75rem !important; }
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(8)::before { content: "Discount"; font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; color: #64748b; }
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(3),
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(5) {
+        justify-content: space-between;
+    }
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(3),
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(5) {
+        background: #f8fafc !important;
+        border: 1px solid #e2e8f0 !important;
+        border-radius: 6px !important;
+        padding: 0.25rem 0.5rem !important;
+        min-height: 44px !important;
+    }
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(9) {
+        order: 8; grid-column: 1 / -1;
+        flex-direction: row !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        background: #f0fdfa !important;
+        border: 1px solid #99f6e4 !important;
+        padding: 0.45rem 0.65rem !important;
+        border-radius: 8px !important;
+        margin-top: 0.1rem;
+    }
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(9)::before { content: "Amount"; font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; color: #0f766e; }
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(9) .row-amount {
+        width: auto !important; min-width: 0 !important; height: auto !important; min-height: 0 !important;
+        background: transparent !important; border: none !important; padding: 0 !important;
+        text-align: right !important; font-size: 0.95rem !important; font-weight: 900 !important; color: #0f766e !important;
+    }
+    .ss-excel-input {
+        min-height: 36px !important;
+        height: 36px !important;
+        font-size: 0.85rem !important;
+        width: 100% !important;
+        border: 1px solid #cbd5e1 !important;
+        border-radius: 6px !important;
+        background: #ffffff !important;
+        padding: 0.25rem 0.55rem !important;
+        text-align: left !important;
+    }
+    .ss-prod-search-wrap .ss-excel-input {
+        padding-right: 1.85rem !important;
+        background: #f8fafc !important;
+    }
+    .ss-disc-wrap {
+        display: flex !important;
+        align-items: center !important;
+        gap: 4px !important;
+        height: auto !important;
+        width: 100% !important;
+    }
+    .ss-disc-wrap .row-disc-val {
+        flex: 1 1 auto !important;
+        width: auto !important;
+        min-width: 0 !important;
+        height: 36px !important;
+        border: 1px solid #cbd5e1 !important;
+        border-radius: 6px !important;
+        padding: 0.25rem 0.5rem !important;
+    }
+    .ss-disc-toggle-btn {
+        flex: 0 0 auto !important;
+        height: 36px !important;
+        min-width: 34px !important;
+        margin: 0 !important;
+        padding: 0 8px !important;
+        border-radius: 6px !important;
+        font-size: 0.72rem !important;
+    }
+    .ss-grid-total-row {
+        flex-wrap: wrap !important;
+        justify-content: space-between !important;
+        gap: 0.35rem 0.75rem !important;
+        border-radius: 8px !important;
+        border: 1px solid #cbd5e1 !important;
+        margin-top: 0.65rem !important;
+    }
+    .ss-grid-total-val { min-width: 0 !important; font-size: 16px !important; }
+    #floatingProductDropdown, #ssProdSearchDropdown {
+        max-width: calc(100vw - 1.5rem) !important;
+        left: 0.75rem !important;
+        right: 0.75rem !important;
+        width: auto !important;
+    }
 }
 </style>
 
