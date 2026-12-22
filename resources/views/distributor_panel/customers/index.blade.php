@@ -19,13 +19,17 @@
             <p class="mb-0 text-white-50 small">Manage your shop accounts, customer ledgers, and credit limits</p>
         </div>
         <div class="d-flex align-items-center gap-2">
+            @can('Portal Customer Payments')
             <a href="{{ route('distributor.customer_payments.index') }}" class="btn btn-sm btn-outline-light rounded-pill px-3 py-2 shadow-sm fw-bold">
                 <i class="fas fa-hand-holding-usd me-1"></i> Customer Collections (Date-wise)
             </a>
+            @endcan
+            @can('Portal Customers Create')
             <button type="button" class="btn btn-sm btn-teal rounded-pill px-3 py-2 shadow-sm fw-bold"
                     data-bs-toggle="modal" data-bs-target="#addCustomerModal">
                 <i class="fas fa-plus me-1"></i> + Add New Retailer
             </button>
+            @endcan
         </div>
     </div>
 
@@ -173,15 +177,19 @@
                         </td>
                         <td class="text-end pe-4">
                             <div class="btn-group btn-group-sm">
+                                @can('Portal Sales Create')
                                 <a href="{{ route('distributor.sales.create', ['customer_id' => $cust->id]) }}" class="btn btn-outline-primary rounded-pill px-2.5 py-1" title="Sell to Shop">
                                     <i class="fas fa-cash-register me-1"></i> Sell
                                 </a>
+                                @endcan
                                 <a href="{{ route('distributor.customers.ledger', $cust->id) }}" class="btn btn-outline-secondary rounded-pill px-2.5 py-1 ms-1" title="View Shop Ledger">
                                     <i class="fas fa-file-invoice-dollar me-1"></i> Ledger
                                 </a>
+                                @can('Portal Customers Edit')
                                 <button type="button" class="btn btn-outline-dark rounded-pill px-2.5 py-1 ms-1" data-bs-toggle="modal" data-bs-target="#editCustomerModal{{ $cust->id }}" title="Edit Shop Details & Discount Limit">
                                     <i class="fas fa-edit"></i>
                                 </button>
+                                @endcan
                             </div>
                         </td>
                     </tr>

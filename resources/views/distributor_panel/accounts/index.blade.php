@@ -19,12 +19,16 @@
             <p class="mb-0 text-white-50 small">Manage your secondary sales bank accounts, cash registers, and mobile payment accounts.</p>
         </div>
         <div class="d-flex align-items-center gap-2">
+            @can('Portal Sales Create')
             <a href="{{ route('distributor.sales.create') }}" class="btn btn-outline-light btn-sm rounded-pill px-3 py-2">
                 <i class="fas fa-cash-register me-1"></i> POS / Secondary Sale
             </a>
+            @endcan
+            @can('Portal Accounts Create')
             <button type="button" class="btn btn-teal btn-sm rounded-pill px-3 py-2 shadow-sm" data-bs-toggle="modal" data-bs-target="#accountModal" onclick="openCreateModal()">
                 <i class="fas fa-plus-circle me-1"></i> Open New Account
             </button>
+            @endcan
         </div>
     </div>
 
@@ -95,11 +99,11 @@
             <div class="card border-0 shadow-sm rounded-4 p-3 bg-white" style="border-left: 4px solid #8b5cf6 !important;">
                 <div class="d-flex justify-content-between align-items-center">
                     <div>
-                        <span class="text-muted small fw-semibold text-uppercase">Total Initial Capital</span>
+                        <span class="text-muted small fw-semibold text-uppercase">Current Total Balance</span>
                         <h4 class="fw-bold mb-0 text-purple mt-1" style="color: #7c3aed;">
                             Rs. {{ number_format($stats['opening_balance'], 2) }}
                         </h4>
-                        <div class="small text-muted mt-0.5" style="font-size: 0.72rem;">Sum of opening balances</div>
+                        <div class="small text-muted mt-0.5" style="font-size: 0.72rem;">Live cash &amp; bank balances</div>
                     </div>
                     <div class="rounded-3 p-2 bg-light text-purple" style="color: #7c3aed;">
                         <i class="fas fa-coins fs-4"></i>
@@ -130,7 +134,7 @@
                         <th>Account Code</th>
                         <th>Account / IBAN Number</th>
                         <th>Branch</th>
-                        <th class="text-end">Opening Balance</th>
+                        <th class="text-end">Current Balance</th>
                         <th class="text-center">Status</th>
                         <th class="text-end pe-4">Actions</th>
                     </tr>
@@ -192,12 +196,20 @@
                         </td>
                         <td class="text-end pe-4">
                             <div class="d-inline-flex gap-1">
+                                <a href="{{ route('distributor.accounts.ledger', $acc->id) }}"
+                                   class="btn btn-sm btn-outline-success rounded-pill px-2.5 py-1"
+                                   title="View Account Ledger">
+                                    <i class="fas fa-book me-1"></i> Ledger
+                                </a>
+                                @can('Portal Accounts Create')
                                 <button type="button" 
                                         class="btn btn-sm btn-outline-primary rounded-pill px-2.5 py-1"
                                         title="Edit Account"
                                         onclick="openEditModal({{ json_encode($acc) }})">
                                     <i class="fas fa-pencil-alt"></i>
                                 </button>
+                                @endcan
+                                @can('Portal Accounts Delete')
                                 <form action="{{ route('distributor.accounts.destroy', $acc->id) }}" method="POST" class="d-inline" onsubmit="return confirm('Are you sure you want to delete this account?');">
                                     @csrf
                                     @method('DELETE')
@@ -205,6 +217,7 @@
                                         <i class="fas fa-trash-alt"></i>
                                     </button>
                                 </form>
+                                @endcan
                             </div>
                         </td>
                     </tr>
@@ -217,9 +230,11 @@
                                 </div>
                                 <h6 class="fw-bold text-dark mb-1">No Custom Accounts Opened Yet</h6>
                                 <p class="text-muted small mb-3">You can open your bank accounts, cash registers, or digital wallets here.<br>They will appear automatically in your POS Payment Methods dropdown.</p>
+                                @can('Portal Accounts Create')
                                 <button type="button" class="btn btn-teal btn-sm rounded-pill px-4 py-2" data-bs-toggle="modal" data-bs-target="#accountModal" onclick="openCreateModal()">
                                     <i class="fas fa-plus-circle me-1"></i> Open First Account
                                 </button>
+                                @endcan
                             </div>
                         </td>
                     </tr>

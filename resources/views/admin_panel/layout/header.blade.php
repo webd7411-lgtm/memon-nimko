@@ -692,12 +692,14 @@
                                         <span class="fw-bold text-success">Take Order (Book Order)</span>
                                     </a>
                                 </li>
+                                @can('Distributor Staff Users')
                                 <li>
-                                    <a href="{{ route('distributor.bookers.index') }}">
+                                    <a href="{{ route('admin.distributors.staff_users', ['usertype' => 'order_booker']) }}">
                                         <i class="fas fa-users-gear text-teal" style="color: #0f766e;"></i>
-                                        <span>Order Bookers Team</span>
+                                        <span>Order Bookers &amp; Staff Users</span>
                                     </a>
                                 </li>
+                                @endcan
                                 @can('Distribution Recovery & Chain Ledger')
                                 <li>
                                     <a href="{{ route('report.distribution_recovery_ledger') }}" style="background: rgba(220, 38, 38, 0.08); border-radius: 6px; margin: 4px 6px; padding: 6px 10px;">

@@ -13,12 +13,16 @@
             <p class="mb-0 text-white-50 small">Manage suppliers, payable balances, and vendor payments</p>
         </div>
         <div class="d-flex flex-wrap gap-2">
+            @can('Portal Purchases Create')
             <a href="{{ route('distributor.purchases.create') }}" class="btn btn-outline-light btn-sm rounded-pill px-3">
                 <i class="fas fa-cart-plus me-1"></i> New Vendor Purchase
             </a>
+            @endcan
+            @can('Portal Vendors Create')
             <button type="button" class="btn btn-teal btn-sm rounded-pill px-3" data-bs-toggle="modal" data-bs-target="#addVendorModal">
                 <i class="fas fa-plus me-1"></i> Add Vendor
             </button>
+            @endcan
         </div>
     </div>
 
@@ -97,14 +101,18 @@
                             <a href="{{ route('distributor.vendors.ledger', $v->id) }}" class="btn btn-sm btn-outline-primary rounded-pill px-2" title="View Ledger">
                                 <i class="fas fa-book"></i> Ledger
                             </a>
+                            @can('Portal Vendors Payment')
                             <button type="button" class="btn btn-sm btn-outline-success rounded-pill px-2"
                                     onclick="openPayModal({{ $v->id }}, '{{ addslashes($v->name) }}', {{ $v->current_balance }})">
                                 <i class="fas fa-money-bill-wave"></i> Pay
                             </button>
+                            @endcan
+                            @can('Portal Vendors Edit')
                             <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-2"
                                     onclick="openEditModal({{ json_encode($v) }})">
                                 <i class="fas fa-edit"></i>
                             </button>
+                            @endcan
                         </td>
                     </tr>
                     @empty

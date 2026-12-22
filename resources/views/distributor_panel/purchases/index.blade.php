@@ -13,12 +13,16 @@
             <p class="mb-0 text-white-50 small">Stock purchased from external vendors into your distributor inventory</p>
         </div>
         <div class="d-flex flex-wrap gap-2">
+            @can('Portal Vendors')
             <a href="{{ route('distributor.vendors.index') }}" class="btn btn-outline-light btn-sm rounded-pill px-3">
                 <i class="fas fa-truck me-1"></i> Manage Vendors
             </a>
+            @endcan
+            @can('Portal Purchases Create')
             <a href="{{ route('distributor.purchases.create') }}" class="btn btn-teal btn-sm rounded-pill px-3">
                 <i class="fas fa-plus me-1"></i> New Vendor Purchase
             </a>
+            @endcan
         </div>
     </div>
 
@@ -126,9 +130,12 @@
                             <a href="{{ route('distributor.purchases.show', $p->id) }}" class="btn btn-sm btn-outline-primary rounded-pill px-2">
                                 <i class="fas fa-eye"></i> View
                             </a>
+                            @can('Portal Purchases Edit')
                             <a href="{{ route('distributor.purchases.edit', $p->id) }}" class="btn btn-sm btn-outline-secondary rounded-pill px-2">
                                 <i class="fas fa-edit"></i> Edit
                             </a>
+                            @endcan
+                            @can('Portal Purchases Delete')
                             <form action="{{ route('distributor.purchases.destroy', $p->id) }}" method="POST" class="d-inline"
                                   onsubmit="return confirm('Delete purchase {{ $p->invoice_no }}? This will reverse stock and vendor balance.');">
                                 @csrf
@@ -137,6 +144,7 @@
                                     <i class="fas fa-trash"></i>
                                 </button>
                             </form>
+                            @endcan
                         </td>
                     </tr>
                     @empty

@@ -33,6 +33,7 @@ use App\Models\DistributorPurchaseItem;
 use App\Models\DistributorVendorLedger;
 use App\Models\DistributorEmployee;
 use App\Models\DistributorEmployeeSalary;
+use App\Models\DistributorExpense;
 use App\Models\Category;
 use App\Models\Brand;
 use App\Models\Unit;
@@ -50,15 +51,16 @@ class DistributorPortalController extends Controller
         if (!$user) {
             abort(403, 'Unauthorized');
         }
-        // Order Booker direct distributor lookup
-        if ($user->usertype === 'order_booker') {
+        // Order Booker & Distributor Staff direct distributor lookup
+        if (in_array($user->usertype, ['order_booker', 'distributor_staff'], true)) {
             if ($user->distributor_id) {
-                $bookerDist = Distributor::find($user->distributor_id);
-                if ($bookerDist) {
-                    return $bookerDist;
+                $assignedDist = Distributor::find($user->distributor_id);
+                if ($assignedDist) {
+                    return $assignedDist;
                 }
             }
-            abort(403, 'Order Booker account is not linked to any active distributor.');
+            $label = $user->usertype === 'order_booker' ? 'Order Booker' : 'Distributor Staff';
+            abort(403, "{$label} account is not linked to any active distributor.");
         }
 
 
@@ -2178,6 +2180,63 @@ class DistributorPortalController extends Controller
     }
 
     /**
+     * Detailed Transaction Ledger for a specific Distributor Account.
+     */
+    public function accountLedger(Request $request, $id)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $account = Account::with('head')
+            ->where('distributor_id', $distributor->id)
+            ->findOrFail($id);
+
+        $allAccounts = Account::where('distributor_id', $distributor->id)
+            ->orderBy('title')
+            ->get();
+
+        $query = \App\Models\AccountLedger::with('user')
+            ->where('account_id', $account->id);
+
+        if ($request->filled('start_date')) {
+            $query->whereDate('transaction_date', '>=', $request->start_date);
+        }
+        if ($request->filled('end_date')) {
+            $query->whereDate('transaction_date', '<=', $request->end_date);
+        }
+        if ($request->filled('reference_type')) {
+            $query->where('reference_type', $request->reference_type);
+        }
+
+        $totalCredit = (float) (clone $query)->sum('credit');
+        $totalDebit  = (float) (clone $query)->sum('debit');
+        $totalCount  = (clone $query)->count();
+
+        $ledgers = $query->orderByDesc('transaction_date')
+            ->orderByDesc('id')
+            ->paginate(30)
+            ->withQueryString();
+
+        $referenceTypes = \App\Models\AccountLedger::where('account_id', $account->id)
+            ->whereNotNull('reference_type')
+            ->distinct()
+            ->pluck('reference_type')
+            ->sort()
+            ->values();
+
+        return view('distributor_panel.accounts.ledger', compact(
+            'distributor',
+            'account',
+            'allAccounts',
+            'ledgers',
+            'totalCredit',
+            'totalDebit',
+            'totalCount',
+            'referenceTypes'
+        ));
+    }
+
+    /**
      * Store new or update existing account for distributor.
      */
     public function storeAccount(Request $request)
@@ -2297,81 +2356,46 @@ class DistributorPortalController extends Controller
 
 
     // ==========================================
-    // ORDER BOOKER MANAGEMENT (Under Distributor)
+    // ORDER BOOKER MANAGEMENT (Company-Only)
     // ==========================================
+    protected function isCompanyAdminUser(): bool
+    {
+        $user = Auth::user();
+        if (!$user) {
+            return false;
+        }
+        try {
+            return ($user->email === 'admin@admin.com')
+                || ($user->usertype === 'admin')
+                || (method_exists($user, 'hasRole') && $user->hasRole(['Super Admin', 'super-admin', 'Admin']))
+                || (method_exists($user, 'can') && $user->can('Distributor Staff Users'));
+        } catch (\Throwable $e) {
+            return ($user->email === 'admin@admin.com') || ($user->usertype === 'admin');
+        }
+    }
+
     public function bookersList(Request $request)
     {
-        $this->enforceBookerRestriction();
-        $distributor = $this->getDistributor();
-
-        $query = User::where('distributor_id', $distributor->id)
-            ->where('usertype', 'order_booker');
-
-        if ($request->search) {
-            $s = $request->search;
-            $query->where(function($q) use ($s) {
-                $q->where('name', 'like', "%{$s}%")
-                  ->orWhere('email', 'like', "%{$s}%");
-            });
+        if ($this->isCompanyAdminUser()) {
+            return redirect()->route('admin.distributors.staff_users', ['usertype' => 'order_booker']);
         }
-
-        $bookers = $query->latest()->paginate(15);
-
-        // Stats
-        $todayBookingsCount = DistributorShopBooking::where('distributor_id', $distributor->id)
-            ->whereDate('booking_date', now()->format('Y-m-d'))
-            ->count();
-        $todayBookingsTotal = (float) DistributorShopBooking::where('distributor_id', $distributor->id)
-            ->whereDate('booking_date', now()->format('Y-m-d'))
-            ->sum('grand_total');
-
-        return view('distributor_panel.bookers.index', compact('distributor', 'bookers', 'todayBookingsCount', 'todayBookingsTotal'));
+        abort(403, 'Order Bookers are managed by Company Admin.');
     }
 
     public function storeBooker(Request $request)
     {
-        $this->enforceBookerRestriction();
-        $distributor = $this->getDistributor();
-
-        $request->validate([
-            'name'     => 'required|string|max:255',
-            'email'    => 'required|email|unique:users,email',
-            'password' => 'required|string|min:6',
-        ]);
-
-        $user = User::create([
-            'name'           => $request->name,
-            'email'          => $request->email,
-            'password'       => Hash::make($request->password),
-            'usertype'       => 'order_booker',
-            'distributor_id' => $distributor->id,
-            'branch_id'      => $distributor->user ? $distributor->user->branch_id : null,
-        ]);
-
-        try {
-            $user->assignRole('Distributor');
-        } catch (\Throwable $e) {}
-
-        return redirect()->route('distributor.bookers.index')->with('success', "Order Booker '{$request->name}' registered successfully! They can now log in.");
+        if ($this->isCompanyAdminUser()) {
+            return redirect()->route('admin.distributors.staff_users', ['usertype' => 'order_booker']);
+        }
+        abort(403, 'Order Bookers are managed by Company Admin.');
     }
 
     public function destroyBooker($id)
     {
-        $this->enforceBookerRestriction();
-        $distributor = $this->getDistributor();
-        $booker = User::where('distributor_id', $distributor->id)
-            ->where('usertype', 'order_booker')
-            ->findOrFail($id);
-
-        $hasBookings = DistributorShopBooking::where('booker_user_id', $booker->id)->exists();
-        if ($hasBookings) {
-            $booker->usertype = 'inactive_booker';
-            $booker->save();
-            return redirect()->route('distributor.bookers.index')->with('success', 'Order Booker marked inactive (bookings history preserved).');
+        if ($this->isCompanyAdminUser()) {
+            return redirect()->route('admin.distributors.staff_users', ['usertype' => 'order_booker']);
         }
-
-        $booker->delete();
-        return redirect()->route('distributor.bookers.index')->with('success', 'Order Booker removed successfully.');
+        abort(403, 'Order Bookers are managed by Company Admin.');
     }
 
     // ==========================================
@@ -4546,5 +4570,236 @@ class DistributorPortalController extends Controller
         $product->delete();
 
         return back()->with('success', "Product '{$name}' deleted successfully.");
+    }
+
+    // ==========================================
+    // DISTRIBUTOR EXPENSES MANAGEMENT
+    // ==========================================
+    public function expensesList(Request $request)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $accounts = Account::where('distributor_id', $distributor->id)
+            ->orderBy('title')
+            ->get();
+
+        $query = DistributorExpense::with(['account', 'creator'])
+            ->where('distributor_id', $distributor->id);
+
+        if ($request->filled('start_date')) {
+            $query->whereDate('expense_date', '>=', $request->start_date);
+        }
+        if ($request->filled('end_date')) {
+            $query->whereDate('expense_date', '<=', $request->end_date);
+        }
+        if ($request->filled('category')) {
+            $query->where('category', $request->category);
+        }
+        if ($request->filled('account_id')) {
+            $query->where('account_id', $request->account_id);
+        }
+        if ($request->filled('search')) {
+            $s = $request->search;
+            $query->where(function ($q) use ($s) {
+                $q->where('title', 'like', "%{$s}%")
+                  ->orWhere('voucher_no', 'like', "%{$s}%")
+                  ->orWhere('reference_no', 'like', "%{$s}%")
+                  ->orWhere('notes', 'like', "%{$s}%");
+            });
+        }
+
+        $filteredTotal = (float) (clone $query)->sum('amount');
+        $expenses = $query->orderByDesc('expense_date')->orderByDesc('id')->paginate(20)->withQueryString();
+
+        $todayTotal = (float) DistributorExpense::where('distributor_id', $distributor->id)
+            ->whereDate('expense_date', now()->format('Y-m-d'))
+            ->sum('amount');
+        $monthTotal = (float) DistributorExpense::where('distributor_id', $distributor->id)
+            ->whereBetween('expense_date', [now()->startOfMonth()->format('Y-m-d'), now()->endOfMonth()->format('Y-m-d')])
+            ->sum('amount');
+        $allTimeCount = DistributorExpense::where('distributor_id', $distributor->id)->count();
+
+        $existingCats = DistributorExpense::where('distributor_id', $distributor->id)
+            ->distinct()
+            ->pluck('category')
+            ->filter()
+            ->all();
+        $categories = array_values(array_unique(array_merge(DistributorExpense::DEFAULT_CATEGORIES, $existingCats)));
+        sort($categories);
+
+        return view('distributor_panel.expenses.index', compact(
+            'distributor',
+            'expenses',
+            'accounts',
+            'categories',
+            'filteredTotal',
+            'todayTotal',
+            'monthTotal',
+            'allTimeCount'
+        ));
+    }
+
+    public function storeExpense(Request $request)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $validated = $request->validate([
+            'category'       => 'required|string|max:100',
+            'title'          => 'required|string|max:200',
+            'expense_date'   => 'required|date',
+            'amount'         => 'required|numeric|min:0.01',
+            'account_id'     => 'nullable|exists:accounts,id',
+            'payment_method' => 'nullable|string|max:50',
+            'reference_no'   => 'nullable|string|max:100',
+            'notes'          => 'nullable|string|max:1000',
+        ]);
+
+        $account = null;
+        if (!empty($validated['account_id'])) {
+            $account = Account::where('distributor_id', $distributor->id)
+                ->where('id', $validated['account_id'])
+                ->firstOrFail();
+        }
+
+        $amount = round((float) $validated['amount'], 2);
+
+        DB::beginTransaction();
+        try {
+            $voucherNo = DistributorExpense::generateVoucherNo();
+
+            $expense = DistributorExpense::create([
+                'voucher_no'     => $voucherNo,
+                'distributor_id' => $distributor->id,
+                'account_id'     => $account ? $account->id : null,
+                'category'       => trim($validated['category']),
+                'title'          => trim($validated['title']),
+                'expense_date'   => $validated['expense_date'],
+                'amount'         => $amount,
+                'payment_method' => $validated['payment_method'] ?: 'cash',
+                'reference_no'   => $validated['reference_no'] ?? null,
+                'notes'          => $validated['notes'] ?? null,
+                'created_by'     => Auth::id(),
+            ]);
+
+            if ($account) {
+                $account->adjustBalance(-$amount, [
+                    'reference_type' => 'Distributor Expense',
+                    'reference_no'   => $voucherNo,
+                    'reference_id'   => $expense->id,
+                    'description'    => "Expense ({$expense->category}): {$expense->title} - {$voucherNo}",
+                ]);
+            }
+
+            DB::commit();
+            return back()->with('success', "Expense '{$expense->title}' (Rs. " . number_format($amount, 2) . ") recorded ({$voucherNo}).");
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->with('error', 'Error saving expense: ' . $e->getMessage());
+        }
+    }
+
+    public function updateExpense(Request $request, $id)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $expense = DistributorExpense::where('distributor_id', $distributor->id)->findOrFail($id);
+
+        $validated = $request->validate([
+            'category'       => 'required|string|max:100',
+            'title'          => 'required|string|max:200',
+            'expense_date'   => 'required|date',
+            'amount'         => 'required|numeric|min:0.01',
+            'account_id'     => 'nullable|exists:accounts,id',
+            'payment_method' => 'nullable|string|max:50',
+            'reference_no'   => 'nullable|string|max:100',
+            'notes'          => 'nullable|string|max:1000',
+        ]);
+
+        $newAccount = null;
+        if (!empty($validated['account_id'])) {
+            $newAccount = Account::where('distributor_id', $distributor->id)
+                ->where('id', $validated['account_id'])
+                ->firstOrFail();
+        }
+
+        $oldAmount = (float) $expense->amount;
+        $oldAccountId = $expense->account_id;
+        $newAmount = round((float) $validated['amount'], 2);
+
+        DB::beginTransaction();
+        try {
+            if ($oldAccountId) {
+                $oldAccount = Account::where('distributor_id', $distributor->id)->find($oldAccountId);
+                if ($oldAccount) {
+                    $oldAccount->adjustBalance($oldAmount, [
+                        'reference_type' => 'Distributor Expense Adjustment',
+                        'reference_no'   => $expense->voucher_no,
+                        'reference_id'   => $expense->id,
+                        'description'    => "Reversed old amount for edited expense {$expense->voucher_no}",
+                    ]);
+                }
+            }
+
+            $expense->update([
+                'account_id'     => $newAccount ? $newAccount->id : null,
+                'category'       => trim($validated['category']),
+                'title'          => trim($validated['title']),
+                'expense_date'   => $validated['expense_date'],
+                'amount'         => $newAmount,
+                'payment_method' => $validated['payment_method'] ?: 'cash',
+                'reference_no'   => $validated['reference_no'] ?? null,
+                'notes'          => $validated['notes'] ?? null,
+            ]);
+
+            if ($newAccount) {
+                $newAccount->adjustBalance(-$newAmount, [
+                    'reference_type' => 'Distributor Expense',
+                    'reference_no'   => $expense->voucher_no,
+                    'reference_id'   => $expense->id,
+                    'description'    => "Updated expense ({$expense->category}): {$expense->title} - {$expense->voucher_no}",
+                ]);
+            }
+
+            DB::commit();
+            return back()->with('success', "Expense voucher {$expense->voucher_no} updated successfully.");
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->with('error', 'Error updating expense: ' . $e->getMessage());
+        }
+    }
+
+    public function destroyExpense($id)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $expense = DistributorExpense::where('distributor_id', $distributor->id)->findOrFail($id);
+
+        DB::beginTransaction();
+        try {
+            if ($expense->account_id) {
+                $account = Account::where('distributor_id', $distributor->id)->find($expense->account_id);
+                if ($account) {
+                    $account->adjustBalance((float) $expense->amount, [
+                        'reference_type' => 'Distributor Expense Reversal',
+                        'reference_no'   => $expense->voucher_no,
+                        'reference_id'   => $expense->id,
+                        'description'    => "Deleted expense voucher {$expense->voucher_no}: {$expense->title}",
+                    ]);
+                }
+            }
+
+            $voucherNo = $expense->voucher_no;
+            $expense->delete();
+
+            DB::commit();
+            return back()->with('success', "Expense voucher {$voucherNo} deleted and amount refunded to account.");
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->with('error', 'Error deleting expense: ' . $e->getMessage());
+        }
     }
 }

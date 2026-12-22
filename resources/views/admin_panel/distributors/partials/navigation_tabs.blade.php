@@ -222,6 +222,13 @@
                 @endif
             </a>
             @endcan
+            @can('Distributor Staff Users')
+            <!-- Staff & Order Bookers (Company-Only) -->
+            <a href="{{ route('admin.distributors.staff_users') }}" 
+               class="dist-nav-tab {{ $currentRoute === 'admin.distributors.staff_users' ? 'active' : '' }}" style="color: #0f766e !important; font-weight: 600;">
+                <i class="fas fa-user-shield me-1"></i> Staff &amp; Bookers
+            </a>
+            @endcan
             <!-- 9. Shop Bookings (Order Booker Market Demands) -->
             <a href="{{ route('distributor.shop_bookings.index') }}" 
                class="dist-nav-tab" style="color: #d97706 !important; font-weight: 700;">
@@ -250,6 +257,14 @@
             <button type="button" class="btn btn-outline-dark dist-btn-action shadow-sm"
                     data-bs-toggle="modal" data-bs-target="#addRetailCustomerModal">
                 <i class="fas fa-store" style="font-size: 0.65rem;"></i> + Add Retailer
+            </button>
+            @endcan
+            @endif
+            @if($currentRoute === 'admin.distributors.staff_users')
+            @can('Distributor Staff Users')
+            <button type="button" class="btn btn-outline-dark dist-btn-action shadow-sm"
+                    data-bs-toggle="modal" data-bs-target="#addStaffUserModal">
+                <i class="fas fa-user-plus" style="font-size: 0.65rem;"></i> + Add User
             </button>
             @endcan
             @endif

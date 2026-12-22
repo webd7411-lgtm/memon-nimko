@@ -466,7 +466,7 @@ Route::middleware('auth')->group(function () {
     // ==========================================
     // SUPER ADMIN / COMPANY DISTRIBUTOR ROUTES
     // ==========================================
-    Route::prefix('admin/distributors')->name('admin.distributors.')->middleware('permission:Distributors|Distributor Management|Distributor Orders|Distributor Sales|Distributor Custody Stocks|Distributor Ledger|Distributor Secondary Sales|Distributor Customers|Distributor Payments|Distributor Claims')->group(function () {
+    Route::prefix('admin/distributors')->name('admin.distributors.')->middleware('permission:Distributors|Distributor Management|Distributor Orders|Distributor Sales|Distributor Custody Stocks|Distributor Ledger|Distributor Secondary Sales|Distributor Customers|Distributor Payments|Distributor Claims|Distributor Staff Users')->group(function () {
         Route::get('/', [DistributorAdminController::class, 'index'])->name('index')->middleware('permission:Distributors|Distributor Management');
         Route::post('/store', [DistributorAdminController::class, 'store'])->name('store')->middleware('permission:Create Distributor');
         Route::post('/update/{id}', [DistributorAdminController::class, 'update'])->name('update')->middleware('permission:Edit Distributor');
@@ -514,122 +514,135 @@ Route::middleware('auth')->group(function () {
         Route::post('/claims/{id}/approve', [DistributorAdminController::class, 'approveClaim'])->name('claims.approve')->middleware('permission:Approve Distributor Claim');
         Route::post('/claims/{id}/reject', [DistributorAdminController::class, 'rejectClaim'])->name('claims.reject')->middleware('permission:Reject Distributor Claim');
         Route::delete('/claims/{id}/delete', [DistributorAdminController::class, 'destroyClaim'])->name('claims.destroy')->middleware('permission:Delete Distributor Claim');
+
+        // Company-Only Distributor Staff & Order Bookers Management
+        Route::get('/staff-users', [DistributorAdminController::class, 'staffUsers'])->name('staff_users')->middleware('permission:Distributor Staff Users');
+        Route::post('/staff-users/store', [DistributorAdminController::class, 'storeStaffUser'])->name('staff_users.store')->middleware('permission:Distributor Staff Users');
+        Route::post('/staff-users/{id}/update', [DistributorAdminController::class, 'updateStaffUser'])->name('staff_users.update')->middleware('permission:Distributor Staff Users');
+        Route::delete('/staff-users/{id}/delete', [DistributorAdminController::class, 'destroyStaffUser'])->name('staff_users.destroy')->middleware('permission:Distributor Staff Users');
     });
 
     // ==========================================
     // DISTRIBUTOR / ORDER BOOKER DEDICATED PORTAL
     // ==========================================
-    Route::prefix('distributor-portal')->name('distributor.')->middleware('permission:Distributor Portal')->group(function () {
-        Route::get('/dashboard', [DistributorPortalController::class, 'dashboard'])->name('dashboard');
+    Route::prefix('distributor-portal')->name('distributor.')->middleware('permission:Distributor Portal|Portal Dashboard|Portal Stock|Portal Products|Portal Demand Orders|Portal Customers|Portal Customer Payments|Portal Secondary Sales|Portal Sales Returns|Portal Accounts|Portal Company Ledger|Portal Payments to Company|Portal Claims|Portal Shop Bookings|Portal Booker Interface|Portal Vendors|Portal Purchases|Portal Employees|Portal Expenses')->group(function () {
+        Route::get('/dashboard', [DistributorPortalController::class, 'dashboard'])->name('dashboard')->middleware('permission:Portal Dashboard');
         
         // Stock
-        Route::get('/stock', [DistributorPortalController::class, 'myStock'])->name('stock.index');
-        Route::post('/stock/opening', [DistributorPortalController::class, 'storeOpeningStock'])->name('stock.opening');
+        Route::get('/stock', [DistributorPortalController::class, 'myStock'])->name('stock.index')->middleware('permission:Portal Stock');
+        Route::post('/stock/opening', [DistributorPortalController::class, 'storeOpeningStock'])->name('stock.opening')->middleware('permission:Portal Stock Opening');
 
         // Distribution Products (Separate from Shop Products)
-        Route::get('/products', [DistributorPortalController::class, 'productsList'])->name('products.index');
-        Route::post('/products/store', [DistributorPortalController::class, 'storeProduct'])->name('products.store');
-        Route::post('/products/{id}/update', [DistributorPortalController::class, 'updateProduct'])->name('products.update');
-        Route::delete('/products/{id}/delete', [DistributorPortalController::class, 'destroyProduct'])->name('products.destroy');
+        Route::get('/products', [DistributorPortalController::class, 'productsList'])->name('products.index')->middleware('permission:Portal Products');
+        Route::post('/products/store', [DistributorPortalController::class, 'storeProduct'])->name('products.store')->middleware('permission:Portal Products Create');
+        Route::post('/products/{id}/update', [DistributorPortalController::class, 'updateProduct'])->name('products.update')->middleware('permission:Portal Products Edit');
+        Route::delete('/products/{id}/delete', [DistributorPortalController::class, 'destroyProduct'])->name('products.destroy')->middleware('permission:Portal Products Delete');
         
         // Demand Orders (to Super Admin)
-        Route::get('/orders', [DistributorPortalController::class, 'myOrders'])->name('orders.index');
-        Route::get('/orders/create', [DistributorPortalController::class, 'createOrder'])->name('orders.create');
-        Route::post('/orders/store', [DistributorPortalController::class, 'storeOrder'])->name('orders.store');
-        Route::get('/orders/{id}', [DistributorPortalController::class, 'showOrder'])->name('orders.show');
-        Route::get('/orders/{id}/edit', [DistributorPortalController::class, 'editOrder'])->name('orders.edit');
-        Route::post('/orders/{id}/update', [DistributorPortalController::class, 'updateOrder'])->name('orders.update');
-        Route::delete('/orders/{id}/delete', [DistributorPortalController::class, 'destroyOrder'])->name('orders.destroy');
+        Route::get('/orders', [DistributorPortalController::class, 'myOrders'])->name('orders.index')->middleware('permission:Portal Demand Orders');
+        Route::get('/orders/create', [DistributorPortalController::class, 'createOrder'])->name('orders.create')->middleware('permission:Portal Orders Create');
+        Route::post('/orders/store', [DistributorPortalController::class, 'storeOrder'])->name('orders.store')->middleware('permission:Portal Orders Create');
+        Route::get('/orders/{id}', [DistributorPortalController::class, 'showOrder'])->name('orders.show')->middleware('permission:Portal Demand Orders');
+        Route::get('/orders/{id}/edit', [DistributorPortalController::class, 'editOrder'])->name('orders.edit')->middleware('permission:Portal Orders Edit');
+        Route::post('/orders/{id}/update', [DistributorPortalController::class, 'updateOrder'])->name('orders.update')->middleware('permission:Portal Orders Edit');
+        Route::delete('/orders/{id}/delete', [DistributorPortalController::class, 'destroyOrder'])->name('orders.destroy')->middleware('permission:Portal Orders Delete');
         
         // Customers (Retail Shops)
-        Route::get('/customer-payments', [DistributorPortalController::class, 'customerPaymentsList'])->name('customer_payments.index');
-        Route::post('/customer-payments/store', [DistributorPortalController::class, 'storeCustomerPayment'])->name('customer_payments.store');
-        Route::get('/customer-payments/receipt/{id}', [DistributorPortalController::class, 'customerPaymentReceipt'])->name('customer_payments.receipt');
-        Route::delete('/customer-payments/{id}/delete', [DistributorPortalController::class, 'destroyCustomerPayment'])->name('customer_payments.destroy');
-        Route::get('/customers', [DistributorPortalController::class, 'myCustomers'])->name('customers.index');
-        Route::post('/customers/store', [DistributorPortalController::class, 'storeCustomer'])->name('customers.store');
-        Route::post('/customers/{id}/update', [DistributorPortalController::class, 'updateCustomer'])->name('customers.update');
-        Route::get('/customers/{id}/ledger', [DistributorPortalController::class, 'customerLedger'])->name('customers.ledger');
-        Route::post('/customers/{id}/payment', [DistributorPortalController::class, 'storeCustomerPayment'])->name('customers.payment.store');
+        Route::get('/customer-payments', [DistributorPortalController::class, 'customerPaymentsList'])->name('customer_payments.index')->middleware('permission:Portal Customer Payments');
+        Route::post('/customer-payments/store', [DistributorPortalController::class, 'storeCustomerPayment'])->name('customer_payments.store')->middleware('permission:Portal Customer Payments Create');
+        Route::get('/customer-payments/receipt/{id}', [DistributorPortalController::class, 'customerPaymentReceipt'])->name('customer_payments.receipt')->middleware('permission:Portal Customer Payments');
+        Route::delete('/customer-payments/{id}/delete', [DistributorPortalController::class, 'destroyCustomerPayment'])->name('customer_payments.destroy')->middleware('permission:Portal Customer Payments Delete');
+        Route::get('/customers', [DistributorPortalController::class, 'myCustomers'])->name('customers.index')->middleware('permission:Portal Customers');
+        Route::post('/customers/store', [DistributorPortalController::class, 'storeCustomer'])->name('customers.store')->middleware('permission:Portal Customers Create');
+        Route::post('/customers/{id}/update', [DistributorPortalController::class, 'updateCustomer'])->name('customers.update')->middleware('permission:Portal Customers Edit');
+        Route::get('/customers/{id}/ledger', [DistributorPortalController::class, 'customerLedger'])->name('customers.ledger')->middleware('permission:Portal Customers');
+        Route::post('/customers/{id}/payment', [DistributorPortalController::class, 'storeCustomerPayment'])->name('customers.payment.store')->middleware('permission:Portal Customer Payments Create');
 
         // Secondary Sales (to Retail Shops)
-        Route::get('/sales', [DistributorPortalController::class, 'salesList'])->name('sales.index');
-        Route::get('/sales/create', [DistributorPortalController::class, 'createSale'])->name('sales.create');
-        Route::post('/sales/store', [DistributorPortalController::class, 'storeSale'])->name('sales.store');
-        Route::get('/sales/receipt/{id}', [DistributorPortalController::class, 'saleReceipt'])->name('sales.receipt');
-        Route::get('/sales/invoice-a4/{id}', [DistributorPortalController::class, 'saleInvoiceA4'])->name('sales.invoice_a4');
+        Route::get('/sales', [DistributorPortalController::class, 'salesList'])->name('sales.index')->middleware('permission:Portal Secondary Sales');
+        Route::get('/sales/create', [DistributorPortalController::class, 'createSale'])->name('sales.create')->middleware('permission:Portal Sales Create');
+        Route::post('/sales/store', [DistributorPortalController::class, 'storeSale'])->name('sales.store')->middleware('permission:Portal Sales Create');
+        Route::get('/sales/receipt/{id}', [DistributorPortalController::class, 'saleReceipt'])->name('sales.receipt')->middleware('permission:Portal Sales Print|Portal Secondary Sales');
+        Route::get('/sales/invoice-a4/{id}', [DistributorPortalController::class, 'saleInvoiceA4'])->name('sales.invoice_a4')->middleware('permission:Portal Sales Print|Portal Secondary Sales');
 
         // Customer Sales Returns (Retailer Returns)
-        Route::get('/returns', [DistributorPortalController::class, 'salesReturnsList'])->name('returns.index');
-        Route::get('/returns/create', [DistributorPortalController::class, 'createSaleReturn'])->name('returns.create');
-        Route::post('/returns/store', [DistributorPortalController::class, 'storeSaleReturn'])->name('returns.store');
-        Route::get('/returns/receipt/{id}', [DistributorPortalController::class, 'returnReceipt'])->name('sales.receipt_return');
+        Route::get('/returns', [DistributorPortalController::class, 'salesReturnsList'])->name('returns.index')->middleware('permission:Portal Sales Returns');
+        Route::get('/returns/create', [DistributorPortalController::class, 'createSaleReturn'])->name('returns.create')->middleware('permission:Portal Returns Create');
+        Route::post('/returns/store', [DistributorPortalController::class, 'storeSaleReturn'])->name('returns.store')->middleware('permission:Portal Returns Create');
+        Route::get('/returns/receipt/{id}', [DistributorPortalController::class, 'returnReceipt'])->name('sales.receipt_return')->middleware('permission:Portal Returns Print|Portal Sales Returns');
 
         // Accounts (Chart of Accounts for Distributor)
-        Route::get('/accounts', [DistributorPortalController::class, 'accountsList'])->name('accounts.index');
-        Route::post('/accounts/store', [DistributorPortalController::class, 'storeAccount'])->name('accounts.store');
-        Route::post('/accounts/store-quick', [DistributorPortalController::class, 'storeQuickAccount'])->name('accounts.store_quick');
-        Route::delete('/accounts/{id}/delete', [DistributorPortalController::class, 'destroyAccount'])->name('accounts.destroy');
+        Route::get('/accounts', [DistributorPortalController::class, 'accountsList'])->name('accounts.index')->middleware('permission:Portal Accounts');
+        Route::get('/accounts/{id}/ledger', [DistributorPortalController::class, 'accountLedger'])->name('accounts.ledger')->middleware('permission:Portal Accounts');
+        Route::post('/accounts/store', [DistributorPortalController::class, 'storeAccount'])->name('accounts.store')->middleware('permission:Portal Accounts Create');
+        Route::post('/accounts/store-quick', [DistributorPortalController::class, 'storeQuickAccount'])->name('accounts.store_quick')->middleware('permission:Portal Accounts Create|Portal Sales Create|Portal Customer Payments Create|Portal Purchases Create');
+        Route::delete('/accounts/{id}/delete', [DistributorPortalController::class, 'destroyAccount'])->name('accounts.destroy')->middleware('permission:Portal Accounts Delete');
         
         // Company Ledger
-        Route::get('/company-ledger', [DistributorPortalController::class, 'companyLedger'])->name('company_ledger.index');
+        Route::get('/company-ledger', [DistributorPortalController::class, 'companyLedger'])->name('company_ledger.index')->middleware('permission:Portal Company Ledger');
 
         // Payments to Company (Submit & Track)
-        Route::get('/payments', [DistributorPortalController::class, 'payments'])->name('payments.index');
-        Route::post('/payments/store', [DistributorPortalController::class, 'storePayment'])->name('payments.store');
-        Route::post('/payments/{id}/update', [DistributorPortalController::class, 'updatePayment'])->name('payments.update');
-        Route::delete('/payments/{id}/delete', [DistributorPortalController::class, 'destroyPayment'])->name('payments.destroy');
+        Route::get('/payments', [DistributorPortalController::class, 'payments'])->name('payments.index')->middleware('permission:Portal Payments to Company');
+        Route::post('/payments/store', [DistributorPortalController::class, 'storePayment'])->name('payments.store')->middleware('permission:Portal Payments Create');
+        Route::post('/payments/{id}/update', [DistributorPortalController::class, 'updatePayment'])->name('payments.update')->middleware('permission:Portal Payments Edit');
+        Route::delete('/payments/{id}/delete', [DistributorPortalController::class, 'destroyPayment'])->name('payments.destroy')->middleware('permission:Portal Payments Delete');
 
         // Claims to Company (Trade Schemes, Damage Stock, Freight)
-        Route::get('/claims', [DistributorPortalController::class, 'claims'])->name('claims.index');
-        Route::post('/claims/store', [DistributorPortalController::class, 'storeClaim'])->name('claims.store');
-        Route::get('/claims/calculate-discount', [DistributorPortalController::class, 'calculateDiscountForClaim'])->name('claims.calculate_discount');
+        Route::get('/claims', [DistributorPortalController::class, 'claims'])->name('claims.index')->middleware('permission:Portal Claims');
+        Route::post('/claims/store', [DistributorPortalController::class, 'storeClaim'])->name('claims.store')->middleware('permission:Portal Claims Create');
+        Route::get('/claims/calculate-discount', [DistributorPortalController::class, 'calculateDiscountForClaim'])->name('claims.calculate_discount')->middleware('permission:Portal Claims|Portal Claims Create');
 
-        // Order Bookers Management (Distributor manages his bookers)
-        Route::get('/bookers', [DistributorPortalController::class, 'bookersList'])->name('bookers.index');
-        Route::post('/bookers/store', [DistributorPortalController::class, 'storeBooker'])->name('bookers.store');
-        Route::delete('/bookers/{id}/delete', [DistributorPortalController::class, 'destroyBooker'])->name('bookers.destroy');
+        // Order Bookers Management (Company-Only)
+        Route::get('/bookers', [DistributorPortalController::class, 'bookersList'])->name('bookers.index')->middleware('permission:Distributor Staff Users');
+        Route::post('/bookers/store', [DistributorPortalController::class, 'storeBooker'])->name('bookers.store')->middleware('permission:Distributor Staff Users');
+        Route::delete('/bookers/{id}/delete', [DistributorPortalController::class, 'destroyBooker'])->name('bookers.destroy')->middleware('permission:Distributor Staff Users');
 
         // Order Booker Interface (Booking shop orders with live previous balance)
-        Route::get('/booker/create', [DistributorPortalController::class, 'createShopBooking'])->name('booker.create');
-        Route::get('/booker/shop-info/{id}', [DistributorPortalController::class, 'getShopCreditInfo'])->name('booker.shop_info');
-        Route::post('/booker/store', [DistributorPortalController::class, 'storeShopBooking'])->name('booker.store');
-        Route::get('/booker/my-bookings', [DistributorPortalController::class, 'myShopBookings'])->name('booker.my_bookings');
-        Route::get('/booker/booking/{id}', [DistributorPortalController::class, 'showShopBookingReceipt'])->name('booker.receipt');
-        Route::get('/booker/booking/{id}/edit', [DistributorPortalController::class, 'editShopBooking'])->name('booker.edit');
-        Route::post('/booker/booking/{id}/update', [DistributorPortalController::class, 'updateShopBooking'])->name('booker.update');
+        Route::get('/booker/create', [DistributorPortalController::class, 'createShopBooking'])->name('booker.create')->middleware('permission:Portal Booker Create|Portal Booker Interface');
+        Route::get('/booker/shop-info/{id}', [DistributorPortalController::class, 'getShopCreditInfo'])->name('booker.shop_info')->middleware('permission:Portal Booker Interface|Portal Shop Bookings');
+        Route::post('/booker/store', [DistributorPortalController::class, 'storeShopBooking'])->name('booker.store')->middleware('permission:Portal Booker Create');
+        Route::get('/booker/my-bookings', [DistributorPortalController::class, 'myShopBookings'])->name('booker.my_bookings')->middleware('permission:Portal Booker Interface');
+        Route::get('/booker/booking/{id}', [DistributorPortalController::class, 'showShopBookingReceipt'])->name('booker.receipt')->middleware('permission:Portal Booker Interface|Portal Shop Bookings');
+        Route::get('/booker/booking/{id}/edit', [DistributorPortalController::class, 'editShopBooking'])->name('booker.edit')->middleware('permission:Portal Booker Edit|Portal Shop Bookings Edit');
+        Route::post('/booker/booking/{id}/update', [DistributorPortalController::class, 'updateShopBooking'])->name('booker.update')->middleware('permission:Portal Booker Edit|Portal Shop Bookings Edit');
 
         // Distributor View & Deliver of Shop Bookings
-        Route::get('/shop-bookings', [DistributorPortalController::class, 'shopBookingsList'])->name('shop_bookings.index');
-        Route::get('/shop-bookings/{id}', [DistributorPortalController::class, 'showShopBookingDetails'])->name('shop_bookings.show');
-        Route::get('/shop-bookings/{id}/edit', [DistributorPortalController::class, 'editShopBooking'])->name('shop_bookings.edit');
-        Route::post('/shop-bookings/{id}/update', [DistributorPortalController::class, 'updateShopBooking'])->name('shop_bookings.update');
-        Route::post('/shop-bookings/{id}/deliver', [DistributorPortalController::class, 'deliverShopBooking'])->name('shop_bookings.deliver');
-        Route::post('/shop-bookings/{id}/cancel', [DistributorPortalController::class, 'cancelShopBooking'])->name('shop_bookings.cancel');
+        Route::get('/shop-bookings', [DistributorPortalController::class, 'shopBookingsList'])->name('shop_bookings.index')->middleware('permission:Portal Shop Bookings');
+        Route::get('/shop-bookings/{id}', [DistributorPortalController::class, 'showShopBookingDetails'])->name('shop_bookings.show')->middleware('permission:Portal Shop Bookings');
+        Route::get('/shop-bookings/{id}/edit', [DistributorPortalController::class, 'editShopBooking'])->name('shop_bookings.edit')->middleware('permission:Portal Shop Bookings Edit');
+        Route::post('/shop-bookings/{id}/update', [DistributorPortalController::class, 'updateShopBooking'])->name('shop_bookings.update')->middleware('permission:Portal Shop Bookings Edit');
+        Route::post('/shop-bookings/{id}/deliver', [DistributorPortalController::class, 'deliverShopBooking'])->name('shop_bookings.deliver')->middleware('permission:Portal Shop Bookings Deliver');
+        Route::post('/shop-bookings/{id}/cancel', [DistributorPortalController::class, 'cancelShopBooking'])->name('shop_bookings.cancel')->middleware('permission:Portal Shop Bookings Cancel');
 
         // Vendors & Vendor Purchases (Distributor buys from external vendors)
-        Route::get('/vendors', [DistributorPortalController::class, 'vendorsList'])->name('vendors.index');
-        Route::post('/vendors/store', [DistributorPortalController::class, 'storeVendor'])->name('vendors.store');
-        Route::post('/vendors/{id}/update', [DistributorPortalController::class, 'updateVendor'])->name('vendors.update');
-        Route::get('/vendors/{id}/ledger', [DistributorPortalController::class, 'vendorLedger'])->name('vendors.ledger');
-        Route::post('/vendors/{id?}/payment', [DistributorPortalController::class, 'storeVendorPayment'])->name('vendors.payment.store');
+        Route::get('/vendors', [DistributorPortalController::class, 'vendorsList'])->name('vendors.index')->middleware('permission:Portal Vendors');
+        Route::post('/vendors/store', [DistributorPortalController::class, 'storeVendor'])->name('vendors.store')->middleware('permission:Portal Vendors Create');
+        Route::post('/vendors/{id}/update', [DistributorPortalController::class, 'updateVendor'])->name('vendors.update')->middleware('permission:Portal Vendors Edit');
+        Route::get('/vendors/{id}/ledger', [DistributorPortalController::class, 'vendorLedger'])->name('vendors.ledger')->middleware('permission:Portal Vendors');
+        Route::post('/vendors/{id?}/payment', [DistributorPortalController::class, 'storeVendorPayment'])->name('vendors.payment.store')->middleware('permission:Portal Vendors Payment');
 
-        Route::get('/purchases', [DistributorPortalController::class, 'purchasesList'])->name('purchases.index');
-        Route::get('/purchases/create', [DistributorPortalController::class, 'createPurchase'])->name('purchases.create');
-        Route::post('/purchases/store', [DistributorPortalController::class, 'storePurchase'])->name('purchases.store');
-        Route::get('/purchases/{id}', [DistributorPortalController::class, 'showPurchase'])->name('purchases.show');
-        Route::get('/purchases/{id}/edit', [DistributorPortalController::class, 'editPurchase'])->name('purchases.edit');
-        Route::post('/purchases/{id}/update', [DistributorPortalController::class, 'updatePurchase'])->name('purchases.update');
-        Route::delete('/purchases/{id}/delete', [DistributorPortalController::class, 'destroyPurchase'])->name('purchases.destroy');
+        Route::get('/purchases', [DistributorPortalController::class, 'purchasesList'])->name('purchases.index')->middleware('permission:Portal Purchases');
+        Route::get('/purchases/create', [DistributorPortalController::class, 'createPurchase'])->name('purchases.create')->middleware('permission:Portal Purchases Create');
+        Route::post('/purchases/store', [DistributorPortalController::class, 'storePurchase'])->name('purchases.store')->middleware('permission:Portal Purchases Create');
+        Route::get('/purchases/{id}', [DistributorPortalController::class, 'showPurchase'])->name('purchases.show')->middleware('permission:Portal Purchases');
+        Route::get('/purchases/{id}/edit', [DistributorPortalController::class, 'editPurchase'])->name('purchases.edit')->middleware('permission:Portal Purchases Edit');
+        Route::post('/purchases/{id}/update', [DistributorPortalController::class, 'updatePurchase'])->name('purchases.update')->middleware('permission:Portal Purchases Edit');
+        Route::delete('/purchases/{id}/delete', [DistributorPortalController::class, 'destroyPurchase'])->name('purchases.destroy')->middleware('permission:Portal Purchases Delete');
 
         // Distributor Employees (Staff managed by Distributor)
-        Route::get('/employees', [DistributorPortalController::class, 'employeesList'])->name('employees.index');
-        Route::post('/employees/store', [DistributorPortalController::class, 'storeEmployee'])->name('employees.store');
-        Route::post('/employees/{id}/update', [DistributorPortalController::class, 'updateEmployee'])->name('employees.update');
-        Route::delete('/employees/{id}/delete', [DistributorPortalController::class, 'destroyEmployee'])->name('employees.destroy');
-        Route::get('/employees/{id}/salaries', [DistributorPortalController::class, 'employeeSalaries'])->name('employees.salaries');
-        Route::post('/employees/{id}/salary', [DistributorPortalController::class, 'storeEmployeeSalary'])->name('employees.salary.store');
-        Route::delete('/employees/salary/{salaryId}/delete', [DistributorPortalController::class, 'destroyEmployeeSalary'])->name('employees.salary.destroy');
+        Route::get('/employees', [DistributorPortalController::class, 'employeesList'])->name('employees.index')->middleware('permission:Portal Employees');
+        Route::post('/employees/store', [DistributorPortalController::class, 'storeEmployee'])->name('employees.store')->middleware('permission:Portal Employees Create');
+        Route::post('/employees/{id}/update', [DistributorPortalController::class, 'updateEmployee'])->name('employees.update')->middleware('permission:Portal Employees Edit');
+        Route::delete('/employees/{id}/delete', [DistributorPortalController::class, 'destroyEmployee'])->name('employees.destroy')->middleware('permission:Portal Employees Delete');
+        Route::get('/employees/{id}/salaries', [DistributorPortalController::class, 'employeeSalaries'])->name('employees.salaries')->middleware('permission:Portal Employees|Portal Employees Salary');
+        Route::post('/employees/{id}/salary', [DistributorPortalController::class, 'storeEmployeeSalary'])->name('employees.salary.store')->middleware('permission:Portal Employees Salary');
+        Route::delete('/employees/salary/{salaryId}/delete', [DistributorPortalController::class, 'destroyEmployeeSalary'])->name('employees.salary.destroy')->middleware('permission:Portal Employees Salary');
+
+        // Distributor Expenses (Managed by Distributor)
+        Route::get('/expenses', [DistributorPortalController::class, 'expensesList'])->name('expenses.index')->middleware('permission:Portal Expenses');
+        Route::post('/expenses/store', [DistributorPortalController::class, 'storeExpense'])->name('expenses.store')->middleware('permission:Portal Expenses Create');
+        Route::post('/expenses/{id}/update', [DistributorPortalController::class, 'updateExpense'])->name('expenses.update')->middleware('permission:Portal Expenses Edit');
+        Route::delete('/expenses/{id}/delete', [DistributorPortalController::class, 'destroyExpense'])->name('expenses.destroy')->middleware('permission:Portal Expenses Delete');
     });
 
     // ==========================================

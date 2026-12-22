@@ -19,9 +19,11 @@
             <p class="mb-0 text-white-50 small">Track your purchase orders and requisitions submitted to Head Office</p>
         </div>
         <div>
+            @can('Portal Orders Create')
             <a href="{{ route('distributor.orders.create') }}" class="btn btn-sm btn-teal rounded-pill px-3 py-2 shadow-sm fw-bold">
                 <i class="fas fa-plus me-1"></i> + Create New Demand
             </a>
+            @endcan
         </div>
     </div>
 
@@ -103,9 +105,12 @@
                                     <i class="fas fa-eye"></i>
                                 </a>
                                 @if($order->status === 'pending')
+                                @can('Portal Orders Edit')
                                 <a href="{{ route('distributor.orders.edit', $order->id) }}" class="btn btn-sm btn-outline-primary rounded-pill px-2.5 py-1" title="Edit Demand">
                                     <i class="fas fa-edit"></i>
                                 </a>
+                                @endcan
+                                @can('Portal Orders Delete')
                                 <form action="{{ route('distributor.orders.destroy', $order->id) }}" method="POST" class="d-inline" onsubmit="return confirm('Are you sure you want to delete this demand order #{{ $order->order_no }}?');">
                                     @csrf
                                     @method('DELETE')
@@ -113,6 +118,7 @@
                                         <i class="fas fa-trash-alt"></i>
                                     </button>
                                 </form>
+                                @endcan
                                 @endif
                             </div>
                         </td>

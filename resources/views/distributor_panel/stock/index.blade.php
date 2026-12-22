@@ -19,15 +19,21 @@
             <p class="mb-0 text-white-50 small">Goods issued from company warehouse available for retail market sales</p>
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2">
+            @can('Portal Stock Opening')
             <button type="button" class="btn btn-sm btn-warning text-dark fw-semibold rounded-pill px-3 py-2" data-bs-toggle="modal" data-bs-target="#openingStockModal">
                 <i class="fas fa-boxes-stacked me-1"></i> Add Opening Stock
             </button>
+            @endcan
+            @can('Portal Orders Create')
             <a href="{{ route('distributor.orders.create') }}" class="btn btn-sm btn-outline-light rounded-pill px-3 py-2">
                 <i class="fas fa-plus me-1"></i> Demand More Stock
             </a>
+            @endcan
+            @can('Portal Sales Create')
             <a href="{{ route('distributor.sales.create') }}" class="btn btn-sm btn-teal rounded-pill px-3 py-2">
                 <i class="fas fa-cart-plus me-1"></i> Make Sale
             </a>
+            @endcan
         </div>
     </div>
 

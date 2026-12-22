@@ -13,9 +13,11 @@
             <p class="mb-0 text-white-50 small">Manage your drivers, salesmen, loaders, and office staff</p>
         </div>
         <div>
+            @can('Portal Employees Create')
             <button type="button" class="btn btn-teal btn-sm rounded-pill px-3" data-bs-toggle="modal" data-bs-target="#addEmployeeModal">
                 <i class="fas fa-user-plus me-1"></i> Add Employee
             </button>
+            @endcan
         </div>
     </div>
 
@@ -125,6 +127,7 @@
                             <a href="{{ route('distributor.employees.salaries', $emp->id) }}" class="btn btn-sm btn-outline-primary rounded-pill px-2" title="Salary History">
                                 <i class="fas fa-history"></i>
                             </a>
+                            @can('Portal Employees Edit')
                             <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-2"
                                     onclick="openEditEmployeeModal({{ json_encode([
                                         'id' => $emp->id,
@@ -139,6 +142,8 @@
                                     ]) }})">
                                 <i class="fas fa-edit"></i>
                             </button>
+                            @endcan
+                            @can('Portal Employees Delete')
                             <form action="{{ route('distributor.employees.destroy', $emp->id) }}" method="POST" class="d-inline"
                                   onsubmit="return confirm('Remove employee {{ addslashes($emp->name) }}?');">
                                 @csrf
@@ -147,6 +152,7 @@
                                     <i class="fas fa-trash"></i>
                                 </button>
                             </form>
+                            @endcan
                         </td>
                     </tr>
                     @empty

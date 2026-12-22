@@ -13,12 +13,16 @@
             <p class="mb-0 text-white-50 small">Separate product catalog exclusively for your distribution setup (isolated from Shop products)</p>
         </div>
         <div class="d-flex flex-wrap gap-2">
+            @can('Portal Purchases Create')
             <a href="{{ route('distributor.purchases.create') }}" class="btn btn-outline-light btn-sm rounded-pill px-3">
                 <i class="fas fa-cart-plus me-1"></i> New Vendor Purchase
             </a>
+            @endcan
+            @can('Portal Products Create')
             <button type="button" class="btn btn-teal btn-sm rounded-pill px-3" data-bs-toggle="modal" data-bs-target="#addProductModal">
                 <i class="fas fa-plus me-1"></i> Add Product
             </button>
+            @endcan
         </div>
     </div>
 
@@ -108,6 +112,7 @@
                         <td class="text-end fw-semibold">Rs. {{ number_format((float)($prod->price ?? 0), 2) }}</td>
                         <td class="text-end pe-3 text-nowrap">
                             @if((int)$prod->distributor_id === (int)$distributor->id)
+                            @can('Portal Products Edit')
                             <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-2"
                                     onclick="openEditProductModal({{ json_encode([
                                         'id' => $prod->id,
@@ -121,6 +126,8 @@
                                     ]) }})">
                                 <i class="fas fa-edit"></i> Edit
                             </button>
+                            @endcan
+                            @can('Portal Products Delete')
                             <form action="{{ route('distributor.products.destroy', $prod->id) }}" method="POST" class="d-inline"
                                   onsubmit="return confirm('Delete product {{ addslashes($prod->item_name) }}?');">
                                 @csrf
@@ -129,6 +136,7 @@
                                     <i class="fas fa-trash"></i>
                                 </button>
                             </form>
+                            @endcan
                             @else
                             <span class="text-muted small">Managed by Admin</span>
                             @endif

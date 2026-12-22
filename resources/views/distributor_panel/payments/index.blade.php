@@ -19,12 +19,16 @@
             <p class="mb-0 text-white-50 small">Submit your payments made to the company and track verification & ledger credit status</p>
         </div>
         <div class="d-flex align-items-center gap-2">
+            @can('Portal Company Ledger')
             <a href="{{ route('distributor.company_ledger.index') }}" class="btn btn-outline-light btn-sm rounded-pill px-3 py-2">
                 <i class="fas fa-file-invoice-dollar me-1"></i> View Ledger
             </a>
+            @endcan
+            @can('Portal Payments Create')
             <button type="button" class="btn btn-teal btn-sm rounded-pill px-3 py-2 shadow-sm" data-bs-toggle="modal" data-bs-target="#submitPaymentModal">
                 <i class="fas fa-plus-circle me-1"></i> Submit Payment
             </button>
+            @endcan
         </div>
     </div>
 

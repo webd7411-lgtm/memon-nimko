@@ -20,12 +20,16 @@
             <p class="mb-0 text-white-50 small">Track all confirmed sales, counter billing, cash collected, and outstanding shop balances</p>
         </div>
         <div class="d-flex align-items-center gap-2">
+            @can('Portal Shop Bookings')
             <a href="{{ route('distributor.shop_bookings.index') }}" class="btn btn-sm btn-outline-light rounded-pill px-3 py-2 fw-semibold">
                 <i class="fas fa-boxes-packing me-1 text-warning"></i> Shop Bookings
             </a>
+            @endcan
+            @can('Portal Sales Create')
             <a href="{{ route('distributor.sales.create') }}" class="btn btn-sm btn-teal rounded-pill px-3 py-2 shadow-sm fw-bold">
                 <i class="fas fa-cart-plus me-1"></i> + Make New Sale
             </a>
+            @endcan
         </div>
     </div>
 
@@ -264,15 +268,19 @@
                         </td>
                         <td class="text-end pe-3">
                             <div class="btn-group btn-group-sm">
+                                @canany(['Portal Sales Print', 'Portal Secondary Sales'])
                                 <a href="{{ route('distributor.sales.receipt', $sale->id) }}" target="_blank" class="btn btn-outline-secondary" title="Thermal POS Slip">
                                     <i class="fas fa-receipt"></i>
                                 </a>
                                 <a href="{{ route('distributor.sales.invoice_a4', $sale->id) }}" target="_blank" class="btn btn-outline-primary" title="A4 Commercial Invoice">
                                     <i class="fas fa-print"></i>
                                 </a>
+                                @endcanany
+                                @can('Portal Returns Create')
                                 <a href="{{ route('distributor.returns.create', ['sale_id' => $sale->id]) }}" class="btn btn-outline-danger" title="Sales Return">
                                     <i class="fas fa-undo-alt"></i>
                                 </a>
+                                @endcan
                             </div>
                         </td>
                     </tr>
