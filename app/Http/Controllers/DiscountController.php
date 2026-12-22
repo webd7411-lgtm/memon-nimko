@@ -40,7 +40,7 @@ class DiscountController extends Controller
     public function create(Request $request)
     {
         $productIds = $request->products ? explode(',', $request->products) : [];
-        $products = Product::with(['category_relation', 'sub_category_relation', 'unit', 'brand', 'stock'])
+        $products = Product::whereNull('distributor_id')->with(['category_relation', 'sub_category_relation', 'unit', 'brand', 'stock'])
             ->whereIn('id', $productIds)->get();
 
         return view('admin_panel.product.discount.discount_create', compact('products'));

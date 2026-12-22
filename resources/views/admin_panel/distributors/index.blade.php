@@ -213,6 +213,9 @@
                                     <i class="fas fa-store me-1"></i> Shops
                                 </a>
                                 @endcan
+                                <a href="{{ route('admin.distributors.products', $dist->id) }}" class="btn btn-outline-teal rounded-pill px-2.5 ms-1" style="border-color: #0f766e; color: #0f766e;" title="Assign & View Products">
+                                    <i class="fas fa-boxes me-1"></i> Products ({{ $dist->assigned_products_count ?? 0 }})
+                                </a>
                                 @can('Edit Distributor')
                                 <button type="button" class="btn btn-outline-secondary rounded-pill px-2.5 ms-1"
                                         data-bs-toggle="modal" data-bs-target="#editDistributorModal{{ $dist->id }}" title="Edit Profile">
@@ -314,6 +317,11 @@
                                 </a>
                             </li>
                             @endcan
+                            <li>
+                                <a class="dropdown-item py-2" href="{{ route('admin.distributors.products', $dist->id) }}">
+                                    <i class="fas fa-boxes me-2 text-teal" style="color: #0f766e;"></i> Assign Products ({{ $dist->assigned_products_count ?? 0 }})
+                                </a>
+                            </li>
                             @can('Edit Distributor')
                             <li>
                                 <a class="dropdown-item py-2" href="#" data-bs-toggle="modal" data-bs-target="#editDistributorModal{{ $dist->id }}">

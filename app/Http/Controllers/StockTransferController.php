@@ -75,7 +75,7 @@ class StockTransferController extends Controller
 
         $warehouses = Warehouse::all();
         $branches = \App\Models\Branch::all();
-        $products = Product::with('variants')->get();
+        $products = Product::whereNull('distributor_id')->with('variants')->get();
 
         return view('admin_panel.warehouses.stock_transfers.create', compact('warehouses', 'branches', 'products', 'branchId'));
     }

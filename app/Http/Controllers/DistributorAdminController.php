@@ -34,7 +34,7 @@ class DistributorAdminController extends Controller
      */
     public function index(Request $request)
     {
-        $query = Distributor::with('user')->withCount(['customers', 'stocks', 'orders']);
+        $query = Distributor::with('user')->withCount(['customers', 'stocks', 'orders', 'assignedProducts']);
 
         if ($request->search) {
             $search = $request->search;
@@ -287,7 +287,7 @@ class DistributorAdminController extends Controller
     {
         $distributors = Distributor::where('status', 'active')->get();
         $warehouses = Warehouse::all();
-        $products = Product::with(['unit', 'variants'])->orderBy('item_name')->get();
+        $products = Product::whereNull('distributor_id')->with(['unit', 'variants'])->orderBy('item_name')->get();
 
         return view('admin_panel.distributors.direct_sale', compact('distributors', 'warehouses', 'products'));
     }
@@ -648,7 +648,7 @@ class DistributorAdminController extends Controller
         }
 
         $distributors = Distributor::orderBy('name')->get();
-        $products = Product::with(['unit', 'variants'])->orderBy('item_name')->get();
+        $products = Product::whereNull('distributor_id')->with(['unit', 'variants'])->orderBy('item_name')->get();
 
         return view('admin_panel.distributors.order_edit', compact('order', 'distributors', 'products'));
     }
@@ -763,7 +763,7 @@ class DistributorAdminController extends Controller
 
         $stocks = $query->latest('updated_at')->paginate(20);
         $distributors = Distributor::where('status', 'active')->get();
-        $products = Product::select('id', 'item_name')->orderBy('item_name')->get();
+        $products = Product::whereNull('distributor_id')->select('id', 'item_name')->orderBy('item_name')->get();
 
         return view('admin_panel.distributors.stocks', compact(
             'stocks',
@@ -782,7 +782,7 @@ class DistributorAdminController extends Controller
     public function createOpeningStock()
     {
         $distributors = Distributor::where('status', 'active')->orderBy('name')->get();
-        $products = Product::with(['unit', 'variants'])->orderBy('item_name')->get();
+        $products = Product::whereNull('distributor_id')->with(['unit', 'variants'])->orderBy('item_name')->get();
 
         return view('admin_panel.distributors.opening_stock', compact('distributors', 'products'));
     }
@@ -1891,7 +1891,7 @@ class DistributorAdminController extends Controller
         $distributors = Distributor::where('status', 'active')->orderBy('name')->get();
         $expenseHeads = AccountHead::where('status', 1)->orderBy('name')->get();
         $expenseAccounts = Account::where('status', 1)->orderBy('title')->get();
-        $products = Product::select('id', 'item_name', 'price', 'wholesale_price')->orderBy('item_name')->get();
+        $products = Product::whereNull('distributor_id')->select('id', 'item_name', 'price', 'wholesale_price')->orderBy('item_name')->get();
 
         $query = DistributorClaim::with(['distributor', 'sales.customer', 'items.product', 'expenseHead', 'expenseAccount', 'approver', 'submitter'])
             ->latest('id');
@@ -2276,4 +2276,36 @@ class DistributorAdminController extends Controller
         return back()->with('success', "Customer Tier '{$tier->name}' policy updated successfully!");
     }
 
+    /**
+     * Show assigned products page for a distributor.
+     */
+    public function assignedProducts($id)
+    {
+        $distributor = Distributor::findOrFail($id);
+        $products = Product::whereNull('distributor_id')->with(['category_relation', 'brand', 'unit'])
+            ->orderBy('item_name')
+            ->get();
+        $assignedIds = $distributor->assignedProducts()->pluck('products.id')->toArray();
+
+        return view('admin_panel.distributors.products', compact('distributor', 'products', 'assignedIds'));
+    }
+
+    /**
+     * Sync assigned products for a distributor.
+     */
+    public function syncAssignedProducts(Request $request, $id)
+    {
+        $distributor = Distributor::findOrFail($id);
+
+        $request->validate([
+            'product_ids'   => 'nullable|array',
+            'product_ids.*' => 'exists:products,id',
+        ]);
+
+        $ids = $request->input('product_ids', []);
+        $distributor->assignedProducts()->sync($ids);
+
+        return redirect()->route('admin.distributors.products', $distributor->id)
+            ->with('success', count($ids) . " product(s) assigned to '{$distributor->name}' successfully.");
+    }
 }

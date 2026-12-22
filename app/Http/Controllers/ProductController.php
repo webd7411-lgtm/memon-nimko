@@ -25,7 +25,7 @@ class ProductController extends Controller
     {
         $q = $request->get('q');
 
-        $products = Product::with('brand')->where(function ($query) use ($q) {
+        $products = Product::with('brand')->whereNull('distributor_id')->where(function ($query) use ($q) {
             $query->where('item_name', 'like', "%{$q}%")
                 ->orWhere('item_code', 'like', "%{$q}%")
                 ->orWhere('barcode_path', 'like', "%{$q}%");
@@ -54,7 +54,7 @@ class ProductController extends Controller
     {
         $search = $request->search;
 
-        $products = Product::with([
+        $products = Product::whereNull('distributor_id')->with([
             'category_relation',
             'sub_category_relation',
             'unit',
@@ -869,7 +869,7 @@ class ProductController extends Controller
 
     public function getAllProductsForSearch()
     {
-        $products = Product::with(['brand', 'variants', 'unit'])
+        $products = Product::whereNull('distributor_id')->with(['brand', 'variants', 'unit'])
             ->select('id', 'item_name', 'item_code', 'barcode_path', 'price', 'unit_id', 'unit_type', 'brand_id', 'note')
             ->get();
 
@@ -950,7 +950,7 @@ class ProductController extends Controller
         if (empty($ids)) {
             return redirect()->route('product')->with('error', 'No products selected');
         }
-        $products = Product::with([
+        $products = Product::whereNull('distributor_id')->with([
             'category_relation', 'sub_category_relation', 'unit', 'brand', 'variants'
         ])->whereIn('id', $ids)->orderByRaw("CASE WHEN item_code LIKE 'ITEM-%' THEN CAST(SUBSTRING(item_code, 6) AS UNSIGNED) ELSE id END ASC")->get();
 

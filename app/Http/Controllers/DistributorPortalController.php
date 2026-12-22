@@ -33,6 +33,9 @@ use App\Models\DistributorPurchaseItem;
 use App\Models\DistributorVendorLedger;
 use App\Models\DistributorEmployee;
 use App\Models\DistributorEmployeeSalary;
+use App\Models\Category;
+use App\Models\Brand;
+use App\Models\Unit;
 use Illuminate\Support\Facades\Hash;
 
 
@@ -135,6 +138,41 @@ class DistributorPortalController extends Controller
                     redirect()->route('distributor.booker.create')
                 );
             }
+        }
+    }
+
+    /**
+     * Get ONLY products belonging to this distributor (created by distributor or explicitly assigned by Admin).
+     * Never leaks Head Office / Shop products unless explicitly assigned.
+     */
+    protected function getAssignedProducts(Distributor $distributor, array $with = ['unit', 'variants'])
+    {
+        $assignedIds = $distributor->assignedProducts()->pluck('products.id')->toArray();
+
+        return Product::with($with)
+            ->where(function ($q) use ($distributor, $assignedIds) {
+                $q->where('distributor_id', $distributor->id);
+                if (!empty($assignedIds)) {
+                    $q->orWhereIn('id', $assignedIds);
+                }
+            })
+            ->orderBy('item_name')
+            ->get();
+    }
+
+    /**
+     * Ensure all submitted product IDs belong to or are assigned to this distributor.
+     */
+    protected function assertAssignedProducts(Distributor $distributor, array $productIds): void
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $productIds))));
+        if (empty($ids)) {
+            return;
+        }
+        $allowedIds = $this->getAssignedProducts($distributor, [])->pluck('id')->toArray();
+        $unassigned = array_diff($ids, $allowedIds);
+        if (!empty($unassigned)) {
+            throw new \Exception('One or more selected products do not belong to or are not assigned to this distributor.');
         }
     }
 
@@ -342,7 +380,7 @@ class DistributorPortalController extends Controller
             ->selectRaw('COALESCE(SUM(qty * COALESCE(avg_price, 0)), 0) as val')
             ->value('val');
 
-        $products = Product::with(['unit', 'variants'])->orderBy('item_name')->get();
+        $products = $this->getAssignedProducts($distributor, ['unit', 'variants']);
 
         return view('distributor_panel.stock.index', compact('distributor', 'stocks', 'totalItems', 'totalQty', 'totalStockValue', 'products'));
     }
@@ -361,6 +399,12 @@ class DistributorPortalController extends Controller
             'qty'        => 'required|numeric|min:0.01',
             'avg_price'  => 'nullable|numeric|min:0',
         ]);
+
+        try {
+            $this->assertAssignedProducts($distributor, [$validated['product_id']]);
+        } catch (\Exception $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
         $qty = round((float) $validated['qty'], 2);
         $price = round((float) ($validated['avg_price'] ?? 0), 2);
@@ -418,7 +462,7 @@ class DistributorPortalController extends Controller
     public function createOrder()
     {
         $distributor = $this->getDistributor();
-        $products = Product::with(['unit', 'variants', 'defaultVariant'])->orderBy('item_name')->get();
+        $products = $this->getAssignedProducts($distributor, ['unit', 'variants', 'defaultVariant']);
 
         return view('distributor_panel.orders.create', compact('distributor', 'products'));
     }
@@ -440,6 +484,7 @@ class DistributorPortalController extends Controller
 
         DB::beginTransaction();
         try {
+            $this->assertAssignedProducts($distributor, $request->product_id ?? []);
             $totalQty = 0;
             $totalAmount = 0;
             $itemsData = [];
@@ -523,7 +568,7 @@ class DistributorPortalController extends Controller
                 ->with('error', 'Only pending demand orders can be modified.');
         }
 
-        $products = Product::with(['unit', 'variants', 'defaultVariant'])->orderBy('item_name')->get();
+        $products = $this->getAssignedProducts($distributor, ['unit', 'variants', 'defaultVariant']);
 
         return view('distributor_panel.orders.edit', compact('distributor', 'order', 'products'));
     }
@@ -551,6 +596,7 @@ class DistributorPortalController extends Controller
 
         DB::beginTransaction();
         try {
+            $this->assertAssignedProducts($distributor, $request->product_id ?? []);
             $totalQty = 0;
             $totalAmount = 0;
             $itemsData = [];
@@ -2269,10 +2315,8 @@ class DistributorPortalController extends Controller
             ->orderBy('shop_name')
             ->get();
 
-        // Products catalog
-        $products = Product::with(['unit', 'variants', 'category_relation'])
-            ->orderBy('item_name')
-            ->get();
+        // Products catalog (assigned to distributor only)
+        $products = $this->getAssignedProducts($distributor, ['unit', 'variants', 'category_relation']);
 
         // Stock availability map for indicators
         $stockMap = DistributorStock::where('distributor_id', $distributor->id)
@@ -2728,10 +2772,8 @@ class DistributorPortalController extends Controller
             ->orderBy('shop_name')
             ->get();
 
-        // Products catalog
-        $products = Product::with(['unit', 'variants', 'category_relation'])
-            ->orderBy('item_name')
-            ->get();
+        // Products catalog (assigned to distributor only)
+        $products = $this->getAssignedProducts($distributor, ['unit', 'variants', 'category_relation']);
 
         // Stock availability map for indicators
         $stockMap = DistributorStock::where('distributor_id', $distributor->id)
@@ -3369,7 +3411,7 @@ class DistributorPortalController extends Controller
             ->orderBy('name')
             ->get();
 
-        $products = Product::with(['unit', 'variants', 'defaultVariant'])->orderBy('item_name')->get();
+        $products = $this->getAssignedProducts($distributor, ['unit', 'variants', 'defaultVariant']);
         $accounts = Account::where('distributor_id', $distributor->id)
             ->whereIn('status', [1, '1', 'active'])
             ->orderBy('title')
@@ -3421,6 +3463,7 @@ class DistributorPortalController extends Controller
 
         DB::beginTransaction();
         try {
+            $this->assertAssignedProducts($distributor, $request->product_id ?? []);
             $subtotal = 0;
             $itemsData = [];
 
@@ -3625,7 +3668,7 @@ class DistributorPortalController extends Controller
             ->orderBy('name')
             ->get();
 
-        $products = Product::with(['unit', 'variants', 'defaultVariant'])->orderBy('item_name')->get();
+        $products = $this->getAssignedProducts($distributor, ['unit', 'variants', 'defaultVariant']);
         $accounts = Account::where('distributor_id', $distributor->id)
             ->whereIn('status', [1, '1', 'active'])
             ->orderBy('title')
@@ -4272,5 +4315,163 @@ class DistributorPortalController extends Controller
             DB::rollBack();
             return back()->with('error', 'Error reversing salary: ' . $e->getMessage());
         }
+    }
+
+    // =========================================================================
+    // DISTRIBUTOR PRODUCTS (Separate from Shop / Head Office Products)
+    // =========================================================================
+
+    /**
+     * List products belonging to this distributor.
+     */
+    public function productsList(Request $request)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $assignedIds = $distributor->assignedProducts()->pluck('products.id')->toArray();
+
+        $query = Product::with(['unit', 'category_relation', 'brand', 'variants', 'defaultVariant'])
+            ->where(function ($q) use ($distributor, $assignedIds) {
+                $q->where('distributor_id', $distributor->id);
+                if (!empty($assignedIds)) {
+                    $q->orWhereIn('id', $assignedIds);
+                }
+            });
+
+        if ($request->filled('search')) {
+            $s = $request->search;
+            $query->where(function ($q) use ($s) {
+                $q->where('item_name', 'like', "%{$s}%")
+                  ->orWhere('item_code', 'like', "%{$s}%");
+            });
+        }
+
+        $products = $query->latest('id')->paginate(20)->withQueryString();
+        $units = Unit::orderBy('name')->get();
+        $categories = Category::orderBy('name')->get();
+        $brands = Brand::orderBy('name')->get();
+
+        return view('distributor_panel.products.index', compact(
+            'distributor',
+            'products',
+            'units',
+            'categories',
+            'brands'
+        ));
+    }
+
+    /**
+     * Store a new distribution-only product (isolated from Shop products).
+     */
+    public function storeProduct(Request $request)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $validated = $request->validate([
+            'item_name'       => 'required|string|max:191',
+            'item_code'       => 'nullable|string|max:100',
+            'unit_id'         => 'nullable|exists:units,id',
+            'category_id'     => 'nullable|exists:categories,id',
+            'brand_id'        => 'nullable|exists:brands,id',
+            'variant_name'    => 'nullable|string|max:100',
+            'cost_price'      => 'nullable|numeric|min:0',
+            'wholesale_price' => 'nullable|numeric|min:0',
+            'price'           => 'nullable|numeric|min:0',
+        ]);
+
+        DB::beginTransaction();
+        try {
+            $code = !empty($validated['item_code']) ? $validated['item_code'] : ('D' . $distributor->id . '-PRD-' . rand(1000, 9999));
+
+            $product = Product::create([
+                'distributor_id'  => $distributor->id,
+                'creater_id'      => Auth::id(),
+                'item_name'       => $validated['item_name'],
+                'item_code'       => $code,
+                'unit_id'         => $validated['unit_id'] ?? null,
+                'category_id'     => $validated['category_id'] ?? null,
+                'brand_id'        => $validated['brand_id'] ?? null,
+                'wholesale_price' => round((float) ($validated['wholesale_price'] ?? 0), 2),
+                'price'           => round((float) ($validated['price'] ?? 0), 2),
+            ]);
+
+            if ($request->filled('variant_name') || (float) ($validated['cost_price'] ?? 0) > 0) {
+                ProductVariant::create([
+                    'product_id'      => $product->id,
+                    'variant_name'    => $validated['variant_name'] ?: 'Standard',
+                    'cost_price'      => round((float) ($validated['cost_price'] ?? 0), 2),
+                    'wholesale_price' => round((float) ($validated['wholesale_price'] ?? 0), 2),
+                    'price'           => round((float) ($validated['price'] ?? 0), 2),
+                    'is_active'       => true,
+                    'is_default'      => true,
+                ]);
+            }
+
+            DB::commit();
+            return back()->with('success', "Distribution product '{$product->item_name}' created successfully!");
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->withInput()->with('error', 'Error creating product: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Update a distribution product owned by this distributor.
+     */
+    public function updateProduct(Request $request, $id)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $product = Product::where('distributor_id', $distributor->id)->findOrFail($id);
+
+        $validated = $request->validate([
+            'item_name'       => 'required|string|max:191',
+            'item_code'       => 'nullable|string|max:100',
+            'unit_id'         => 'nullable|exists:units,id',
+            'category_id'     => 'nullable|exists:categories,id',
+            'brand_id'        => 'nullable|exists:brands,id',
+            'wholesale_price' => 'nullable|numeric|min:0',
+            'price'           => 'nullable|numeric|min:0',
+        ]);
+
+        $product->update([
+            'item_name'       => $validated['item_name'],
+            'item_code'       => !empty($validated['item_code']) ? $validated['item_code'] : $product->item_code,
+            'unit_id'         => $validated['unit_id'] ?? null,
+            'category_id'     => $validated['category_id'] ?? null,
+            'brand_id'        => $validated['brand_id'] ?? null,
+            'wholesale_price' => round((float) ($validated['wholesale_price'] ?? 0), 2),
+            'price'           => round((float) ($validated['price'] ?? 0), 2),
+        ]);
+
+        return back()->with('success', "Product '{$product->item_name}' updated successfully.");
+    }
+
+    /**
+     * Delete a distribution product owned by this distributor.
+     */
+    public function destroyProduct($id)
+    {
+        $this->enforceBookerRestriction();
+        $distributor = $this->getDistributor();
+
+        $product = Product::where('distributor_id', $distributor->id)->findOrFail($id);
+
+        $hasStock = DistributorStock::where('distributor_id', $distributor->id)->where('product_id', $product->id)->where('qty', '>', 0)->exists();
+        $hasPurchases = DistributorPurchaseItem::where('product_id', $product->id)->exists();
+        $hasSales = DistributorSaleItem::where('product_id', $product->id)->exists();
+
+        if ($hasStock || $hasPurchases || $hasSales) {
+            return back()->with('error', "Cannot delete '{$product->item_name}' because it has stock, purchases, or sales history.");
+        }
+
+        $name = $product->item_name;
+        $product->variants()->delete();
+        $product->delete();
+
+        return back()->with('success', "Product '{$name}' deleted successfully.");
     }
 }

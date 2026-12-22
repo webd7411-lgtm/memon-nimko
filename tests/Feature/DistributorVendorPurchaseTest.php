@@ -63,6 +63,9 @@ class DistributorVendorPurchaseTest extends TestCase
             'price'           => 100,
             'wholesale_price' => 90,
         ]);
+
+        // Assign test product to distributor
+        $this->distributor->assignedProducts()->sync([$this->product->id]);
     }
 
     public function test_distributor_can_create_update_and_view_vendors_and_pages(): void
@@ -403,5 +406,126 @@ class DistributorVendorPurchaseTest extends TestCase
 
         $this->assertEquals(25.0, (float) $stock->qty);
         $this->assertEquals(1400.0, (float) $stock->avg_price);
+    }
+
+    public function test_admin_can_assign_products_and_distributor_portal_only_shows_assigned_products(): void
+    {
+        $unassignedProduct = Product::create([
+            'item_name'       => 'Unassigned Secret Item ' . rand(1000, 9999),
+            'item_code'       => 'UNASS-' . rand(1000, 9999),
+            'price'           => 200,
+            'wholesale_price' => 180,
+        ]);
+
+        // 1. Distributor Portal only sees assigned product, NOT unassignedProduct
+        $this->actingAs($this->distUser);
+        $this->get(route('distributor.purchases.create'))
+            ->assertStatus(200)
+            ->assertSee($this->product->item_name)
+            ->assertDontSee($unassignedProduct->item_name);
+
+        $this->get(route('distributor.orders.create'))
+            ->assertStatus(200)
+            ->assertSee($this->product->item_name)
+            ->assertDontSee($unassignedProduct->item_name);
+
+        // 2. Submitting unassigned product in purchase is blocked
+        $vendor = DistributorVendor::create([
+            'distributor_id' => $this->distributor->id,
+            'name'           => 'Vendor Filter Check',
+            'status'         => 'active',
+        ]);
+        $res = $this->post(route('distributor.purchases.store'), [
+            'distributor_vendor_id' => $vendor->id,
+            'purchase_date'         => now()->toDateString(),
+            'product_id'            => [$unassignedProduct->id],
+            'qty'                   => [5],
+            'unit_price'            => [100],
+            'payment_type'          => 'credit',
+        ]);
+        $res->assertSessionHas('error');
+
+        // 3. Admin assigns the second product via Admin route
+        $admin = User::factory()->create(['usertype' => 'admin']);
+        Permission::firstOrCreate(['name' => 'Distributors', 'guard_name' => 'web']);
+        $admin->givePermissionTo('Distributors');
+
+        $this->actingAs($admin);
+        $this->get(route('admin.distributors.products', $this->distributor->id))
+            ->assertStatus(200)
+            ->assertSee($unassignedProduct->item_name);
+
+        $this->post(route('admin.distributors.products.sync', $this->distributor->id), [
+            'product_ids' => [$this->product->id, $unassignedProduct->id],
+        ])->assertRedirect(route('admin.distributors.products', $this->distributor->id));
+
+        // 4. Now Distributor Portal sees both products
+        $this->actingAs($this->distUser);
+        $this->get(route('distributor.purchases.create'))
+            ->assertStatus(200)
+            ->assertSee($unassignedProduct->item_name);
+    }
+
+    public function test_distributor_can_create_separate_distribution_products_isolated_from_shop(): void
+    {
+        $this->actingAs($this->distUser);
+
+        // Products list loads
+        $this->get(route('distributor.products.index'))->assertStatus(200);
+
+        // Create distribution-only product with variant
+        $res = $this->post(route('distributor.products.store'), [
+            'item_name'       => 'Dist Exclusive Nimko',
+            'variant_name'    => '500g Pack',
+            'cost_price'      => 120,
+            'wholesale_price' => 140,
+            'price'           => 160,
+        ]);
+        $res->assertSessionHasNoErrors();
+        $this->assertNull(session('error'), (string) session('error'));
+        $res->assertSessionHas('success');
+
+        $distProd = Product::where('distributor_id', $this->distributor->id)
+            ->where('item_name', 'Dist Exclusive Nimko')
+            ->firstOrFail();
+
+        // Appears in Distributor Portal (products, purchases, stock)
+        $this->get(route('distributor.products.index'))->assertStatus(200)->assertSee('Dist Exclusive Nimko');
+        $this->get(route('distributor.purchases.create'))->assertStatus(200)->assertSee('Dist Exclusive Nimko');
+        $this->get(route('distributor.stock.index'))->assertStatus(200)->assertSee('Dist Exclusive Nimko');
+
+        // Does NOT appear in Shop / Admin ERP search
+        $shopResults = Product::forShop()->where('item_name', 'Dist Exclusive Nimko')->count();
+        $this->assertEquals(0, $shopResults);
+
+        $this->getJson(route('search-products', ['q' => 'Dist Exclusive Nimko']))
+            ->assertStatus(200)
+            ->assertJsonCount(0);
+
+        // Does NOT appear on /sale-screen either
+        $admin = User::factory()->create(['usertype' => 'admin']);
+        Permission::firstOrCreate(['name' => 'Sale Screen', 'guard_name' => 'web']);
+        $admin->givePermissionTo('Sale Screen');
+        $this->actingAs($admin);
+        $this->get(route('sale.screen'))
+            ->assertStatus(200)
+            ->assertDontSee('Dist Exclusive Nimko');
+
+        $this->actingAs($this->distUser);
+
+        // Update & Delete distribution product
+        $this->post(route('distributor.products.update', $distProd->id), [
+            'item_name'       => 'Dist Exclusive Nimko Updated',
+            'wholesale_price' => 145,
+            'price'           => 165,
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('products', [
+            'id'        => $distProd->id,
+            'item_name' => 'Dist Exclusive Nimko Updated',
+        ]);
+
+        $this->delete(route('distributor.products.destroy', $distProd->id))->assertRedirect();
+        $this->assertSoftDeleted('products', ['id' => $distProd->id]);
     }
 }

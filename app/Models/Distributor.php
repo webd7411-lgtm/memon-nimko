@@ -81,6 +81,16 @@ class Distributor extends Model
         return $this->hasMany(DistributorEmployee::class);
     }
 
+    public function assignedProducts()
+    {
+        return $this->belongsToMany(Product::class, 'distributor_products')->withTimestamps();
+    }
+
+    public function products()
+    {
+        return $this->hasMany(Product::class);
+    }
+
     public static function generateCode()
     {
         $last = self::latest('id')->first();

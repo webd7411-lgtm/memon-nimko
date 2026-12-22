@@ -40,7 +40,7 @@ class StockAdjustmentController extends Controller
 
     public function create()
     {
-        $products = Product::with(['unit', 'variants'])->orderBy('item_name')->get();
+        $products = Product::whereNull('distributor_id')->with(['unit', 'variants'])->orderBy('item_name')->get();
         $warehouses = Warehouse::orderBy('warehouse_name')->get();
         return view('admin_panel.stock_adjustment.create', compact('products', 'warehouses'));
     }
@@ -239,7 +239,7 @@ Stock::create([
     public function edit($id)
     {
         $adjustment = StockAdjustment::with(['user', 'items.product.unit', 'items.product.variants', 'items.variant'])->findOrFail($id);
-        $products = Product::with(['unit', 'variants'])->orderBy('item_name')->get();
+        $products = Product::whereNull('distributor_id')->with(['unit', 'variants'])->orderBy('item_name')->get();
         $warehouses = Warehouse::orderBy('warehouse_name')->get();
         return view('admin_panel.stock_adjustment.edit', compact('adjustment', 'products', 'warehouses'));
     }

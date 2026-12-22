@@ -978,6 +978,14 @@
                             </a>
                         </li>
 
+                        <!-- 3b. Distribution Products -->
+                        <li class="portal-nav-item">
+                            <a href="{{ route('distributor.products.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.products.*') ? 'active' : '' }}">
+                                <i class="fas fa-box-open"></i>
+                                <span>Products</span>
+                            </a>
+                        </li>
+
                         <!-- 4. Demand Orders -->
                         <li class="portal-nav-item">
                             <a href="{{ route('distributor.orders.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.orders.*') ? 'active' : '' }}">
@@ -1293,6 +1301,11 @@
                     <li class="nav-item">
                         <a href="{{ route('distributor.stock.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.stock.*') ? 'active' : '' }} text-white w-100 py-2">
                             <i class="fas fa-boxes-stacked me-2"></i> Stock
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a href="{{ route('distributor.products.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.products.*') ? 'active' : '' }} text-white w-100 py-2">
+                            <i class="fas fa-box-open me-2 text-info"></i> Products
                         </a>
                     </li>
                     <li class="nav-item">

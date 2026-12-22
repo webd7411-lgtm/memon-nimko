@@ -617,14 +617,16 @@ class SaleController extends Controller
             ->get();
 
         $categories = \App\Models\Category::with(['products' => function($q) use ($branchId) {
-            $q->with(['brand', 'variants', 'activeDiscount'])
+            $q->whereNull('distributor_id')
+              ->with(['brand', 'variants', 'activeDiscount'])
               ->withSum(['stocks as total_stock' => function($sq) use ($branchId) {
                   $sq->where('branch_id', $branchId)->whereNull('warehouse_id');
               }], 'qty');
         }])->orderBy('name')->get();
 
         // ⚡ Fast In-Memory Product Catalog for 0ms Instant Client-Side Search & Scan
-        $allProducts = \App\Models\Product::with(['brand', 'variants', 'activeDiscount'])
+        $allProducts = \App\Models\Product::whereNull('distributor_id')
+            ->with(['brand', 'variants', 'activeDiscount'])
             ->withSum(['stocks as total_stock' => function($sq) use ($branchId) {
                 $sq->where('branch_id', $branchId)->whereNull('warehouse_id');
             }], 'qty')
@@ -3953,14 +3955,16 @@ class SaleController extends Controller
 
         // 6. Categories for quick panel
         $categories = \App\Models\Category::with(['products' => function($q) use ($branchId) {
-            $q->with(['brand', 'variants', 'activeDiscount'])
+            $q->whereNull('distributor_id')
+              ->with(['brand', 'variants', 'activeDiscount'])
               ->withSum(['stocks as total_stock' => function($sq) use ($branchId) {
                   $sq->where('branch_id', $branchId)->whereNull('warehouse_id');
               }], 'qty');
         }])->orderBy('name')->get();
 
         // 7. Fast In-Memory Product Catalog for 0ms instant search
-        $allProducts = \App\Models\Product::with(['brand', 'variants', 'activeDiscount'])
+        $allProducts = \App\Models\Product::whereNull('distributor_id')
+            ->with(['brand', 'variants', 'activeDiscount'])
             ->withSum(['stocks as total_stock' => function($sq) use ($branchId) {
                 $sq->where('branch_id', $branchId)->whereNull('warehouse_id');
             }], 'qty')

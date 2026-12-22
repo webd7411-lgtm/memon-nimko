@@ -470,6 +470,8 @@ Route::middleware('auth')->group(function () {
         Route::get('/', [DistributorAdminController::class, 'index'])->name('index')->middleware('permission:Distributors|Distributor Management');
         Route::post('/store', [DistributorAdminController::class, 'store'])->name('store')->middleware('permission:Create Distributor');
         Route::post('/update/{id}', [DistributorAdminController::class, 'update'])->name('update')->middleware('permission:Edit Distributor');
+        Route::get('/{id}/products', [DistributorAdminController::class, 'assignedProducts'])->name('products')->middleware('permission:Distributors|Distributor Management|Edit Distributor');
+        Route::post('/{id}/products', [DistributorAdminController::class, 'syncAssignedProducts'])->name('products.sync')->middleware('permission:Distributors|Distributor Management|Edit Distributor');
         Route::get('/orders', [DistributorAdminController::class, 'orders'])->name('orders')->middleware('permission:Distributor Orders');
         Route::get('/sales', [DistributorAdminController::class, 'salesList'])->name('sales')->middleware('permission:Distributor Sales');
         Route::get('/sales/{id}', [DistributorAdminController::class, 'saleInvoice'])->name('sales.invoice');
@@ -523,6 +525,12 @@ Route::middleware('auth')->group(function () {
         // Stock
         Route::get('/stock', [DistributorPortalController::class, 'myStock'])->name('stock.index');
         Route::post('/stock/opening', [DistributorPortalController::class, 'storeOpeningStock'])->name('stock.opening');
+
+        // Distribution Products (Separate from Shop Products)
+        Route::get('/products', [DistributorPortalController::class, 'productsList'])->name('products.index');
+        Route::post('/products/store', [DistributorPortalController::class, 'storeProduct'])->name('products.store');
+        Route::post('/products/{id}/update', [DistributorPortalController::class, 'updateProduct'])->name('products.update');
+        Route::delete('/products/{id}/delete', [DistributorPortalController::class, 'destroyProduct'])->name('products.destroy');
         
         // Demand Orders (to Super Admin)
         Route::get('/orders', [DistributorPortalController::class, 'myOrders'])->name('orders.index');
