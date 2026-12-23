@@ -966,6 +966,9 @@ class DistributorPortalController extends Controller
 
         $invoiceNo = DistributorSale::generateInvoiceNo();
         
+        // Ensure default digital wallet / bank payment options exist for this distributor
+        $this->ensureDefaultPaymentAccounts($distributor);
+
         // ONLY load distributor's own active accounts (Super Admin accounts are NEVER loaded)
         $bankAccounts = \App\Models\Account::where('status', 1)
             ->where('distributor_id', $distributor->id)
@@ -978,7 +981,12 @@ class DistributorPortalController extends Controller
                     })->where('name', 'not like', '%Claim%')
                       ->where('name', 'not like', '%Expense%');
                 })->orWhere('title', 'like', '%Cash%')
-                  ->orWhere('title', 'like', '%Bank%');
+                  ->orWhere('title', 'like', '%Bank%')
+                  ->orWhere('title', 'like', '%UBL%')
+                  ->orWhere('title', 'like', '%Jazz%')
+                  ->orWhere('title', 'like', '%Alfalah%')
+                  ->orWhere('title', 'like', '%Meezan%')
+                  ->orWhere('title', 'like', '%Habib%');
             })
             ->where('account_code', 'not like', '%CLAIM%')
             ->where('title', 'not like', '%Claim%')
@@ -998,6 +1006,51 @@ class DistributorPortalController extends Controller
             'bankAccounts',
             'accountHeads'
         ));
+    }
+
+    /**
+     * Ensure distributor has default payment options (JazzCash, Bank Alfalah, UBL, Meezan Bank, Bank AL Habib).
+     */
+    protected function ensureDefaultPaymentAccounts(Distributor $distributor): void
+    {
+        $defaults = [
+            ['slug' => 'JAZZCASH', 'title' => 'JazzCash',      'bank_name' => 'JazzCash',      'match' => 'jazz'],
+            ['slug' => 'ALFALAH',  'title' => 'Bank Alfalah',  'bank_name' => 'Bank Alfalah',  'match' => 'alfalah'],
+            ['slug' => 'UBL',      'title' => 'UBL',           'bank_name' => 'UBL',           'match' => 'ubl'],
+            ['slug' => 'MEEZAN',   'title' => 'Meezan Bank',   'bank_name' => 'Meezan Bank',   'match' => 'meezan'],
+            ['slug' => 'ALHABIB',  'title' => 'Bank AL Habib', 'bank_name' => 'Bank AL Habib', 'match' => 'habib'],
+        ];
+
+        $existing = Account::where('distributor_id', $distributor->id)
+            ->get(['id', 'title', 'bank_name', 'account_code', 'status']);
+
+        $bankHead = \App\Models\AccountHead::where('name', 'like', '%Bank%')
+            ->orWhere('type', 'Asset')
+            ->first();
+        $headId = $bankHead ? $bankHead->id : (\App\Models\AccountHead::first()->id ?? 1);
+
+        foreach ($defaults as $def) {
+            $code = 'D' . $distributor->id . '-' . $def['slug'];
+            $found = $existing->first(function ($acc) use ($def, $code) {
+                $haystack = strtolower(($acc->title ?? '') . ' ' . ($acc->bank_name ?? ''));
+                return ($acc->account_code === $code) || str_contains($haystack, $def['match']);
+            });
+
+            if (!$found) {
+                Account::create([
+                    'distributor_id'  => $distributor->id,
+                    'head_id'         => $headId,
+                    'account_code'    => $code,
+                    'title'           => $def['title'],
+                    'bank_name'       => $def['bank_name'],
+                    'type'            => 'Debit',
+                    'opening_balance' => 0,
+                    'status'          => 1,
+                ]);
+            } elseif ((int) $found->status !== 1) {
+                $found->update(['status' => 1]);
+            }
+        }
     }
 
     /**
@@ -1058,9 +1111,24 @@ class DistributorPortalController extends Controller
                 $itemSubtotal = $qty * $price;
                 $subtotal += $itemSubtotal;
 
-                $itemDisc = (float) ($request->item_disc[$index] ?? 0);
-                $discType = $request->disc_type[$index] ?? 'percent';
-                $discVal = (float) ($request->disc_val[$index] ?? 0);
+                $itemDisc = max(0, (float) ($request->item_disc[$index] ?? 0));
+                $discType = ($request->disc_type[$index] ?? 'percent') === 'pkr' ? 'pkr' : 'percent';
+                $discVal = max(0, (float) ($request->disc_val[$index] ?? 0));
+
+                if ($discVal > 0) {
+                    if ($discType === 'percent') {
+                        $itemDisc = round(($itemSubtotal * min(100, $discVal)) / 100, 2);
+                    } else {
+                        $itemDisc = round(min($itemSubtotal, $discVal), 2);
+                    }
+                } else {
+                    $itemDisc = round(min($itemSubtotal, $itemDisc), 2);
+                    if ($itemDisc > 0 && $discType === 'percent' && $itemSubtotal > 0) {
+                        $discVal = round(($itemDisc / $itemSubtotal) * 100, 2);
+                    } elseif ($itemDisc > 0 && $discType === 'pkr') {
+                        $discVal = $itemDisc;
+                    }
+                }
 
                 $itemsData[] = [
                     'product_id'         => $productId,
@@ -1081,26 +1149,13 @@ class DistributorPortalController extends Controller
                 throw new \Exception('No valid items in sale. Please add at least one product with quantity.');
             }
 
-            // Calculate total line discount from items
+            // Calculate total line discount from items (supports editable % and PKR discounts)
             $totalLineDiscount = 0;
             foreach ($itemsData as $itemRow) {
                 $totalLineDiscount += (float)($itemRow['discount'] ?? 0);
             }
 
-            // Strict enforcement of Company Approved Discount (%) for the customer/shop
-            // Distributor / Booker cannot give more or less discount than company approved percentage!
-            $approvedPct = (float) $customer->effective_discount;
-            $exactDiscount = round(($subtotal * $approvedPct) / 100, 2);
-            $discount = $exactDiscount;
-
-            // Recalculate line discounts to strictly match approved percentage
-            foreach ($itemsData as &$itRow) {
-                $lineGross = (float)($itRow['subtotal'] ?? 0);
-                $itRow['discount'] = round(($lineGross * $approvedPct) / 100, 2);
-                $itRow['discount_type'] = 'percent';
-                $itRow['discount_val'] = $approvedPct;
-            }
-            unset($itRow);
+            $discount = round(min($subtotal, max(0, $totalLineDiscount)), 2);
             $grandTotal = max(0, $subtotal - $discount);
 
             $inputPaid = 0;
@@ -1226,6 +1281,484 @@ class DistributorPortalController extends Controller
             }
 
             return redirect()->route('distributor.sales.receipt', $sale->id)->with('success', "Sale invoice #{$sale->invoice_no} created successfully!");
+        } catch (\Exception $e) {
+            DB::rollBack();
+
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $e->getMessage(),
+                ], 422);
+            }
+
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+    }
+
+    /**
+     * Configured admin password required to edit distributor sales.
+     */
+    protected function saleEditPassword(): string
+    {
+        return (string) env('DISTRIBUTOR_SALE_EDIT_PASSWORD', 'faisal15');
+    }
+
+    /**
+     * Check if the given sale has been unlocked for editing in this session.
+     */
+    protected function isSaleEditUnlocked(int $saleId): bool
+    {
+        $expiresAt = (int) session("sale_edit_unlocked.{$saleId}", 0);
+        return $expiresAt > now()->timestamp;
+    }
+
+    /**
+     * Verify admin password before allowing access to edit a distributor sale.
+     */
+    public function verifySaleEditPassword(Request $request, $id)
+    {
+        $distributor = $this->getDistributor();
+        $sale = DistributorSale::where('distributor_id', $distributor->id)->findOrFail($id);
+
+        $password = (string) $request->input('password', '');
+        if ($password === '' || !hash_equals($this->saleEditPassword(), $password)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Incorrect admin password! Edit access denied.',
+            ], 422);
+        }
+
+        session(["sale_edit_unlocked.{$sale->id}" => now()->addMinutes(30)->timestamp]);
+
+        return response()->json([
+            'success'      => true,
+            'redirect_url' => route('distributor.sales.edit', $sale->id),
+        ]);
+    }
+
+    /**
+     * Show Edit Sale screen (only accessible after admin password verification).
+     */
+    public function editSale($id)
+    {
+        $distributor = $this->getDistributor();
+        $sale = DistributorSale::with(['customer', 'items.product.unit', 'items.product.brand', 'items.variant'])
+            ->where('distributor_id', $distributor->id)
+            ->findOrFail($id);
+
+        if (!$this->isSaleEditUnlocked((int) $sale->id)) {
+            return redirect()->route('distributor.sales.index')
+                ->with('error', 'Admin password is required to edit this sale.');
+        }
+
+        $customers = DistributorCustomer::where('distributor_id', $distributor->id)
+            ->where('status', 'active')
+            ->orderBy('shop_name')
+            ->get();
+
+        $orderBookers = User::where('usertype', 'order_booker')
+            ->where('distributor_id', $distributor->id)
+            ->orderBy('name')
+            ->get();
+
+        $stocks = DistributorStock::with(['product.unit', 'product.brand', 'product.category_relation', 'variant'])
+            ->where('distributor_id', $distributor->id)
+            ->where('qty', '>', 0)
+            ->get();
+
+        $this->ensureDefaultPaymentAccounts($distributor);
+
+        $bankAccounts = \App\Models\Account::where('status', 1)
+            ->where('distributor_id', $distributor->id)
+            ->where(function($q) {
+                $q->whereHas('head', function($h) {
+                    $h->where(function($sub) {
+                        $sub->where('type', 'Asset')
+                            ->orWhere('name', 'like', '%Bank%')
+                            ->orWhere('name', 'like', '%Cash%');
+                    })->where('name', 'not like', '%Claim%')
+                      ->where('name', 'not like', '%Expense%');
+                })->orWhere('title', 'like', '%Cash%')
+                  ->orWhere('title', 'like', '%Bank%')
+                  ->orWhere('title', 'like', '%UBL%')
+                  ->orWhere('title', 'like', '%Jazz%')
+                  ->orWhere('title', 'like', '%Alfalah%')
+                  ->orWhere('title', 'like', '%Meezan%')
+                  ->orWhere('title', 'like', '%Habib%');
+            })
+            ->where('account_code', 'not like', '%CLAIM%')
+            ->where('title', 'not like', '%Claim%')
+            ->where('title', 'not like', '%Expense%')
+            ->orderBy('title')
+            ->get();
+        $accountHeads = \App\Models\AccountHead::where('status', 1)->get();
+
+        // Map existing sale quantities so edit view shows available stock + current sale qty
+        $existingQtyMap = [];
+        foreach ($sale->items as $it) {
+            $key = $it->product_id . '_' . ($it->variant_id ?? 0);
+            $existingQtyMap[$key] = ($existingQtyMap[$key] ?? 0) + (float) $it->qty + (float) ($it->trade_offer ?? 0);
+        }
+
+        $productsCatalog = [];
+        foreach ($stocks as $stk) {
+            $p = $stk->product;
+            if (!$p) continue;
+
+            $v = $stk->variant;
+            $price = (float)($v && $v->price > 0 ? $v->price : ($p->price ?? 0));
+            $sizeLabel = $v ? ($v->size_label ?: $v->variant_name ?: '-') : '-';
+            $fullName = $p->item_name . ($sizeLabel !== '-' ? ' (' . $sizeLabel . ')' : '');
+            $key = $p->id . '_' . ($v ? $v->id : 0);
+
+            $productsCatalog[] = [
+                'id'             => $p->id,
+                'product_id'     => $p->id,
+                'variant_id'     => $v ? $v->id : null,
+                'item_name'      => $fullName,
+                'base_name'      => $p->item_name,
+                'size'           => $sizeLabel,
+                'color'          => $p->color ?: '-',
+                'unit_type'      => $p->unit_type ?: 'piece',
+                'item_code'      => $p->item_code,
+                'barcode'        => ($v ? $v->barcode_path : null) ?: $p->barcode_path ?: $p->item_code,
+                'brand'          => $p->brand?->name,
+                'price'          => $price,
+                'original_price' => $price,
+                'stock'          => (float)$stk->qty + ($existingQtyMap[$key] ?? 0),
+                'category_id'    => $p->category_id,
+            ];
+        }
+
+        $items = [];
+        foreach ($sale->items as $it) {
+            $p = $it->product;
+            $v = $it->variant;
+            if (!$p) continue;
+
+            $sizeLabel = $v ? ($v->size_label ?: $v->variant_name ?: '-') : '-';
+            $fullName = $p->item_name . ($sizeLabel !== '-' ? ' (' . $sizeLabel . ')' : '');
+            $key = $p->id . '_' . ($v ? $v->id : 0);
+            $distStock = DistributorStock::where('distributor_id', $distributor->id)
+                ->where('product_id', $p->id)
+                ->when($v, fn($q) => $q->where('variant_id', $v->id))
+                ->first();
+            $availStock = ($distStock ? (float)$distStock->qty : 0) + ($existingQtyMap[$key] ?? 0);
+
+            $discType = ($it->discount_type ?? 'percent') === 'pkr' ? 'pkr' : 'percent';
+            $discVal = (float) ($it->discount_val ?? 0);
+            if ($discVal <= 0 && (float) ($it->discount ?? 0) > 0) {
+                $lineGross = (float) $it->qty * (float) $it->unit_price;
+                $discVal = ($discType === 'percent' && $lineGross > 0)
+                    ? round(((float) $it->discount / $lineGross) * 100, 2)
+                    : (float) $it->discount;
+            }
+
+            $items[] = [
+                'id'             => $p->id,
+                'product_id'     => $p->id,
+                'variant_id'     => $v ? $v->id : null,
+                'item_name'      => $fullName,
+                'base_name'      => $p->item_name,
+                'code'           => $p->item_code,
+                'size'           => $sizeLabel,
+                'color'          => $p->color ?: '-',
+                'pcs'            => $p->unit_type ?: 'piece',
+                'price'          => (float) $it->unit_price,
+                'original_price' => (float) $it->unit_price,
+                'stock'          => $availStock,
+                'qty'            => (float) $it->qty,
+                'trade_offer'    => (float) ($it->trade_offer ?? 0),
+                'disc_type'      => $discType,
+                'disc_val'       => $discVal,
+                'disc'           => (float) ($it->discount ?? 0),
+            ];
+        }
+
+        $categoryIds = $stocks->pluck('product.category_id')->filter()->unique();
+        $categories = \App\Models\Category::whereIn('id', $categoryIds)->orderBy('name')->get();
+        $invoiceNo = $sale->invoice_no;
+
+        return view('distributor_panel.sales.create', compact(
+            'distributor',
+            'customers',
+            'orderBookers',
+            'stocks',
+            'productsCatalog',
+            'invoiceNo',
+            'categories',
+            'bankAccounts',
+            'accountHeads',
+            'sale',
+            'items'
+        ));
+    }
+
+    /**
+     * Update an existing distributor sale (only accessible after admin password verification).
+     */
+    public function updateSale(Request $request, $id)
+    {
+        $distributor = $this->getDistributor();
+        $sale = DistributorSale::with(['items', 'customer'])
+            ->where('distributor_id', $distributor->id)
+            ->findOrFail($id);
+
+        if (!$this->isSaleEditUnlocked((int) $sale->id)) {
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Admin password verification expired. Please unlock the sale again.',
+                ], 403);
+            }
+            return redirect()->route('distributor.sales.index')
+                ->with('error', 'Admin password verification expired. Please unlock the sale again.');
+        }
+
+        $request->validate([
+            'distributor_customer_id' => 'required|exists:distributor_customers,id',
+            'product_id'              => 'required|array|min:1',
+            'product_id.*'            => 'nullable',
+            'qty'                     => 'required|array|min:1',
+            'qty.*'                   => 'nullable|numeric|min:0',
+            'unit_price'              => 'nullable|array',
+            'price'                   => 'nullable|array',
+            'trade_offer'             => 'nullable|array',
+            'trade_offer.*'           => 'nullable|numeric|min:0',
+            'discount'                => 'nullable|numeric|min:0',
+            'paid_amount'             => 'nullable|numeric|min:0',
+            'payment_type'            => 'nullable|in:cash,credit,partial',
+        ]);
+
+        DB::beginTransaction();
+        try {
+            $oldCustomer = $sale->customer;
+            $customer = DistributorCustomer::where('distributor_id', $distributor->id)
+                ->findOrFail($request->distributor_customer_id);
+
+            // 1. Restore stock from old sale items
+            foreach ($sale->items as $oldItem) {
+                $restoreQty = (float) $oldItem->qty + (float) ($oldItem->trade_offer ?? 0);
+                if ($restoreQty <= 0) continue;
+
+                $oldStock = DistributorStock::firstOrCreate([
+                    'distributor_id' => $distributor->id,
+                    'product_id'     => $oldItem->product_id,
+                    'variant_id'     => $oldItem->variant_id,
+                ], ['qty' => 0]);
+                $oldStock->qty = (float) $oldStock->qty + $restoreQty;
+                $oldStock->save();
+            }
+
+            // 2. Reverse old customer ledger entries & balance impact
+            $oldLedgers = DistributorCustomerLedger::where('distributor_id', $distributor->id)
+                ->whereIn('reference_no', [$sale->invoice_no, 'RCP-' . $sale->invoice_no])
+                ->get();
+            if ($oldCustomer) {
+                $oldDebit = (float) $oldLedgers->sum('debit');
+                $oldCredit = (float) $oldLedgers->sum('credit');
+                $oldNetEffect = $oldDebit - $oldCredit;
+                $oldCustomer->current_balance = (float) $oldCustomer->current_balance - $oldNetEffect;
+                $oldCustomer->save();
+            }
+            if ($oldLedgers->count() > 0) {
+                DistributorCustomerLedger::whereIn('id', $oldLedgers->pluck('id'))->delete();
+            }
+
+            // 3. Delete old sale items
+            $sale->items()->delete();
+
+            // 4. Validate & prepare new items + deduct stock
+            $subtotal = 0;
+            $itemsData = [];
+
+            foreach ($request->product_id as $index => $productId) {
+                if (empty($productId)) continue;
+                $qty = (float) ($request->qty[$index] ?? 0);
+                $tradeOffer = max(0, (float) ($request->trade_offer[$index] ?? 0));
+                $price = (float) ($request->unit_price[$index] ?? $request->price[$index] ?? 0);
+                $variantId = $request->variant_id[$index] ?? null;
+
+                if ($qty <= 0 && $tradeOffer <= 0) continue;
+
+                $totalPhysicalQty = $qty + $tradeOffer;
+
+                $distStock = DistributorStock::where('distributor_id', $distributor->id)
+                    ->where('product_id', $productId)
+                    ->when($variantId, fn($q) => $q->where('variant_id', $variantId))
+                    ->first();
+
+                if (!$distStock || (float)$distStock->qty < $totalPhysicalQty) {
+                    $prodName = Product::find($productId)->item_name ?? 'Item';
+                    $avail = $distStock ? (float)$distStock->qty : 0;
+                    $reqMsg = $tradeOffer > 0 ? "{$qty} + {$tradeOffer} T.O = {$totalPhysicalQty}" : "{$qty}";
+                    throw new \Exception("Insufficient van stock for '{$prodName}'. Available: {$avail}, Requested: {$reqMsg}");
+                }
+
+                $itemSubtotal = $qty * $price;
+                $subtotal += $itemSubtotal;
+
+                $itemDisc = max(0, (float) ($request->item_disc[$index] ?? 0));
+                $discType = ($request->disc_type[$index] ?? 'percent') === 'pkr' ? 'pkr' : 'percent';
+                $discVal = max(0, (float) ($request->disc_val[$index] ?? 0));
+
+                if ($discVal > 0) {
+                    if ($discType === 'percent') {
+                        $itemDisc = round(($itemSubtotal * min(100, $discVal)) / 100, 2);
+                    } else {
+                        $itemDisc = round(min($itemSubtotal, $discVal), 2);
+                    }
+                } else {
+                    $itemDisc = round(min($itemSubtotal, $itemDisc), 2);
+                    if ($itemDisc > 0 && $discType === 'percent' && $itemSubtotal > 0) {
+                        $discVal = round(($itemDisc / $itemSubtotal) * 100, 2);
+                    } elseif ($itemDisc > 0 && $discType === 'pkr') {
+                        $discVal = $itemDisc;
+                    }
+                }
+
+                $itemsData[] = [
+                    'product_id'         => $productId,
+                    'variant_id'         => $variantId,
+                    'qty'                => $qty,
+                    'trade_offer'        => $tradeOffer,
+                    'total_physical_qty' => $totalPhysicalQty,
+                    'unit_price'         => $price,
+                    'subtotal'           => $itemSubtotal,
+                    'discount'           => $itemDisc,
+                    'discount_type'      => $discType,
+                    'discount_val'       => $discVal,
+                    'dist_stock'         => $distStock,
+                ];
+            }
+
+            if (empty($itemsData)) {
+                throw new \Exception('No valid items in sale. Please add at least one product with quantity.');
+            }
+
+            $totalLineDiscount = 0;
+            foreach ($itemsData as $itemRow) {
+                $totalLineDiscount += (float)($itemRow['discount'] ?? 0);
+            }
+            $discount = round(min($subtotal, max(0, $totalLineDiscount)), 2);
+            $grandTotal = max(0, $subtotal - $discount);
+
+            $inputPaid = 0;
+            if ($request->filled('paid_amount')) {
+                $inputPaid = (float) $request->paid_amount;
+            } elseif ($request->filled('cash') || $request->filled('card')) {
+                $inputPaid = (float)($request->cash ?? 0) + (float)($request->card ?? 0);
+            } elseif (!empty($request->payment_amount) && is_array($request->payment_amount)) {
+                $inputPaid = array_sum(array_map('floatval', $request->payment_amount));
+            }
+            $paidAmount = min($grandTotal, max(0, $inputPaid));
+            $dueAmount = max(0, $grandTotal - $paidAmount);
+
+            $paymentType = $request->payment_type;
+            if (!$paymentType) {
+                if ($paidAmount >= $grandTotal && $grandTotal > 0) {
+                    $paymentType = 'cash';
+                } elseif ($paidAmount > 0) {
+                    $paymentType = 'partial';
+                } else {
+                    $paymentType = 'credit';
+                }
+            }
+
+            $accountId = $sale->account_id;
+            $accountDesc = "Cash";
+            if (!empty($request->payment_account) && is_array($request->payment_account)) {
+                $firstAcc = $request->payment_account[0];
+                if (is_numeric($firstAcc)) {
+                    $distAcc = Account::where('id', (int)$firstAcc)->where('distributor_id', $distributor->id)->first();
+                    if ($distAcc) {
+                        $accountId = $distAcc->id;
+                        $accountDesc = $distAcc->title;
+                    }
+                }
+            }
+
+            $sale->update([
+                'distributor_customer_id' => $customer->id,
+                'sale_date'               => $request->sale_date ?: $sale->sale_date,
+                'subtotal'                => $subtotal,
+                'discount'                => $discount,
+                'grand_total'             => $grandTotal,
+                'paid_amount'             => $paidAmount,
+                'due_amount'              => $dueAmount,
+                'payment_type'            => $paymentType,
+                'account_id'              => $accountId,
+                'notes'                   => $request->notes ?: ($request->reference ?? $sale->notes),
+            ]);
+
+            foreach ($itemsData as $row) {
+                DistributorSaleItem::create([
+                    'distributor_sale_id' => $sale->id,
+                    'product_id'          => $row['product_id'],
+                    'variant_id'          => $row['variant_id'],
+                    'qty'                 => $row['qty'],
+                    'trade_offer'         => $row['trade_offer'] ?? 0.00,
+                    'unit_price'          => $row['unit_price'],
+                    'subtotal'            => $row['subtotal'],
+                    'discount'            => $row['discount'] ?? 0.00,
+                    'discount_type'       => $row['discount_type'] ?? 'percent',
+                    'discount_val'        => $row['discount_val'] ?? 0.00,
+                ]);
+
+                $distStock = $row['dist_stock'];
+                $distStock->qty = max(0, (float)$distStock->qty - $row['total_physical_qty']);
+                $distStock->save();
+            }
+
+            // Refresh customer balance (in case oldCustomer === customer)
+            $customer->refresh();
+            $newCustBalance = (float) $customer->current_balance + $grandTotal;
+            DistributorCustomerLedger::create([
+                'distributor_customer_id' => $customer->id,
+                'distributor_id'          => $distributor->id,
+                'date'                    => $sale->sale_date ?: now()->format('Y-m-d'),
+                'type'                    => 'sale',
+                'reference_no'            => $sale->invoice_no,
+                'description'             => "Invoice #{$sale->invoice_no} (Updated, Items: " . count($itemsData) . ")",
+                'debit'                   => $grandTotal,
+                'credit'                  => 0,
+                'balance'                 => $newCustBalance,
+            ]);
+
+            if ($paidAmount > 0) {
+                $newCustBalance = $newCustBalance - $paidAmount;
+                DistributorCustomerLedger::create([
+                    'distributor_customer_id' => $customer->id,
+                    'distributor_id'          => $distributor->id,
+                    'date'                    => $sale->sale_date ?: now()->format('Y-m-d'),
+                    'type'                    => 'payment_received',
+                    'reference_no'            => 'RCP-' . $sale->invoice_no,
+                    'description'             => "Payment received via {$accountDesc} for Invoice #{$sale->invoice_no} (Updated)",
+                    'debit'                   => 0,
+                    'credit'                  => $paidAmount,
+                    'balance'                 => $newCustBalance,
+                ]);
+            }
+
+            $customer->update(['current_balance' => $newCustBalance]);
+
+            DB::commit();
+            session()->forget("sale_edit_unlocked.{$sale->id}");
+
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json([
+                    'success'        => true,
+                    'message'        => "Sale invoice #{$sale->invoice_no} updated successfully!",
+                    'sale_id'        => $sale->id,
+                    'invoice_no'     => $sale->invoice_no,
+                    'receipt_url'    => route('distributor.sales.receipt', $sale->id),
+                    'invoice_url'    => route('distributor.sales.receipt', $sale->id),
+                    'invoice_a4_url' => route('distributor.sales.invoice_a4', $sale->id),
+                ]);
+            }
+
+            return redirect()->route('distributor.sales.receipt', $sale->id)
+                ->with('success', "Sale invoice #{$sale->invoice_no} updated successfully!");
         } catch (\Exception $e) {
             DB::rollBack();
 

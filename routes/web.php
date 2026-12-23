@@ -526,6 +526,10 @@ Route::middleware('auth')->group(function () {
     // DISTRIBUTOR / ORDER BOOKER DEDICATED PORTAL
     // ==========================================
     Route::prefix('distributor-portal')->name('distributor.')->middleware('permission:Distributor Portal|Portal Dashboard|Portal Stock|Portal Products|Portal Demand Orders|Portal Customers|Portal Customer Payments|Portal Secondary Sales|Portal Sales Returns|Portal Accounts|Portal Company Ledger|Portal Payments to Company|Portal Claims|Portal Shop Bookings|Portal Booker Interface|Portal Vendors|Portal Purchases|Portal Employees|Portal Expenses')->group(function () {
+        Route::get('/csrf-token', function () {
+            return response()->json(['token' => csrf_token()]);
+        })->name('csrf_token');
+
         Route::get('/dashboard', [DistributorPortalController::class, 'dashboard'])->name('dashboard')->middleware('permission:Portal Dashboard');
         
         // Stock
@@ -562,6 +566,9 @@ Route::middleware('auth')->group(function () {
         Route::get('/sales', [DistributorPortalController::class, 'salesList'])->name('sales.index')->middleware('permission:Portal Secondary Sales');
         Route::get('/sales/create', [DistributorPortalController::class, 'createSale'])->name('sales.create')->middleware('permission:Portal Sales Create');
         Route::post('/sales/store', [DistributorPortalController::class, 'storeSale'])->name('sales.store')->middleware('permission:Portal Sales Create');
+        Route::post('/sales/{id}/verify-edit-password', [DistributorPortalController::class, 'verifySaleEditPassword'])->name('sales.verify_edit_password')->middleware('permission:Portal Secondary Sales|Portal Sales Create');
+        Route::get('/sales/{id}/edit', [DistributorPortalController::class, 'editSale'])->name('sales.edit')->middleware('permission:Portal Secondary Sales|Portal Sales Create');
+        Route::put('/sales/{id}', [DistributorPortalController::class, 'updateSale'])->name('sales.update')->middleware('permission:Portal Secondary Sales|Portal Sales Create');
         Route::get('/sales/receipt/{id}', [DistributorPortalController::class, 'saleReceipt'])->name('sales.receipt')->middleware('permission:Portal Sales Print|Portal Secondary Sales');
         Route::get('/sales/invoice-a4/{id}', [DistributorPortalController::class, 'saleInvoiceA4'])->name('sales.invoice_a4')->middleware('permission:Portal Sales Print|Portal Secondary Sales');
 

@@ -268,6 +268,14 @@
                         </td>
                         <td class="text-end pe-3">
                             <div class="btn-group btn-group-sm">
+                                <button type="button"
+                                        class="btn btn-outline-warning btn-edit-sale"
+                                        data-sale-id="{{ $sale->id }}"
+                                        data-invoice-no="{{ $sale->invoice_no }}"
+                                        data-verify-url="{{ route('distributor.sales.verify_edit_password', $sale->id) }}"
+                                        title="Edit Invoice (Password Required)">
+                                    <i class="fas fa-edit"></i>
+                                </button>
                                 @canany(['Portal Sales Print', 'Portal Secondary Sales'])
                                 <a href="{{ route('distributor.sales.receipt', $sale->id) }}" target="_blank" class="btn btn-outline-secondary" title="Thermal POS Slip">
                                     <i class="fas fa-receipt"></i>
@@ -311,4 +319,93 @@
         </div>
     </div>
 </div>
+
+<!-- Admin Password Verification Modal for Sale Edit -->
+<div class="modal fade" id="editPasswordModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header border-0 pb-0">
+                <h6 class="modal-title fw-bold text-dark">
+                    <i class="fas fa-lock text-warning me-1"></i> Admin Password Required
+                </h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="editPasswordForm">
+                <div class="modal-body pt-2">
+                    <p class="small text-muted mb-2">
+                        Invoice <strong id="editModalInvoiceNo" class="text-dark"></strong> edit karne ke liye password enter karein.
+                    </p>
+                    <input type="hidden" id="editVerifyUrl" value="">
+                    <input type="password" id="editAdminPasswordInput" class="form-control" placeholder="Enter password" autocomplete="off" required>
+                    <div id="editPasswordError" class="text-danger small fw-semibold mt-2" style="display: none;"></div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-warning btn-sm fw-bold px-3" id="btnVerifyEditPassword">
+                        <i class="fas fa-unlock me-1"></i> Unlock &amp; Edit
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+@endsection
+
+@section('scripts')
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const modalEl = document.getElementById('editPasswordModal');
+    const modal = new bootstrap.Modal(modalEl);
+    const form = document.getElementById('editPasswordForm');
+    const pwdInput = document.getElementById('editAdminPasswordInput');
+    const verifyUrlInput = document.getElementById('editVerifyUrl');
+    const invoiceLabel = document.getElementById('editModalInvoiceNo');
+    const errorBox = document.getElementById('editPasswordError');
+    const submitBtn = document.getElementById('btnVerifyEditPassword');
+
+    document.querySelectorAll('.btn-edit-sale').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            verifyUrlInput.value = this.dataset.verifyUrl;
+            invoiceLabel.textContent = this.dataset.invoiceNo;
+            pwdInput.value = '';
+            errorBox.style.display = 'none';
+            errorBox.textContent = '';
+            modal.show();
+            setTimeout(() => pwdInput.focus(), 250);
+        });
+    });
+
+    form.addEventListener('submit', function(e) {
+        e.preventDefault();
+        errorBox.style.display = 'none';
+        submitBtn.disabled = true;
+
+        fetch(verifyUrlInput.value, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}'
+            },
+            body: JSON.stringify({ password: pwdInput.value })
+        })
+        .then(async res => {
+            const data = await res.json();
+            if (!res.ok || !data.success) {
+                throw new Error(data.message || 'Incorrect password!');
+            }
+            window.location.href = data.redirect_url;
+        })
+        .catch(err => {
+            errorBox.textContent = err.message || 'Incorrect password!';
+            errorBox.style.display = 'block';
+            pwdInput.value = '';
+            pwdInput.focus();
+        })
+        .finally(() => {
+            submitBtn.disabled = false;
+        });
+    });
+});
+</script>
 @endsection

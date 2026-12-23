@@ -1034,7 +1034,7 @@
     .ss-excel-table tbody tr.ss-grid-row td:nth-child(6) { order: 5; }
     .ss-excel-table tbody tr.ss-grid-row td:nth-child(6)::before { content: "Price"; font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; color: #64748b; }
     .ss-excel-table tbody tr.ss-grid-row td:nth-child(7) { order: 6; }
-    .ss-excel-table tbody tr.ss-grid-row td:nth-child(7)::before { content: "T.O"; font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; color: #64748b; }
+    .ss-excel-table tbody tr.ss-grid-row td:nth-child(7)::before { content: "Scheme / T.O"; font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; color: #64748b; }
     .ss-excel-table tbody tr.ss-grid-row td:nth-child(8) { order: 7; }
     .ss-excel-table tbody tr.ss-grid-row td:nth-child(8)::before { content: "Discount"; font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; color: #64748b; }
     .ss-excel-table tbody tr.ss-grid-row td:nth-child(3),
@@ -1125,7 +1125,7 @@
 </style>
 
 <div class="container-fluid ss-wrapper">
-    <form id="saleScreenForm" action="{{ route('distributor.sales.store') }}" method="POST">
+    <form id="saleScreenForm" action="{{ isset($sale) && $sale->id ? route('distributor.sales.update', $sale->id) : route('distributor.sales.store') }}" method="POST">
         @csrf
         @if(isset($sale) && $sale->id)
             @method('PUT')
@@ -1289,7 +1289,7 @@
                                     <th style="width: 80px;">QTY</th>
                                     <th style="width: 90px;">SIZE</th>
                                     <th style="width: 95px;">PRICE</th>
-                                    <th style="width: 75px;" class="text-center" title="Trade Offer (Free / Scheme Qty)">T.O</th>
+                                    <th style="width: 90px;" class="text-center" title="Scheme / Trade Offer (Free Qty)">SCHEME / T.O</th>
                                     <th style="width: 130px;">DISCOUNT</th>
                                     <th style="width: 115px;">AMOUNT</th>
                                     <th style="width: 36px;">✕</th>
@@ -1326,7 +1326,7 @@
                                     </td>
                                     <td class="excel-cell excel-disc-cell">
                                         <div class="ss-disc-wrap">
-                                            <input type="number" step="any" min="0" class="ss-excel-input text-end row-disc-val" value="0">
+                                            <input type="number" step="any" min="0" name="disc_val[]" class="ss-excel-input text-end row-disc-val" value="0">
                                             <button type="button" class="ss-disc-toggle-btn btn-pct" data-type="percent" title="Click to toggle % / PKR">%</button>
                                             <input type="hidden" name="disc_type[]" class="row-disc-type" value="percent">
                                             <input type="hidden" name="item_disc[]" class="row-disc-amount" value="0.00">
@@ -1402,10 +1402,12 @@
                         <div class="ss-pm-row" data-index="0">
                             @php
                                 $cashAccount = $bankAccounts->first(function($a) {
-                                    return stripos($a->title, 'cash') !== false;
+                                    return stripos($a->title, 'cash') !== false
+                                        && stripos($a->title, 'jazz') === false
+                                        && stripos($a->title, 'easy') === false;
                                 });
-                                $otherAccounts = $bankAccounts->filter(function($a) {
-                                    return stripos($a->title, 'cash') === false;
+                                $otherAccounts = $bankAccounts->filter(function($a) use ($cashAccount) {
+                                    return !$cashAccount || $a->id !== $cashAccount->id;
                                 });
                             @endphp
                             <select class="ss-pm-select pm-account-select" name="payment_account[]">
@@ -1713,11 +1715,12 @@ $(document).ready(function() {
             tradeOffer = Math.floor(qty / toBuy) * toFree;
         }
 
-        const discVal    = hasActiveCust ? custPolicy.approvedPct : (item ? (parseFloat(item.disc_val || item.disc || 0)) : 0);
-        const discType   = hasActiveCust ? 'percent' : (item ? (item.disc_type || 'percent') : 'percent');
-        const isDiscLocked = hasActiveCust ? 'readonly' : '';
-        const discLockClass = hasActiveCust ? 'bg-light text-success fw-bold' : '';
-        const discBtnLockStyle = hasActiveCust ? 'pointer-events: none; opacity: 0.75;' : '';
+        const discVal    = (item && item.disc_val !== undefined && item.disc_val !== null && item.disc_val !== '')
+            ? parseFloat(item.disc_val)
+            : (item && item.disc !== undefined && item.disc !== null && item.disc !== ''
+                ? parseFloat(item.disc)
+                : (hasActiveCust ? custPolicy.approvedPct : 0));
+        const discType   = (item && item.disc_type) ? item.disc_type : 'percent';
 
         let calcDisc = 0;
         if (hasItem) {
@@ -1765,8 +1768,8 @@ $(document).ready(function() {
                 </td>
                 <td class="excel-cell excel-disc-cell">
                     <div class="ss-disc-wrap">
-                        <input type="number" step="any" min="0" ${isDiscLocked} class="ss-excel-input text-end row-disc-val ${discLockClass}" value="${discVal.toFixed(2)}">
-                        <button type="button" class="ss-disc-toggle-btn ${discType === 'percent' ? 'btn-pct' : 'btn-pkr'}" style="${discBtnLockStyle}" data-type="${discType}" title="${hasActiveCust ? 'Locked by Company' : 'Click to toggle % / PKR'}">${discType === 'percent' ? '%' : 'PKR'}</button>
+                        <input type="number" step="any" min="0" name="disc_val[]" class="ss-excel-input text-end row-disc-val" value="${discVal.toFixed(2)}">
+                        <button type="button" class="ss-disc-toggle-btn ${discType === 'percent' ? 'btn-pct' : 'btn-pkr'}" data-type="${discType}" title="Click to toggle % / PKR">${discType === 'percent' ? '%' : 'PKR'}</button>
                         <input type="hidden" name="disc_type[]" class="row-disc-type" value="${discType}">
                         <input type="hidden" name="item_disc[]" class="row-disc-amount" value="${calcDisc.toFixed(2)}">
                     </div>
@@ -1845,7 +1848,7 @@ $(document).ready(function() {
         $row.find('.row-size-col').text('-');
         $row.find('.row-price').val('0.00').data('orig-price', 0);
         $row.find('.row-trade-offer').val('');
-        $row.find('.row-disc-val').val('0');
+        $row.find('.row-disc-val').data('user-edited', false).val('0').prop('readonly', false).removeClass('bg-light text-success fw-bold');
         $row.find('.row-disc-type').val('percent');
         $row.find('.row-disc-amount').val('0.00');
         $row.find('.row-amount').val('0.00');
@@ -1901,12 +1904,7 @@ $(document).ready(function() {
 
         $row.find('.row-price').val(price.toFixed(2)).data('orig-price', origPrice);
         $row.find('.row-trade-offer').data('user-edited', false).val(tradeOffer > 0 ? tradeOffer : '').prop('readonly', false).removeAttr('readonly').removeClass('bg-light text-primary fw-bold');
-        if (hasActiveCust) {
-            $row.find('.row-disc-val').val(discVal.toFixed(2)).prop('readonly', true).addClass('bg-light text-success fw-bold');
-        } else {
-            $row.find('.row-trade-offer').prop('readonly', false).removeClass('bg-light text-primary fw-bold');
-            $row.find('.row-disc-val').val(discVal).prop('readonly', false).removeClass('bg-light text-success fw-bold');
-        }
+        $row.find('.row-disc-val').data('user-edited', false).val(discVal.toFixed(2)).prop('readonly', false).removeAttr('readonly').removeClass('bg-light text-success fw-bold');
         $row.find('.row-disc-type').val(discType);
 
         const $btn = $row.find('.ss-disc-toggle-btn');
@@ -1978,6 +1976,14 @@ $(document).ready(function() {
         $(this).data('user-edited', true);
     });
 
+    $(document).on('input change', '.row-disc-val', function() {
+        $(this).data('user-edited', true);
+    });
+
+    $(document).on('click', '.ss-disc-toggle-btn', function() {
+        $(this).closest('tr.ss-grid-row').find('.row-disc-val').data('user-edited', true);
+    });
+
     $(document).on('input change', '.row-qty, .row-price, .row-trade-offer, .row-disc-val', function() {
         const $row = $(this).closest('tr.ss-grid-row');
         recalculateRow($row);
@@ -2000,20 +2006,20 @@ $(document).ready(function() {
             $toInput.val(freeUnits > 0 ? freeUnits : '');
         }
 
-        // 2. Strict Discount Calculation & Lock
-        let discVal  = parseFloat($row.find('.row-disc-val').val()) || 0;
-        let discType = $row.find('.row-disc-type').val() || 'percent';
+        // 2. Discount Calculation (Pre-fills approved %, remains freely editable in % or PKR)
+        const $discInput = $row.find('.row-disc-val');
+        const $discBtn = $row.find('.ss-disc-toggle-btn');
+        $discInput.prop('readonly', false).removeAttr('readonly').removeClass('bg-light text-success fw-bold');
+        $discBtn.css({'pointer-events': 'auto', 'opacity': '1'});
 
-        if (policy.hasActive) {
-            discVal = policy.approvedPct;
-            discType = 'percent';
-            $row.find('.row-disc-val').val(discVal.toFixed(2)).prop('readonly', true).addClass('bg-light text-success fw-bold');
+        if ($discInput.data('user-edited') !== true && policy.hasActive && policy.approvedPct > 0) {
+            $discInput.val(policy.approvedPct.toFixed(2));
             $row.find('.row-disc-type').val('percent');
-            $row.find('.ss-disc-toggle-btn').text('%').removeClass('btn-pkr').addClass('btn-pct').css({'pointer-events': 'none', 'opacity': '0.75'}).attr('title', 'Locked by Company');
-        } else {
-            $row.find('.row-disc-val').prop('readonly', false).removeClass('bg-light text-success fw-bold');
-            $row.find('.ss-disc-toggle-btn').css({'pointer-events': 'auto', 'opacity': '1'});
+            $discBtn.text('%').removeClass('btn-pkr').addClass('btn-pct').attr('title', 'Switch to PKR');
         }
+
+        let discVal  = parseFloat($discInput.val()) || 0;
+        let discType = $row.find('.row-disc-type').val() || 'percent';
 
         let calculatedDisc = 0;
         if (discType === 'percent') {
@@ -2679,7 +2685,7 @@ $(document).ready(function() {
                 `<div class="d-inline-flex flex-wrap align-items-center gap-2 px-2.5 py-1 rounded-3 bg-light border shadow-xs" style="font-size: 0.75rem; font-weight: 600;">
                     <span class="badge bg-primary text-white"><i class="fas fa-layer-group me-1"></i> Tier: ${policy.tierName}</span>
                     <span class="badge ${policy.approvedPct > 0 ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-light text-muted border'}">
-                        <i class="fas fa-lock me-1"></i> Discount: <strong>${policy.approvedPct.toFixed(2)}%</strong> (Locked)
+                        <i class="fas fa-percent me-1"></i> Discount: <strong>${policy.approvedPct.toFixed(2)}%</strong> (Editable)
                     </span>
                     <span class="badge ${policy.toBuy > 0 ? 'bg-info-subtle text-info-emphasis border border-info-subtle' : 'bg-light text-muted border'}">
                         <i class="fas fa-gift me-1"></i> Scheme: <strong>${policy.schemeLabel}</strong> (Editable)
@@ -2940,53 +2946,111 @@ $(document).ready(function() {
         // Immediately re-enable so table remains fully editable and intact
         $blankRows.find('input, select').prop('disabled', false);
 
+        const $form = $(this);
         const $submitBtn = $('#btnSaveComplete');
+        const submitUrl = $form.attr('action');
 
-        $.ajax({
-            url: $(this).attr('action'),
-            type: 'POST',
-            data: formData,
-            beforeSend: function() {
-                $submitBtn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin me-2"></i> Saving Sale...');
-            },
-            success: function(resp) {
-                $submitBtn.prop('disabled', false).html('<i class="fas fa-save me-2"></i> Save & Complete (F9)');
-                if (resp.success) {
-                    playBeep(1200, 0.2);
+        function getActiveCsrfToken() {
+            return $('meta[name="csrf-token"]').attr('content') || $form.find('input[name="_token"]').val() || '{{ csrf_token() }}';
+        }
 
-                    const netTotal = $('#summaryNetTotal').text();
-                    const change = $('#summaryChangeAmount').text();
+        function setActiveCsrfToken(token) {
+            if (!token) return;
+            $('meta[name="csrf-token"]').attr('content', token);
+            $('input[name="_token"]').val(token);
+            $.ajaxSetup({ headers: { 'X-CSRF-TOKEN': token } });
+        }
 
-                    $('#successInvoiceText').text(`Invoice #: ${resp.invoice_no || 'Saved'}`);
-                    $('#successModalNetTotal').text(`Rs. ${netTotal}`);
-                    $('#successModalChange').text(`Rs. ${change}`);
+        function replaceSerializedToken(serialized, token) {
+            const params = new URLSearchParams(serialized);
+            params.set('_token', token);
+            return params.toString();
+        }
 
-                    $('#btnReceiptPrint').attr('href', resp.receipt_url || '#');
-                    $('#btnInvoicePrint').attr('href', resp.invoice_a4_url || resp.invoice_url || '#');
+        function submitSaleRequest(payload, hasRetriedCsrf) {
+            const csrfToken = getActiveCsrfToken();
 
-                    if (resp.is_distributor) {
-                        $('#btnReceiptPrint').hide();
-                        $('#btnInvoicePrint').removeClass('btn-outline-primary').addClass('btn-primary py-2.5')
-                            .html('<i class="fas fa-print me-1"></i> Print A4 Distributor Invoice');
-                        // Auto-open A4 invoice for distributor
-                        window.open(resp.invoice_url, '_blank');
+            $.ajax({
+                url: submitUrl,
+                type: 'POST',
+                data: payload,
+                headers: {
+                    'X-CSRF-TOKEN': csrfToken
+                },
+                beforeSend: function() {
+                    $submitBtn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin me-2"></i> Saving Sale...');
+                },
+                success: function(resp) {
+                    $submitBtn.prop('disabled', false).html('<i class="fas fa-save me-2"></i> Save & Complete (F9)');
+                    if (resp.success) {
+                        playBeep(1200, 0.2);
+
+                        const netTotal = $('#summaryNetTotal').text();
+                        const change = $('#summaryChangeAmount').text();
+
+                        $('#successInvoiceText').text(`Invoice #: ${resp.invoice_no || 'Saved'}`);
+                        $('#successModalNetTotal').text(`Rs. ${netTotal}`);
+                        $('#successModalChange').text(`Rs. ${change}`);
+
+                        $('#btnReceiptPrint').attr('href', resp.receipt_url || '#');
+                        $('#btnInvoicePrint').attr('href', resp.invoice_a4_url || resp.invoice_url || '#');
+
+                        if (resp.is_distributor) {
+                            $('#btnReceiptPrint').hide();
+                            $('#btnInvoicePrint').removeClass('btn-outline-primary').addClass('btn-primary py-2.5')
+                                .html('<i class="fas fa-print me-1"></i> Print A4 Distributor Invoice');
+                            // Auto-open A4 invoice for distributor
+                            window.open(resp.invoice_url, '_blank');
+                        } else {
+                            $('#btnReceiptPrint').show();
+                            $('#btnInvoicePrint').removeClass('btn-primary py-2.5').addClass('btn-outline-primary py-2')
+                                .html('<i class="fas fa-print me-1"></i> Print A4 Invoice');
+                        }
+
+                        $('#saleSuccessModal').modal('show');
                     } else {
-                        $('#btnReceiptPrint').show();
-                        $('#btnInvoicePrint').removeClass('btn-primary py-2.5').addClass('btn-outline-primary py-2')
-                            .html('<i class="fas fa-print me-1"></i> Print A4 Invoice');
+                        Swal.fire({ icon: 'error', title: 'Sale Failed', text: resp.message || 'Error occurred.' });
+                    }
+                },
+                error: function(xhr) {
+                    if (xhr.status === 419 && !hasRetriedCsrf) {
+                        $.getJSON("{{ route('distributor.csrf_token') }}")
+                            .done(function(tokenResp) {
+                                if (tokenResp && tokenResp.token) {
+                                    setActiveCsrfToken(tokenResp.token);
+                                    submitSaleRequest(replaceSerializedToken(payload, tokenResp.token), true);
+                                } else {
+                                    $submitBtn.prop('disabled', false).html('<i class="fas fa-save me-2"></i> Save & Complete (F9)');
+                                    Swal.fire({
+                                        icon: 'warning',
+                                        title: 'Session Expired',
+                                        text: 'Your session expired. Please reload the page and try again.',
+                                        confirmButtonText: 'Reload Page'
+                                    }).then(() => window.location.reload());
+                                }
+                            })
+                            .fail(function() {
+                                $submitBtn.prop('disabled', false).html('<i class="fas fa-save me-2"></i> Save & Complete (F9)');
+                                Swal.fire({
+                                    icon: 'warning',
+                                    title: 'Session Expired',
+                                    text: 'Your session expired. Please reload the page and log in again.',
+                                    confirmButtonText: 'Reload Page'
+                                }).then(() => window.location.reload());
+                            });
+                        return;
                     }
 
-                    $('#saleSuccessModal').modal('show');
-                } else {
-                    Swal.fire({ icon: 'error', title: 'Sale Failed', text: resp.message || 'Error occurred.' });
+                    $submitBtn.prop('disabled', false).html('<i class="fas fa-save me-2"></i> Save & Complete (F9)');
+                    const err = xhr.status === 419
+                        ? 'Your session token expired. Please reload the page and try again.'
+                        : (xhr.responseJSON?.message || 'Error saving sale. Check quantities & inputs.');
+                    Swal.fire({ icon: 'error', title: 'Sale Error', text: err });
                 }
-            },
-            error: function(xhr) {
-                $submitBtn.prop('disabled', false).html('<i class="fas fa-save me-2"></i> Save & Complete (F9)');
-                const err = xhr.responseJSON?.message || 'Error saving sale. Check quantities & inputs.';
-                Swal.fire({ icon: 'error', title: 'Sale Error', text: err });
-            }
-        });
+            });
+        }
+
+        submitSaleRequest(formData, false);
     });
 
     // START NEW SALE BUTTON
@@ -3049,9 +3113,20 @@ $(document).ready(function() {
         reindexRows();
 
         @if(isset($sale))
-            $('#remarksInput').val(@json($sale->reference ?? ''));
-            $('#extraDiscountInput').val({{ (float)($sale->total_extradiscount ?? 0) }});
-            $('#paymentMethodsContainer .pm-amount-input').first().val({{ (float)($sale->cash ?? 0) }});
+            $('#remarksInput').val(@json($sale->notes ?? $sale->reference ?? ''));
+            $('#saleDateInput').val(@json($sale->sale_date ? \Carbon\Carbon::parse($sale->sale_date)->format('Y-m-d') : date('Y-m-d')));
+            @if($sale->account_id)
+                $('#paymentMethodsContainer .pm-account-select').first().val('{{ $sale->account_id }}');
+            @endif
+            $('#paymentMethodsContainer .pm-amount-input').first().data('user-edited', true).val('{{ number_format((float)($sale->paid_amount ?? 0), 2, '.', '') }}');
+            if (window.IS_EDIT_MODE) {
+                $('#saleGridBody tr.ss-grid-row').each(function() {
+                    if ($(this).find('.row-product-id').val()) {
+                        $(this).find('.row-trade-offer').data('user-edited', true);
+                        $(this).find('.row-disc-val').data('user-edited', true);
+                    }
+                });
+            }
         @endif
     }
 
