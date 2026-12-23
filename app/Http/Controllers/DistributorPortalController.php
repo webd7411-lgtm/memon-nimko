@@ -1956,6 +1956,7 @@ class DistributorPortalController extends Controller
             ->get();
 
         $returnNo = DistributorSalesReturn::generateReturnNo();
+        $this->ensureDefaultPaymentAccounts($distributor);
         $accounts = Account::where('status', 1)
             ->where('distributor_id', $distributor->id)
             ->where(function($q) {
@@ -1967,7 +1968,12 @@ class DistributorPortalController extends Controller
                     })->where('name', 'not like', '%Claim%')
                       ->where('name', 'not like', '%Expense%');
                 })->orWhere('title', 'like', '%Cash%')
-                  ->orWhere('title', 'like', '%Bank%');
+                  ->orWhere('title', 'like', '%Bank%')
+                  ->orWhere('title', 'like', '%UBL%')
+                  ->orWhere('title', 'like', '%Jazz%')
+                  ->orWhere('title', 'like', '%Alfalah%')
+                  ->orWhere('title', 'like', '%Meezan%')
+                  ->orWhere('title', 'like', '%Habib%');
             })
             ->where('account_code', 'not like', '%CLAIM%')
             ->where('title', 'not like', '%Claim%')
@@ -2060,7 +2066,8 @@ class DistributorPortalController extends Controller
             $creditAdjusted = 0;
 
             if ($refundMode === 'cash') {
-                $refundAmount = min($totalReturnAmount, (float) ($request->refund_amount ?? $totalReturnAmount));
+                $rawRefund = $request->filled('refund_amount') ? (float) $request->refund_amount : $totalReturnAmount;
+                $refundAmount = min($totalReturnAmount, max(0, $rawRefund));
                 $creditAdjusted = max(0, $totalReturnAmount - $refundAmount);
             } else {
                 // credit adjustment directly reduces customer due
