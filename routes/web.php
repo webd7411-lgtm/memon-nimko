@@ -571,6 +571,7 @@ Route::middleware('auth')->group(function () {
         Route::put('/sales/{id}', [DistributorPortalController::class, 'updateSale'])->name('sales.update')->middleware('permission:Portal Secondary Sales|Portal Sales Create');
         Route::get('/sales/receipt/{id}', [DistributorPortalController::class, 'saleReceipt'])->name('sales.receipt')->middleware('permission:Portal Sales Print|Portal Secondary Sales');
         Route::get('/sales/invoice-a4/{id}', [DistributorPortalController::class, 'saleInvoiceA4'])->name('sales.invoice_a4')->middleware('permission:Portal Sales Print|Portal Secondary Sales');
+        Route::get('/sales/invoice-a4-half/{id}', [DistributorPortalController::class, 'saleInvoiceA4Half'])->name('sales.invoice_a4_half')->middleware('permission:Portal Sales Print|Portal Secondary Sales');
 
         // Customer Sales Returns (Retailer Returns)
         Route::get('/returns', [DistributorPortalController::class, 'salesReturnsList'])->name('returns.index')->middleware('permission:Portal Sales Returns');

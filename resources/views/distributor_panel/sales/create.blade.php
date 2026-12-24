@@ -1139,6 +1139,7 @@
         <input type="hidden" name="discount" id="inputDiscount" value="0">
         <input type="hidden" name="total_net" id="inputTotalNet" value="0">
         <input type="hidden" name="paid_amount" id="inputPaidAmount" value="0">
+        <input type="hidden" name="payment_type" id="inputPaymentType" value="">
         <input type="hidden" name="cash" id="inputCash" value="0">
         <input type="hidden" name="card" id="inputCard" value="0">
         <input type="hidden" name="card_account_id" id="inputCardAccountId" value="">
@@ -1414,6 +1415,7 @@
                                 <option value="{{ $cashAccount ? $cashAccount->id : 'cash' }}" selected>
                                     {{ $cashAccount ? $cashAccount->title : 'Cash in hand' }}
                                 </option>
+                                <option value="credit">Credit Bill (Udhar)</option>
                                 @if($otherAccounts->count() > 0)
                                     <optgroup label="Bank & Online Accounts">
                                         @foreach($otherAccounts as $acc)
@@ -1462,6 +1464,17 @@
             </div>
             <form id="quickCustomerForm">
                 <div class="modal-body p-4">
+                    @if(Auth::user()->usertype !== 'order_booker')
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">Order Booker <span class="text-muted fw-normal">(Optional)</span></label>
+                        <select name="booker_user_id" class="form-select">
+                            <option value="">-- Select Order Booker (Optional) --</option>
+                            @foreach($orderBookers ?? [] as $booker)
+                                <option value="{{ $booker->id }}">{{ $booker->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    @endif
                     <div class="mb-3">
                         <label class="form-label fw-bold small">Shop Name <span class="text-danger">*</span></label>
                         <input type="text" name="shop_name" class="form-control" required placeholder="e.g. Al-Madina Super Store">
@@ -1583,6 +1596,9 @@
             <div class="d-flex flex-column gap-2">
                 <a href="#" target="_blank" id="btnReceiptPrint" class="btn btn-success fw-bold py-2">
                     <i class="fas fa-receipt me-1"></i> Print Thermal Receipt (80mm)
+                </a>
+                <a href="#" target="_blank" id="btnInvoiceHalfPrint" class="btn btn-outline-success fw-bold py-2">
+                    <i class="fas fa-file-alt me-1"></i> Print A4 Half Page
                 </a>
                 <a href="#" target="_blank" id="btnInvoicePrint" class="btn btn-outline-primary fw-bold py-2">
                     <i class="fas fa-print me-1"></i> Print A4 Invoice
@@ -2080,9 +2096,13 @@ $(document).ready(function() {
         $('#inputTotalItems').val(itemCount);
         $('#inputTotalPieces').val(totalQty);
 
-        // Auto-update first payment input if untouched
-        const $firstPmInput = $('#paymentMethodsContainer .pm-amount-input').first();
-        if ($('#paymentMethodsContainer .ss-pm-row').length === 1 && ($firstPmInput.data('user-edited') !== true)) {
+        // Auto-update first payment input if untouched (skip if Credit Bill is selected)
+        const $firstPmRow = $('#paymentMethodsContainer .ss-pm-row').first();
+        const $firstPmInput = $firstPmRow.find('.pm-amount-input');
+        const firstPmType = $firstPmRow.find('.pm-account-select').val();
+        if ($('#paymentMethodsContainer .ss-pm-row').length === 1 && firstPmType === 'credit') {
+            $firstPmInput.val('0.00');
+        } else if ($('#paymentMethodsContainer .ss-pm-row').length === 1 && ($firstPmInput.data('user-edited') !== true)) {
             $firstPmInput.val(netTotal.toFixed(2));
         }
 
@@ -2097,10 +2117,18 @@ $(document).ready(function() {
         let cashPaid = 0;
         let cardPaid = 0;
         let cardAccId = '';
+        let hasCreditRow = false;
 
         $('#paymentMethodsContainer .ss-pm-row').each(function() {
             const accType = $(this).find('.pm-account-select').val();
-            const amt = parseFloat($(this).find('.pm-amount-input').val()) || 0;
+            const $amtInput = $(this).find('.pm-amount-input');
+            if (accType === 'credit') {
+                hasCreditRow = true;
+                $amtInput.val('0.00').prop('readonly', true).css('background-color', '#f1f5f9');
+                return;
+            }
+            $amtInput.prop('readonly', false).css('background-color', '');
+            const amt = parseFloat($amtInput.val()) || 0;
             totalPaid += amt;
 
             if (accType === 'cash') {
@@ -2110,6 +2138,9 @@ $(document).ready(function() {
                 cardAccId = accType;
             }
         });
+
+        // Set explicit payment_type='credit' when Credit Bill is active with zero paid
+        $('#inputPaymentType').val((hasCreditRow && totalPaid <= 0) ? 'credit' : '');
 
         $('#inputCash').val(cashPaid.toFixed(2));
         $('#inputCard').val(cardPaid.toFixed(2));
@@ -2132,8 +2163,21 @@ $(document).ready(function() {
     }
 
     $(document).on('input change', '.pm-amount-input, .pm-account-select', function() {
+        const $row = $(this).closest('.ss-pm-row');
         if ($(this).hasClass('pm-amount-input')) {
             $(this).data('user-edited', true);
+        } else if ($(this).hasClass('pm-account-select')) {
+            const val = $(this).val();
+            const $amtInput = $row.find('.pm-amount-input');
+            if (val === 'credit') {
+                $amtInput.val('0.00').prop('readonly', true).css('background-color', '#f1f5f9').data('user-edited', true);
+            } else if ($amtInput.prop('readonly')) {
+                $amtInput.prop('readonly', false).css('background-color', '').data('user-edited', false);
+                if ($('#paymentMethodsContainer .ss-pm-row').length === 1) {
+                    const netTotal = parseFloat($('#inputTotalNet').val()) || 0;
+                    $amtInput.val(netTotal.toFixed(2));
+                }
+            }
         }
         recalculatePayments();
     });
@@ -2202,12 +2246,62 @@ $(document).ready(function() {
         const cleanBar = String(barcode).trim();
         if (!cleanBar) return;
 
-        // ⚡ INSTANT 0ms FAST-PATH: Match barcode in local in-memory catalog first!
+        // ⚡ INSTANT 0ms FAST-PATH: Match barcode, item code, or product name in local in-memory catalog!
         if (window.POS_CATALOG && window.POS_CATALOG.length) {
-            const localMatch = window.POS_CATALOG.find(p => 
-                String(p.barcode || '').trim() === cleanBar || 
-                String(p.item_code || '').trim() === cleanBar
+            const lowerBar = cleanBar.toLowerCase();
+
+            // 1. Exact barcode / item code match (case-insensitive)
+            let localMatch = window.POS_CATALOG.find(p =>
+                String(p.barcode || '').trim().toLowerCase() === lowerBar ||
+                String(p.item_code || '').trim().toLowerCase() === lowerBar
             );
+
+            // 2. Exact product name match (case-insensitive)
+            if (!localMatch) {
+                const exactNameMatches = window.POS_CATALOG.filter(p =>
+                    String(p.base_name || '').trim().toLowerCase() === lowerBar ||
+                    String(p.item_name || '').trim().toLowerCase() === lowerBar
+                );
+                if (exactNameMatches.length === 1) {
+                    localMatch = exactNameMatches[0];
+                } else if (exactNameMatches.length > 1) {
+                    $barcodeInput.val('');
+                    $clearBarcodeBtn.hide();
+                    let $targetRow = $('#saleGridBody tr.ss-grid-row').filter(function() {
+                        return !$(this).find('.row-product-id').val();
+                    }).first();
+                    if (!$targetRow.length) {
+                        $('#btnAddGridRow').trigger('click');
+                        $targetRow = $('#saleGridBody tr.ss-grid-row').last();
+                    }
+                    $targetRow.find('.row-product-search').val(cleanBar).focus().trigger('input');
+                    return;
+                }
+            }
+
+            // 3. Partial name / code match
+            if (!localMatch) {
+                const partialMatches = window.POS_CATALOG.filter(p =>
+                    String(p.item_name || '').toLowerCase().includes(lowerBar) ||
+                    String(p.base_name || '').toLowerCase().includes(lowerBar) ||
+                    String(p.item_code || '').toLowerCase().includes(lowerBar)
+                );
+                if (partialMatches.length === 1) {
+                    localMatch = partialMatches[0];
+                } else if (partialMatches.length > 1) {
+                    $barcodeInput.val('');
+                    $clearBarcodeBtn.hide();
+                    let $targetRow = $('#saleGridBody tr.ss-grid-row').filter(function() {
+                        return !$(this).find('.row-product-id').val();
+                    }).first();
+                    if (!$targetRow.length) {
+                        $('#btnAddGridRow').trigger('click');
+                        $targetRow = $('#saleGridBody tr.ss-grid-row').last();
+                    }
+                    $targetRow.find('.row-product-search').val(cleanBar).focus().trigger('input');
+                    return;
+                }
+            }
 
             if (localMatch) {
                 $barcodeInput.val('').focus();
@@ -2993,6 +3087,7 @@ $(document).ready(function() {
                         $('#successModalChange').text(`Rs. ${change}`);
 
                         $('#btnReceiptPrint').attr('href', resp.receipt_url || '#');
+                        $('#btnInvoiceHalfPrint').attr('href', resp.invoice_a4_half_url || '#');
                         $('#btnInvoicePrint').attr('href', resp.invoice_a4_url || resp.invoice_url || '#');
 
                         if (resp.is_distributor) {
@@ -3069,6 +3164,7 @@ $(document).ready(function() {
             <div class="ss-pm-row" data-index="0">
                 <select class="ss-pm-select pm-account-select" name="payment_account[]">
                     <option value="cash" selected>Cash in hand</option>
+                    <option value="credit">Credit Bill (Udhar)</option>
                     @foreach($bankAccounts as $acc)
                         <option value="{{ $acc->id }}">{{ $acc->title }}</option>
                     @endforeach
@@ -3115,10 +3211,15 @@ $(document).ready(function() {
         @if(isset($sale))
             $('#remarksInput').val(@json($sale->notes ?? $sale->reference ?? ''));
             $('#saleDateInput').val(@json($sale->sale_date ? \Carbon\Carbon::parse($sale->sale_date)->format('Y-m-d') : date('Y-m-d')));
-            @if($sale->account_id)
-                $('#paymentMethodsContainer .pm-account-select').first().val('{{ $sale->account_id }}');
+            @if($sale->payment_type === 'credit' && (float)($sale->paid_amount ?? 0) <= 0)
+                $('#paymentMethodsContainer .pm-account-select').first().val('credit');
+                $('#paymentMethodsContainer .pm-amount-input').first().data('user-edited', true).val('0.00').prop('readonly', true).css('background-color', '#f1f5f9');
+            @else
+                @if($sale->account_id)
+                    $('#paymentMethodsContainer .pm-account-select').first().val('{{ $sale->account_id }}');
+                @endif
+                $('#paymentMethodsContainer .pm-amount-input').first().data('user-edited', true).val('{{ number_format((float)($sale->paid_amount ?? 0), 2, '.', '') }}');
             @endif
-            $('#paymentMethodsContainer .pm-amount-input').first().data('user-edited', true).val('{{ number_format((float)($sale->paid_amount ?? 0), 2, '.', '') }}');
             if (window.IS_EDIT_MODE) {
                 $('#saleGridBody tr.ss-grid-row').each(function() {
                     if ($(this).find('.row-product-id').val()) {

@@ -280,6 +280,9 @@
                                 <a href="{{ route('distributor.sales.receipt', $sale->id) }}" target="_blank" class="btn btn-outline-secondary" title="Thermal POS Slip">
                                     <i class="fas fa-receipt"></i>
                                 </a>
+                                <a href="{{ route('distributor.sales.invoice_a4_half', $sale->id) }}" target="_blank" class="btn btn-outline-success" title="A4 Half Page Invoice">
+                                    <i class="fas fa-file-alt"></i>
+                                </a>
                                 <a href="{{ route('distributor.sales.invoice_a4', $sale->id) }}" target="_blank" class="btn btn-outline-primary" title="A4 Commercial Invoice">
                                     <i class="fas fa-print"></i>
                                 </a>

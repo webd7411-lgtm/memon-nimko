@@ -731,7 +731,7 @@ class DistributorPortalController extends Controller
         $distributor = $this->getDistributor();
 
         $request->validate([
-            'booker_user_id'    => Auth::user()->usertype === 'order_booker' ? 'nullable' : 'required|exists:users,id',
+            'booker_user_id'    => 'nullable|exists:users,id',
             'shop_name'         => 'required|string|max:255',
             'owner_name'        => 'nullable|string|max:255',
             'phone'             => 'nullable|string|max:20',
@@ -1277,6 +1277,7 @@ class DistributorPortalController extends Controller
                     'receipt_url' => route('distributor.sales.receipt', $sale->id),
                     'invoice_url' => route('distributor.sales.receipt', $sale->id),
                     'invoice_a4_url' => route('distributor.sales.invoice_a4', $sale->id),
+                    'invoice_a4_half_url' => route('distributor.sales.invoice_a4_half', $sale->id),
                 ]);
             }
 
@@ -1754,6 +1755,7 @@ class DistributorPortalController extends Controller
                     'receipt_url'    => route('distributor.sales.receipt', $sale->id),
                     'invoice_url'    => route('distributor.sales.receipt', $sale->id),
                     'invoice_a4_url' => route('distributor.sales.invoice_a4', $sale->id),
+                    'invoice_a4_half_url' => route('distributor.sales.invoice_a4_half', $sale->id),
                 ]);
             }
 
@@ -1797,6 +1799,19 @@ class DistributorPortalController extends Controller
             ->findOrFail($id);
 
         return view('distributor_panel.sales.sale_invoice_a4', compact('distributor', 'sale'));
+    }
+
+    /**
+     * Printable A4 Half Page invoice for distributor sale.
+     */
+    public function saleInvoiceA4Half($id)
+    {
+        $distributor = $this->getDistributor();
+        $sale = DistributorSale::with(['customer', 'items.product.unit', 'items.variant', 'booker'])
+            ->where('distributor_id', $distributor->id)
+            ->findOrFail($id);
+
+        return view('distributor_panel.sales.sale_invoice_a4_half', compact('distributor', 'sale'));
     }
 
     /**
