@@ -1602,16 +1602,6 @@
                                             @endforeach
                                         </optgroup>
                                     @endif
-
-                                    @if(isset($distributorCustomers) && $distributorCustomers->count() > 0)
-                                        <optgroup label="🏪 MARKET / RETAIL SHOPS">
-                                            @foreach($distributorCustomers as $dc)
-                                                <option value="dc_{{ $dc->id }}" data-type="distributor_customer" {{ (isset($sale) && $sale->customer === "dc_" . $dc->id) ? "selected" : "" }} data-phone="{{ $dc->phone }}" data-balance="{{ (float)$dc->current_balance }}" data-approved-discount="{{ (float)$dc->effective_discount }}" data-to-buy="{{ (float)$dc->effective_trade_offer_buy_qty }}" data-to-free="{{ (float)$dc->effective_trade_offer_free_qty }}" data-tier="{{ $dc->tier?->name ?? 'Standard Retailer' }}" data-scheme-label="{{ $dc->scheme_label }}">
-                                                    🏪 {{ $dc->shop_name }} ({{ $dc->owner_name }}) {{ $dc->area ? '- ' . $dc->area : '' }}
-                                                </option>
-                                            @endforeach
-                                        </optgroup>
-                                    @endif
                                 </select>
                             </div>
                             <button type="button" id="btnQuickNewCust" class="ss-plus-cust-btn" data-bs-toggle="modal" data-bs-target="#newCustomerModal" title="Add New Credit Customer" style="{{ $isWalkinInitial ? 'display:none;' : '' }}">

@@ -611,10 +611,8 @@ class SaleController extends Controller
         // 🔹 Fetch Sales Officers (Field Order Bookers)
         $salesOfficers = \App\Models\SalesOfficer::orderBy('name')->get();
 
-        // 🔹 Fetch Market Retail Customers (distributor_customers)
-        $distributorCustomers = \App\Models\DistributorCustomer::with('tier')->where('status', 'active')
-            ->orderBy('shop_name')
-            ->get();
+        // Keep Main ERP sale screen strictly isolated from distributor retail customers
+        $distributorCustomers = collect();
 
         $categories = \App\Models\Category::with(['products' => function($q) use ($branchId) {
             $q->whereNull('distributor_id')
@@ -3948,10 +3946,8 @@ class SaleController extends Controller
         // 4. Fetch Sales Officers
         $salesOfficers = \App\Models\SalesOfficer::orderBy('name')->get();
 
-        // 5. Fetch Market Retail Customers
-        $distributorCustomers = \App\Models\DistributorCustomer::with('tier')->where('status', 'active')
-            ->orderBy('shop_name')
-            ->get();
+        // Keep Main ERP edit sale screen strictly isolated from distributor retail customers
+        $distributorCustomers = collect();
 
         // 6. Categories for quick panel
         $categories = \App\Models\Category::with(['products' => function($q) use ($branchId) {
