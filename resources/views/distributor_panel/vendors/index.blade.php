@@ -214,10 +214,32 @@
                     <label class="form-label fw-semibold small">Email</label>
                     <input type="email" name="email" id="edit_v_email" class="form-control">
                 </div>
+                @php
+                    $vUser = Auth::user();
+                    $canEditOpeningBalance = false;
+                    if ($vUser) {
+                        try {
+                            $canEditOpeningBalance = ($vUser->email === 'admin@admin.com') || ($vUser->usertype === 'admin') || (method_exists($vUser, 'hasRole') && $vUser->hasRole(['Super Admin', 'super-admin']));
+                        } catch (\Throwable $e) {
+                            $canEditOpeningBalance = ($vUser->email === 'admin@admin.com') || ($vUser->usertype === 'admin');
+                        }
+                    }
+                @endphp
                 <div class="mb-3">
-                    <label class="form-label fw-semibold small">Opening Balance (Rs.)</label>
-                    <input type="number" step="0.01" min="0" name="opening_balance" id="edit_v_opening_balance" class="form-control" placeholder="0.00">
-                    <div class="form-text small">Changing opening balance adjusts the vendor's current payable balance automatically.</div>
+                    <label class="form-label fw-semibold small">
+                        Opening Balance (Rs.)
+                        @if(!$canEditOpeningBalance)
+                            <span class="badge bg-secondary-subtle text-secondary ms-1">Admin Only</span>
+                        @endif
+                    </label>
+                    <input type="number" step="0.01" min="0" name="opening_balance" id="edit_v_opening_balance" class="form-control {{ !$canEditOpeningBalance ? 'bg-light' : '' }}" placeholder="0.00" {{ !$canEditOpeningBalance ? 'readonly' : '' }}>
+                    <div class="form-text small">
+                        @if($canEditOpeningBalance)
+                            Changing opening balance adjusts the vendor's current payable balance automatically.
+                        @else
+                            Only Admin can edit the opening balance.
+                        @endif
+                    </div>
                 </div>
                 <div class="mb-0">
                     <label class="form-label fw-semibold small">Address</label>

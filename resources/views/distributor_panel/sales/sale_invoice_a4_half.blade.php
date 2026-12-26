@@ -238,18 +238,24 @@
                 color: #000 !important;
                 margin: 0 !important;
                 padding: 0 !important;
-                width: 148mm;
+                width: 100% !important;
             }
             .no-print {
                 display: none !important;
             }
             .invoice-half-portrait {
-                width: 148mm !important;
-                min-height: 208mm !important;
+                width: 100% !important;
+                max-width: 100% !important;
+                min-height: 0 !important;
                 margin: 0 !important;
-                padding: 4mm 5mm 5mm !important;
+                padding: 1mm 6mm 4mm !important;
                 border: none !important;
                 box-shadow: none !important;
+                display: block !important;
+            }
+            .sig-footer {
+                margin-top: 18mm !important;
+                padding-top: 0 !important;
             }
             .table-bill th,
             .table-bill tfoot td,

@@ -3892,7 +3892,15 @@ class DistributorPortalController extends Controller
             'opening_balance' => 'nullable|numeric|min:0',
         ]);
 
-        $hasOpeningInput = $request->has('opening_balance');
+        $user = Auth::user();
+        $isAdmin = false;
+        try {
+            $isAdmin = ($user->email === 'admin@admin.com') || ($user->usertype === 'admin') || (method_exists($user, 'hasRole') && $user->hasRole(['Super Admin', 'super-admin']));
+        } catch (\Throwable $e) {
+            $isAdmin = ($user->email === 'admin@admin.com') || ($user->usertype === 'admin');
+        }
+
+        $hasOpeningInput = $isAdmin && $request->has('opening_balance');
         $oldOpening = round((float) $vendor->opening_balance, 2);
         $newOpening = $hasOpeningInput ? round((float) ($validated['opening_balance'] ?? 0), 2) : $oldOpening;
         $openingDelta = round($newOpening - $oldOpening, 2);
