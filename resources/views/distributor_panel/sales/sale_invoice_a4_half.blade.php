@@ -230,8 +230,8 @@
 
         @media print {
             @page {
-                size: 148mm 210mm;
-                margin: 0;
+                size: A4 portrait;
+                margin: 5mm 8mm;
             }
             html, body {
                 background: #fff !important;
@@ -246,16 +246,17 @@
             .invoice-half-portrait {
                 width: 100% !important;
                 max-width: 100% !important;
-                min-height: 0 !important;
+                min-height: 283mm !important;
                 margin: 0 !important;
-                padding: 1mm 6mm 4mm !important;
+                padding: 0 !important;
                 border: none !important;
                 box-shadow: none !important;
-                display: block !important;
+                display: flex !important;
+                flex-direction: column !important;
             }
             .sig-footer {
-                margin-top: 18mm !important;
-                padding-top: 0 !important;
+                margin-top: auto !important;
+                padding-top: 10mm !important;
             }
             .table-bill th,
             .table-bill tfoot td,
