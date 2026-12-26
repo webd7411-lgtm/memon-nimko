@@ -3883,24 +3883,95 @@ class DistributorPortalController extends Controller
         $vendor = DistributorVendor::where('distributor_id', $distributor->id)->findOrFail($id);
 
         $validated = $request->validate([
-            'name'         => 'required|string|max:191',
-            'company_name' => 'nullable|string|max:191',
-            'phone'        => 'nullable|string|max:50',
-            'email'        => 'nullable|email|max:191',
-            'address'      => 'nullable|string|max:1000',
-            'status'       => 'nullable|in:active,inactive',
+            'name'            => 'required|string|max:191',
+            'company_name'    => 'nullable|string|max:191',
+            'phone'           => 'nullable|string|max:50',
+            'email'           => 'nullable|email|max:191',
+            'address'         => 'nullable|string|max:1000',
+            'status'          => 'nullable|in:active,inactive',
+            'opening_balance' => 'nullable|numeric|min:0',
         ]);
 
-        $vendor->update([
-            'name'         => $validated['name'],
-            'company_name' => $validated['company_name'] ?? null,
-            'phone'        => $validated['phone'] ?? null,
-            'email'        => $validated['email'] ?? null,
-            'address'      => $validated['address'] ?? null,
-            'status'       => $validated['status'] ?? $vendor->status,
-        ]);
+        $hasOpeningInput = $request->has('opening_balance');
+        $oldOpening = round((float) $vendor->opening_balance, 2);
+        $newOpening = $hasOpeningInput ? round((float) ($validated['opening_balance'] ?? 0), 2) : $oldOpening;
+        $openingDelta = round($newOpening - $oldOpening, 2);
 
-        return back()->with('success', "Vendor '{$vendor->name}' updated successfully.");
+        DB::beginTransaction();
+        try {
+            $updateData = [
+                'name'         => $validated['name'],
+                'company_name' => $validated['company_name'] ?? null,
+                'phone'        => $validated['phone'] ?? null,
+                'email'        => $validated['email'] ?? null,
+                'address'      => $validated['address'] ?? null,
+                'status'       => $validated['status'] ?? $vendor->status,
+            ];
+
+            if ($hasOpeningInput) {
+                $updateData['opening_balance'] = $newOpening;
+                $updateData['current_balance'] = round((float) $vendor->current_balance + $openingDelta, 2);
+            }
+
+            $vendor->update($updateData);
+
+            if ($hasOpeningInput && abs($openingDelta) > 0.001) {
+                $openingLedger = DistributorVendorLedger::where('distributor_id', $distributor->id)
+                    ->where('distributor_vendor_id', $vendor->id)
+                    ->where('type', 'opening')
+                    ->first();
+
+                if ($openingLedger) {
+                    if ($newOpening > 0) {
+                        $openingLedger->update([
+                            'credit'  => $newOpening,
+                            'debit'   => 0,
+                            'balance' => $newOpening,
+                        ]);
+                    } else {
+                        $openingLedger->delete();
+                    }
+                } elseif ($newOpening > 0) {
+                    $firstLedgerDate = DistributorVendorLedger::where('distributor_id', $distributor->id)
+                        ->where('distributor_vendor_id', $vendor->id)
+                        ->min('date');
+                    DistributorVendorLedger::create([
+                        'distributor_id'        => $distributor->id,
+                        'distributor_vendor_id' => $vendor->id,
+                        'date'                  => $firstLedgerDate ?: now()->toDateString(),
+                        'type'                  => 'opening',
+                        'reference_no'          => 'OPEN-' . $vendor->id,
+                        'description'           => 'Opening payable balance',
+                        'debit'                 => 0,
+                        'credit'                => $newOpening,
+                        'balance'               => $newOpening,
+                        'created_by'            => Auth::id(),
+                    ]);
+                }
+
+                // Recalculate running balances across vendor ledger entries
+                $entries = DistributorVendorLedger::where('distributor_id', $distributor->id)
+                    ->where('distributor_vendor_id', $vendor->id)
+                    ->orderBy('date', 'asc')
+                    ->orderByRaw("CASE WHEN type = 'opening' THEN 0 ELSE 1 END")
+                    ->orderBy('id', 'asc')
+                    ->get();
+
+                $running = 0;
+                foreach ($entries as $entry) {
+                    $running = round($running + (float) $entry->credit - (float) $entry->debit, 2);
+                    if (abs((float) $entry->balance - $running) > 0.001) {
+                        $entry->update(['balance' => $running]);
+                    }
+                }
+            }
+
+            DB::commit();
+            return back()->with('success', "Vendor '{$vendor->name}' updated successfully.");
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->withInput()->with('error', 'Error updating vendor: ' . $e->getMessage());
+        }
     }
 
     /**

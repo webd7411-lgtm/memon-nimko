@@ -214,6 +214,11 @@
                     <label class="form-label fw-semibold small">Email</label>
                     <input type="email" name="email" id="edit_v_email" class="form-control">
                 </div>
+                <div class="mb-3">
+                    <label class="form-label fw-semibold small">Opening Balance (Rs.)</label>
+                    <input type="number" step="0.01" min="0" name="opening_balance" id="edit_v_opening_balance" class="form-control" placeholder="0.00">
+                    <div class="form-text small">Changing opening balance adjusts the vendor's current payable balance automatically.</div>
+                </div>
                 <div class="mb-0">
                     <label class="form-label fw-semibold small">Address</label>
                     <textarea name="address" id="edit_v_address" class="form-control" rows="2"></textarea>
@@ -292,6 +297,7 @@ function openEditModal(vendor) {
     document.getElementById('edit_v_email').value = vendor.email || '';
     document.getElementById('edit_v_address').value = vendor.address || '';
     document.getElementById('edit_v_status').value = vendor.status || 'active';
+    document.getElementById('edit_v_opening_balance').value = parseFloat(vendor.opening_balance || 0).toFixed(2);
     new bootstrap.Modal(document.getElementById('editVendorModal')).show();
 }
 
