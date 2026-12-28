@@ -34,7 +34,7 @@
 
         /* Top Header — compact reference style */
         .bill-top-bar {
-            border-bottom: 1.5px solid #334155;
+            border-bottom: 1.5px solid #000;
             padding-bottom: 4px;
             margin-bottom: 4px;
         }
@@ -45,7 +45,7 @@
         .bill-brand {
             font-size: 20px;
             font-weight: 800;
-            color: #0f766e;
+            color: #dc2626;
             letter-spacing: 0.3px;
             line-height: 1.1;
             margin: 0;
@@ -53,8 +53,8 @@
         .bill-type {
             font-size: 9px;
             font-weight: 700;
-            letter-spacing: 2.5px;
-            color: #475569;
+            letter-spacing: 3px;
+            color: #15803d;
             text-transform: uppercase;
             margin-top: 1px;
         }
@@ -137,33 +137,33 @@
             margin: 0;
         }
         .table-bill th {
-            background: #e2e8f0;
+            background: #e5e7eb;
             color: #000;
             font-size: 9.5px;
             font-weight: 700;
             padding: 2px 3px;
-            border: 1px solid #64748b;
+            border: 1px solid #9ca3af;
             white-space: nowrap;
         }
         .table-bill td {
             padding: 1.5px 3px;
             font-size: 9.5px;
             line-height: 1.15;
-            border: 1px solid #94a3b8;
+            border: 1px solid #d1d5db;
             vertical-align: middle;
             overflow: hidden;
             word-wrap: break-word;
             color: #000;
         }
         .table-bill tbody tr:nth-child(even) {
-            background-color: #f8fafc;
+            background-color: #f3f4f6;
         }
         .table-bill tfoot td {
-            background: #e2e8f0;
+            background: #e5e7eb;
             font-weight: 700;
             font-size: 10px;
             padding: 2px 3px;
-            border: 1px solid #64748b;
+            border: 1px solid #9ca3af;
         }
 
         /* Extra-compact mode when bill has more than 30 items */
@@ -285,12 +285,12 @@
             .table-bill th,
             .table-bill tfoot td,
             .totals-box tr.row-highlight td.val {
-                background: #e2e8f0 !important;
+                background: #e5e7eb !important;
                 -webkit-print-color-adjust: exact !important;
                 print-color-adjust: exact !important;
             }
             .table-bill tbody tr:nth-child(even) {
-                background: #f8fafc !important;
+                background: #f3f4f6 !important;
                 -webkit-print-color-adjust: exact !important;
                 print-color-adjust: exact !important;
             }
