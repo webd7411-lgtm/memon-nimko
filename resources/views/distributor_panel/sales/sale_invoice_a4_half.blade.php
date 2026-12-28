@@ -252,7 +252,7 @@
 
         @media print {
             @page {
-                size: A5 portrait; /* 148mm x 210mm */
+                size: 210mm 148mm; /* A5 Landscape sheet fed wide into Epson L3250 */
                 margin: 0;
             }
             html, body {
@@ -260,27 +260,34 @@
                 color: #000 !important;
                 margin: 0 !important;
                 padding: 0 !important;
-                width: 148mm !important;
-                height: auto !important;
+                width: 210mm !important;
+                height: 148mm !important;
+                overflow: hidden !important;
             }
             .no-print {
                 display: none !important;
             }
             .invoice-half-portrait {
+                position: fixed !important;
+                top: 0 !important;
+                left: 0 !important;
                 width: 148mm !important;
                 max-width: 148mm !important;
-                min-height: 208mm !important;
+                height: 210mm !important;
+                min-height: 210mm !important;
                 margin: 0 !important;
-                padding: 4mm 5mm 5mm !important;
+                padding: 3.5mm 4mm 4mm !important;
                 border: none !important;
                 box-shadow: none !important;
                 display: flex !important;
                 flex-direction: column !important;
+                transform-origin: top left !important;
+                transform: translateY(148mm) rotate(-90deg) !important;
                 box-sizing: border-box !important;
             }
             .sig-footer {
                 margin-top: auto !important;
-                padding-top: 6mm !important;
+                padding-top: 4mm !important;
             }
             .table-bill th,
             .table-bill tfoot td,
@@ -377,7 +384,7 @@
     </a>
     <div class="mt-2 small text-muted">
         <i class="fas fa-info-circle me-1"></i>
-        A5 Portrait Print: <strong>Paper: A5 (148 × 210 mm)</strong> &bull; <strong>Layout: Portrait</strong> &bull; <strong>Margins: None</strong> &bull; <strong>Scale: 100%</strong>
+        Epson L3250 A5 Print: <strong>Paper: A5</strong> &bull; <strong>Layout: Landscape</strong> &bull; <strong>Margins: None</strong> &bull; <strong>Scale: 100%</strong> (Header left edge, Footer right edge)
     </div>
 </div>
 
@@ -422,14 +429,14 @@
     <table class="table-bill">
         <thead>
             <tr>
-                <th style="width: 15%;" class="text-center">Code</th>
-                <th style="width: {{ $hasAnyDiscount ? '36%' : '44%' }};">Item</th>
-                <th style="width: 10%;" class="text-center">Qty</th>
+                <th style="width: 12%;" class="text-center">Code</th>
+                <th style="width: {{ $hasAnyDiscount ? '40%' : '48%' }};">Item</th>
+                <th style="width: 9%;" class="text-center">Qty</th>
                 <th style="width: 13%;" class="text-end">Rate</th>
                 @if($hasAnyDiscount)
-                    <th style="width: 11%;" class="text-end">Disc</th>
+                    <th style="width: 10%;" class="text-end">Disc</th>
                 @endif
-                <th style="width: {{ $hasAnyDiscount ? '15%' : '18%' }};" class="text-end">Amount</th>
+                <th style="width: {{ $hasAnyDiscount ? '16%' : '18%' }};" class="text-end">Amount</th>
             </tr>
         </thead>
         <tbody>
