@@ -228,10 +228,6 @@
         }
 
         @media print {
-            @page {
-                size: A4 portrait;
-                margin: 5mm 8mm;
-            }
             html, body {
                 background: #fff !important;
                 color: #000 !important;
@@ -269,7 +265,64 @@
                 -webkit-print-color-adjust: exact !important;
                 print-color-adjust: exact !important;
             }
+
+            /* A4 Half (A5 Landscape: 210mm x 148mm, 1 page ONLY, zero top/bottom padding) */
+            body.print-a4-half {
+                width: 210mm !important;
+                height: 148mm !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                overflow: hidden !important;
+            }
+            body.print-a4-half .invoice-half-portrait {
+                position: fixed !important;
+                top: 0 !important;
+                left: 0 !important;
+                width: 148mm !important;
+                max-width: 148mm !important;
+                height: 210mm !important;
+                min-height: 210mm !important;
+                margin: 0 !important;
+                padding: 3mm 4mm 3mm !important;
+                border: none !important;
+                transform-origin: top left !important;
+                transform: translateY(148mm) rotate(-90deg) !important;
+                box-sizing: border-box !important;
+                page-break-after: avoid !important;
+                break-inside: avoid !important;
+            }
+            body.print-a4-half .bill-top-bar {
+                margin-top: 0 !important;
+                padding-top: 0 !important;
+            }
+            body.print-a4-half .sig-footer {
+                margin-top: auto !important;
+                margin-bottom: 0 !important;
+                padding-top: 0 !important;
+                padding-bottom: 0 !important;
+            }
+            body.print-a4-half .table-bill th {
+                font-size: 9.5px !important;
+                padding: 2px 3px !important;
+            }
+            body.print-a4-half .table-bill td {
+                font-size: 9.5px !important;
+                padding: 1.5px 3px !important;
+                line-height: 1.15 !important;
+            }
+            body.print-a4-half .table-bill tfoot td {
+                font-size: 10px !important;
+                padding: 2px 3px !important;
+            }
+            body.print-a4-half .invoice-half-portrait.extra-compact .table-bill td {
+                font-size: 8.5px !important;
+                padding: 1px 2.5px !important;
+                line-height: 1.08 !important;
+            }
         }
+    </style>
+    <style id="dynamicPageRule">
+        @page { size: A4 portrait; margin: 5mm 8mm; }
     </style>
 </head>
 <body>
@@ -316,8 +369,11 @@
 
 <!-- Top Action Bar (Screen Only) -->
 <div class="container no-print py-3 text-center">
-    <button onclick="window.print()" class="btn btn-dark rounded-pill px-4 me-2 shadow-sm fw-bold">
+    <button type="button" onclick="printA4Full()" class="btn btn-dark rounded-pill px-4 me-2 shadow-sm fw-bold">
         <i class="fas fa-print me-1"></i> Print Invoice (A4)
+    </button>
+    <button type="button" onclick="printA4Half()" class="btn btn-success rounded-pill px-4 me-2 shadow-sm fw-bold">
+        <i class="fas fa-file-alt me-1"></i> Print A4 Half (A5)
     </button>
     <a href="{{ $returnTo }}" class="btn btn-outline-primary rounded-pill px-4 me-2 shadow-sm">
         <i class="fas fa-arrow-left me-1"></i> Back to Sale Screen
@@ -325,15 +381,19 @@
     <button onclick="window.close()" class="btn btn-outline-secondary rounded-pill px-3 shadow-sm">
         Close
     </button>
+    <div class="mt-2 small text-muted">
+        <i class="fas fa-info-circle me-1"></i>
+        <strong>A4 Half (Epson L3250):</strong> Paper <strong>A5</strong> &bull; Layout <strong>Landscape</strong> &bull; Margins <strong>None</strong> &bull; Scale <strong>100%</strong> (Preview sideways dikhta hai, printer se seedha niklega)
+    </div>
 </div>
 
-<div class="invoice-half-portrait">
+<div class="invoice-half-portrait {{ count($saleItems ?? []) > 30 ? 'extra-compact' : '' }}">
     <!-- Top Header: Brand + Address + Phone Centered, Date/Time/Big Invoice # Right -->
     <div class="bill-top-bar">
         <div class="bill-brand-col">
             <h1 class="bill-brand">{{ $shopTitle }}</h1>
             <div class="bill-type">
-                COMMERCIAL INVOICE @if($branchAddress) &bull; {{ $branchAddress }} @endif
+                ESTIMATE @if($branchAddress) &bull; {{ $branchAddress }} @endif
             </div>
             @if($branchPhone)
             <div class="bill-phones">
@@ -480,11 +540,32 @@
 </div>
 
 <script>
+    function setPrintPageRule(css) {
+        const el = document.getElementById('dynamicPageRule');
+        if (el) el.textContent = css;
+    }
+
+    function printA4Full() {
+        document.body.classList.remove('print-a4-half');
+        setPrintPageRule('@page { size: A4 portrait; margin: 5mm 8mm; }');
+        setTimeout(() => window.print(), 60);
+    }
+
+    function printA4Half() {
+        document.body.classList.add('print-a4-half');
+        setPrintPageRule('@page { size: A5 landscape; margin: 0mm; }');
+        setTimeout(() => window.print(), 60);
+    }
+
     const urlParams = new URLSearchParams(window.location.search);
     if (urlParams.get('autoprint') === '1') {
         window.onload = function() {
             setTimeout(function() {
-                window.print();
+                if (urlParams.get('format') === 'half') {
+                    printA4Half();
+                } else {
+                    printA4Full();
+                }
             }, 350);
         };
     }

@@ -245,8 +245,8 @@
 
         @media print {
             @page {
-                size: 210mm 148mm; /* A5 Landscape sheet loaded horizontally in printer */
-                margin: 0;
+                size: A5 landscape;
+                margin: 0mm;
             }
             html, body {
                 background: #fff !important;
@@ -269,7 +269,7 @@
                 height: 210mm !important;
                 min-height: 210mm !important;
                 margin: 0 !important;
-                padding: 3mm 4mm 3.5mm !important;
+                padding: 3mm 4mm 3mm !important;
                 border: none !important;
                 box-shadow: none !important;
                 display: flex !important;
@@ -277,6 +277,18 @@
                 transform-origin: top left !important;
                 transform: translateY(148mm) rotate(-90deg) !important;
                 box-sizing: border-box !important;
+                page-break-after: avoid !important;
+                break-inside: avoid !important;
+            }
+            .bill-top-bar {
+                margin-top: 0 !important;
+                padding-top: 0 !important;
+            }
+            .sig-footer {
+                margin-top: auto !important;
+                margin-bottom: 0 !important;
+                padding-top: 0 !important;
+                padding-bottom: 0 !important;
             }
             .sig-footer {
                 margin-top: auto !important;
@@ -377,7 +389,7 @@
     </a>
     <div class="mt-2 small text-muted">
         <i class="fas fa-info-circle me-1"></i>
-        Epson L3250 Landscape-feed A5 Print: <strong>Paper: A5</strong> &bull; <strong>Layout: Landscape</strong> &bull; <strong>Margins: None</strong> &bull; <strong>Scale: 100%</strong> (Bill prints upright Portrait on the sheet)
+        <strong>A4 Half (Epson L3250):</strong> Paper <strong>A5</strong> &bull; Layout <strong>Landscape</strong> &bull; Margins <strong>None</strong> &bull; Scale <strong>100%</strong> (Preview sideways dikhta hai, printer se seedha niklega)
     </div>
 </div>
 
