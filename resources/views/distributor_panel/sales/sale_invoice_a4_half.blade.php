@@ -32,59 +32,66 @@
             flex-direction: column;
         }
 
-        /* Top Header: Brand + Phones CENTERED, Date/Time/Invoice # big on top-right */
+        /* Top Header — compact reference style */
         .bill-top-bar {
-            position: relative;
-            border-bottom: 1.5px solid #0f766e;
-            padding-bottom: 5px;
+            border-bottom: 1.5px solid #000;
+            padding-bottom: 4px;
             margin-bottom: 4px;
-            min-height: 54px;
         }
-        .bill-brand-col {
+        .bill-brand-row {
             text-align: center;
-            padding: 0 36mm 0 10mm;
+            margin-bottom: 3px;
         }
         .bill-brand {
             font-size: 20px;
             font-weight: 800;
-            color: #0f766e;
-            letter-spacing: 0.2px;
+            color: #dc2626;
+            letter-spacing: 0.3px;
             line-height: 1.1;
             margin: 0;
         }
         .bill-type {
-            font-size: 9.5px;
+            font-size: 9px;
             font-weight: 700;
-            letter-spacing: 1px;
-            color: #334155;
+            letter-spacing: 3px;
+            color: #15803d;
             text-transform: uppercase;
             margin-top: 1px;
         }
-        .bill-phones {
+        .bill-meta-grid {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            gap: 8px;
+            font-size: 9.5px;
+            line-height: 1.3;
+            color: #000;
+        }
+        .bill-meta-left {
+            flex: 1;
+        }
+        .bill-meta-left .bill-phones {
+            font-size: 10px;
+            font-weight: 700;
+            color: #000;
+        }
+        .bill-meta-left .bill-vno {
             font-size: 10.5px;
             font-weight: 700;
             color: #000;
-            margin-top: 2px;
-            line-height: 1.25;
+            margin-top: 1px;
+        }
+        .bill-meta-left .bill-vno span {
+            font-size: 12px;
+            font-weight: 900;
+            letter-spacing: 0.3px;
         }
         .bill-meta-right {
-            position: absolute;
-            top: 0;
-            right: 0;
             text-align: right;
-            line-height: 1.2;
             white-space: nowrap;
         }
-        .bill-inv-no {
-            font-size: 16px;
-            font-weight: 900;
-            color: #000;
-            letter-spacing: 0.3px;
-            line-height: 1.15;
-            margin-top: 2px;
-        }
         .bill-datetime {
-            font-size: 10px;
+            font-size: 9.5px;
             color: #000;
             font-weight: 600;
         }
@@ -96,7 +103,7 @@
 
         /* Customer + Address + Phone on ONE compact line */
         .customer-line {
-            font-size: 10.5px;
+            font-size: 10px;
             color: #000;
             padding: 2px 0 3px;
             border-bottom: 1px solid #94a3b8;
@@ -130,33 +137,33 @@
             margin: 0;
         }
         .table-bill th {
-            background: #e2e8f0;
+            background: #e5e7eb;
             color: #000;
             font-size: 9.5px;
             font-weight: 700;
             padding: 2px 3px;
-            border: 1px solid #64748b;
+            border: 1px solid #9ca3af;
             white-space: nowrap;
         }
         .table-bill td {
             padding: 1.5px 3px;
             font-size: 9.5px;
             line-height: 1.15;
-            border: 1px solid #94a3b8;
+            border: 1px solid #d1d5db;
             vertical-align: middle;
             overflow: hidden;
             word-wrap: break-word;
             color: #000;
         }
         .table-bill tbody tr:nth-child(even) {
-            background-color: #f8fafc;
+            background-color: #f3f4f6;
         }
         .table-bill tfoot td {
-            background: #e2e8f0;
+            background: #e5e7eb;
             font-weight: 700;
             font-size: 10px;
             padding: 2px 3px;
-            border: 1px solid #64748b;
+            border: 1px solid #9ca3af;
         }
 
         /* Extra-compact mode when bill has more than 30 items */
@@ -292,17 +299,17 @@
             }
             .sig-footer {
                 margin-top: auto !important;
-                padding-top: 3mm !important;
+                padding-top: 4mm !important;
             }
             .table-bill th,
             .table-bill tfoot td,
             .totals-box tr.row-highlight td.val {
-                background: #e2e8f0 !important;
+                background: #e5e7eb !important;
                 -webkit-print-color-adjust: exact !important;
                 print-color-adjust: exact !important;
             }
             .table-bill tbody tr:nth-child(even) {
-                background: #f8fafc !important;
+                background: #f3f4f6 !important;
                 -webkit-print-color-adjust: exact !important;
                 print-color-adjust: exact !important;
             }
@@ -394,22 +401,26 @@
 </div>
 
 <div class="invoice-half-portrait {{ $sale->items->count() > 30 ? 'extra-compact' : '' }}">
-    <!-- Compact Top Header -->
+    <!-- Compact Top Header (Reference Style) -->
     <div class="bill-top-bar">
-        <div class="bill-brand-col">
+        <div class="bill-brand-row">
             <h1 class="bill-brand">{{ $distributor->name }}</h1>
             <div class="bill-type">
-                INVOICE / ESTIMATE @if($distAddress) &bull; {{ $distAddress }} @endif
-            </div>
-            <div class="bill-phones">
-                <i class="fas fa-phone-alt me-1" style="font-size: 9px;"></i>0313-8729200 / 0300-9866100
+                ESTIMATE / INVOICE @if($distAddress) &bull; {{ $distAddress }} @endif
             </div>
         </div>
-        <div class="bill-meta-right">
-            <div class="bill-datetime">Date: {{ $invoiceDateTime->format('d-m-y') }}</div>
-            <div class="bill-datetime">Time: {{ $invoiceDateTime->format('h:i A') }}</div>
-            <div class="bill-inv-no">{{ $sale->invoice_no }}</div>
-            <div class="bill-submeta">{{ $paymentLabel }} &bull; {{ $bookerDisplayName ?: ($distributor->name ?? 'Admin') }}</div>
+        <div class="bill-meta-grid">
+            <div class="bill-meta-left">
+                <div class="bill-phones">
+                    <i class="fas fa-phone-alt me-1" style="font-size: 8.5px;"></i>0313-8729200 / 0300-9866100
+                </div>
+                <div class="bill-vno">V No: <span>{{ $sale->invoice_no }}</span></div>
+            </div>
+            <div class="bill-meta-right">
+                <div class="bill-datetime"><strong>Date:</strong> {{ $invoiceDateTime->format('d-m-y') }}</div>
+                <div class="bill-datetime"><strong>Time:</strong> {{ $invoiceDateTime->format('h:i A') }}</div>
+                <div class="bill-submeta">{{ $paymentLabel }} &bull; {{ $bookerDisplayName ?: ($distributor->name ?? 'Admin') }}</div>
+            </div>
         </div>
     </div>
 
@@ -430,14 +441,14 @@
     <table class="table-bill">
         <thead>
             <tr>
-                <th style="width: 15%;" class="text-center">Code</th>
-                <th style="width: {{ $hasAnyDiscount ? '36%' : '44%' }};">Item</th>
-                <th style="width: 10%;" class="text-center">Qty</th>
+                <th style="width: 12%;" class="text-center">Code</th>
+                <th style="width: {{ $hasAnyDiscount ? '40%' : '48%' }};">Item</th>
+                <th style="width: 9%;" class="text-center">Qty</th>
                 <th style="width: 13%;" class="text-end">Rate</th>
                 @if($hasAnyDiscount)
-                    <th style="width: 11%;" class="text-end">Disc</th>
+                    <th style="width: 10%;" class="text-end">Disc</th>
                 @endif
-                <th style="width: {{ $hasAnyDiscount ? '15%' : '18%' }};" class="text-end">Amount</th>
+                <th style="width: {{ $hasAnyDiscount ? '16%' : '18%' }};" class="text-end">Amount</th>
             </tr>
         </thead>
         <tbody>
@@ -520,19 +531,19 @@
         </table>
     </div>
 
-    <!-- Bottom Signatures (Same as Full A4 Invoice) -->
+    <!-- Bottom Footer (Reference Style: User Name / Checked By / Packed By) -->
     <div class="sig-footer">
         <div class="sig-col">
-            <div class="sig-line">Prepared By (Cashier / Booker)</div>
-            <div class="sig-sub">{{ $bookerDisplayName ?: ($distributor->name ?? 'Admin') }}</div>
+            <div class="sig-sub" style="margin-bottom: 2px; font-weight: 600; color: #000;">{{ $bookerDisplayName ?: ($distributor->name ?? 'Admin') }}</div>
+            <div class="sig-line">User Name</div>
         </div>
         <div class="sig-col">
-            <div class="sig-line">Checked &amp; Dispatched By</div>
-            <div class="sig-sub">Distributor / Warehouse Incharge</div>
+            <div class="sig-sub" style="margin-bottom: 2px;">&nbsp;</div>
+            <div class="sig-line">Checked By</div>
         </div>
         <div class="sig-col">
-            <div class="sig-line">Retailer Signature &amp; Stamp</div>
-            <div class="sig-sub">{{ $custShopName }}</div>
+            <div class="sig-sub" style="margin-bottom: 2px;">&nbsp;</div>
+            <div class="sig-line">Packed By</div>
         </div>
     </div>
 </div>
