@@ -266,10 +266,10 @@
                 print-color-adjust: exact !important;
             }
 
-            /* A4 Half (A5 Landscape: 210mm x 148mm, 1 page ONLY, zero top/bottom padding) */
+            /* A4 Half (Prints in top 210x148mm of A4 Portrait so Epson L3250 on A4 prints without scaling/auto-rotating) */
             body.print-a4-half {
                 width: 210mm !important;
-                height: 148mm !important;
+                height: 297mm !important;
                 margin: 0 !important;
                 padding: 0 !important;
                 overflow: hidden !important;
@@ -383,7 +383,7 @@
     </button>
     <div class="mt-2 small text-muted">
         <i class="fas fa-info-circle me-1"></i>
-        <strong>A4 Half (Epson L3250):</strong> Paper <strong>A5</strong> &bull; Layout <strong>Landscape</strong> &bull; Margins <strong>None</strong> &bull; Scale <strong>100%</strong> (Preview sideways dikhta hai, printer se seedha niklega)
+        <strong>A4 Half (Epson L3250):</strong> Paper <strong>A4</strong> &bull; Layout <strong>Portrait</strong> &bull; Margins <strong>None</strong> &bull; Scale <strong>100%</strong> (Top 210&times;148mm half-sheet par seedha print hoga)
     </div>
 </div>
 
@@ -553,7 +553,7 @@
 
     function printA4Half() {
         document.body.classList.add('print-a4-half');
-        setPrintPageRule('@page { size: A5 landscape; margin: 0mm; }');
+        setPrintPageRule('@page { size: A4 portrait; margin: 0mm; }');
         setTimeout(() => window.print(), 60);
     }
 

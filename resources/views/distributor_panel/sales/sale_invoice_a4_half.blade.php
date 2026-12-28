@@ -252,7 +252,7 @@
 
         @media print {
             @page {
-                size: A5 landscape;
+                size: A4 portrait;
                 margin: 0mm;
             }
             html, body {
@@ -261,7 +261,7 @@
                 margin: 0 !important;
                 padding: 0 !important;
                 width: 210mm !important;
-                height: 148mm !important;
+                height: 297mm !important;
                 overflow: hidden !important;
             }
             .no-print {
@@ -396,7 +396,7 @@
     </a>
     <div class="mt-2 small text-muted">
         <i class="fas fa-info-circle me-1"></i>
-        <strong>A4 Half (Epson L3250):</strong> Paper <strong>A5</strong> &bull; Layout <strong>Landscape</strong> &bull; Margins <strong>None</strong> &bull; Scale <strong>100%</strong> (Preview sideways dikhta hai, printer se seedha niklega)
+        <strong>A4 Half (Epson L3250):</strong> Paper <strong>A4</strong> &bull; Layout <strong>Portrait</strong> &bull; Margins <strong>None</strong> &bull; Scale <strong>100%</strong> (Top 210&times;148mm half-sheet par seedha print hoga)
     </div>
 </div>
 
