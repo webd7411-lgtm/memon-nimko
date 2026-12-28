@@ -122,7 +122,7 @@
             white-space: nowrap;
         }
 
-        /* Bigger, clearer table fonts (1.5x more readable for packing/dispatch) */
+        /* Bigger, clearer table fonts — tuned so 30+ items fit on 1 A5 Portrait sheet */
         .table-bill {
             width: 100%;
             border-collapse: collapse;
@@ -132,16 +132,16 @@
         .table-bill th {
             background: #e2e8f0;
             color: #000;
-            font-size: 10.5px;
+            font-size: 9.5px;
             font-weight: 700;
-            padding: 3px 4px;
+            padding: 2px 3px;
             border: 1px solid #64748b;
             white-space: nowrap;
         }
         .table-bill td {
-            padding: 3px 4px;
-            font-size: 11.5px;
-            line-height: 1.2;
+            padding: 1.5px 3px;
+            font-size: 9.5px;
+            line-height: 1.15;
             border: 1px solid #94a3b8;
             vertical-align: middle;
             overflow: hidden;
@@ -154,9 +154,24 @@
         .table-bill tfoot td {
             background: #e2e8f0;
             font-weight: 700;
-            font-size: 11.5px;
-            padding: 3px 4px;
+            font-size: 10px;
+            padding: 2px 3px;
             border: 1px solid #64748b;
+        }
+
+        /* Extra-compact mode when bill has more than 30 items */
+        .invoice-half-portrait.extra-compact .table-bill td {
+            padding: 1px 2.5px;
+            font-size: 8.5px;
+            line-height: 1.08;
+        }
+        .invoice-half-portrait.extra-compact .bill-top-bar {
+            min-height: 40px;
+            padding-bottom: 3px;
+            margin-bottom: 2px;
+        }
+        .invoice-half-portrait.extra-compact .sig-footer {
+            padding-top: 6px !important;
         }
 
         .totals-wrap {
@@ -230,33 +245,42 @@
 
         @media print {
             @page {
-                size: A4 portrait;
-                margin: 5mm 8mm;
+                size: 210mm 148mm; /* A5 Landscape sheet loaded horizontally in printer */
+                margin: 0;
             }
             html, body {
                 background: #fff !important;
                 color: #000 !important;
                 margin: 0 !important;
                 padding: 0 !important;
-                width: 100% !important;
+                width: 210mm !important;
+                height: 148mm !important;
+                overflow: hidden !important;
             }
             .no-print {
                 display: none !important;
             }
             .invoice-half-portrait {
-                width: 100% !important;
-                max-width: 100% !important;
-                min-height: 283mm !important;
+                position: fixed !important;
+                top: 0 !important;
+                left: 0 !important;
+                width: 148mm !important;
+                max-width: 148mm !important;
+                height: 210mm !important;
+                min-height: 210mm !important;
                 margin: 0 !important;
-                padding: 0 !important;
+                padding: 3mm 4mm 3.5mm !important;
                 border: none !important;
                 box-shadow: none !important;
                 display: flex !important;
                 flex-direction: column !important;
+                transform-origin: top left !important;
+                transform: translateY(148mm) rotate(-90deg) !important;
+                box-sizing: border-box !important;
             }
             .sig-footer {
                 margin-top: auto !important;
-                padding-top: 10mm !important;
+                padding-top: 3mm !important;
             }
             .table-bill th,
             .table-bill tfoot td,
@@ -351,9 +375,13 @@
     <a href="{{ route('distributor.sales.index') }}" class="btn btn-outline-dark rounded-pill px-3 shadow-sm">
         <i class="fas fa-list me-1"></i> Sales List
     </a>
+    <div class="mt-2 small text-muted">
+        <i class="fas fa-info-circle me-1"></i>
+        Epson L3250 Landscape-feed A5 Print: <strong>Paper: A5</strong> &bull; <strong>Layout: Landscape</strong> &bull; <strong>Margins: None</strong> &bull; <strong>Scale: 100%</strong> (Bill prints upright Portrait on the sheet)
+    </div>
 </div>
 
-<div class="invoice-half-portrait">
+<div class="invoice-half-portrait {{ $sale->items->count() > 30 ? 'extra-compact' : '' }}">
     <!-- Compact Top Header -->
     <div class="bill-top-bar">
         <div class="bill-brand-col">

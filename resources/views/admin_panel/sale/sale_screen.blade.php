@@ -821,6 +821,42 @@
     text-align: right;
 }
 
+/* RETURN COLUMN */
+.ss-excel-table thead th.ss-return-th {
+    background: #f1f5f9 !important;
+    color: #0f172a !important;
+    font-weight: 800 !important;
+    text-align: center !important;
+    white-space: nowrap;
+}
+.ss-excel-table tbody td.ss-return-cell {
+    background: #ffffff;
+    text-align: center;
+    vertical-align: middle;
+    padding: 0 4px !important;
+}
+.ss-return-checkbox {
+    width: 17px;
+    height: 17px;
+    cursor: pointer;
+    accent-color: #0f172a;
+    vertical-align: middle;
+}
+.ss-excel-table tbody tr.ss-grid-row.ss-row-return td {
+    background-color: #fff7ed !important;
+}
+.ss-excel-table tbody tr.ss-grid-row.ss-row-return td.ss-return-cell {
+    background-color: #ffedd5 !important;
+}
+tr.ss-grid-row.ss-row-return .row-amount {
+    color: #dc2626 !important;
+    background-color: #ffedd5 !important;
+}
+tr.ss-grid-row.ss-row-return .ss-prod-search-input {
+    color: #9a3412 !important;
+    font-weight: 700 !important;
+}
+
 /* RIGHT COLUMN: SUMMARY & PAYMENT */
 .ss-sidebar-card {
     background: #ffffff;
@@ -1730,6 +1766,7 @@
                                     <th style="width: 75px;" class="text-center" title="Trade Offer (Free / Scheme Qty)">T.O</th>
                                     <th style="width: 130px;">DISCOUNT</th>
                                     <th style="width: 115px;">AMOUNT</th>
+                                    <th style="width: 68px;" class="ss-return-th" title="Check to Return this item in this bill">Return</th>
                                     <th style="width: 36px;">✕</th>
                                 </tr>
                             </thead>
@@ -1765,6 +1802,11 @@
                     <div class="ss-summary-row text-danger">
                         <span class="label">Line Discount</span>
                         <span class="val" id="summaryLineDiscount">0.00</span>
+                    </div>
+
+                    <div class="ss-summary-row" id="summaryReturnRow" style="color: #ea580c; font-weight: 700;">
+                        <span class="label">Ret. (Return)</span>
+                        <span class="val" id="summaryReturnAmount">0.00</span>
                     </div>
 
                     <div class="ss-summary-row net-total">
@@ -2173,6 +2215,7 @@ $(document).ready(function() {
             calcDisc = Math.min(qty * price, Math.max(0, calcDisc));
         }
         const amount = Math.max(0, (qty * price) - calcDisc);
+        const isReturn = !!(item && item.is_return);
 
         let stockColorClass = 'text-muted';
         if (hasItem) {
@@ -2180,7 +2223,7 @@ $(document).ready(function() {
         }
 
         return `
-            <tr class="ss-grid-row" id="gridRow_${rowCounter}">
+            <tr class="ss-grid-row ${isReturn ? 'ss-row-return' : ''}" id="gridRow_${rowCounter}">
                 <td class="excel-cell-idx text-center fw-bold text-muted row-idx">${rowCounter}</td>
                 <td class="excel-cell-prod">
                     <div class="ss-prod-search-wrap">
@@ -2218,6 +2261,10 @@ $(document).ready(function() {
                 </td>
                 <td class="excel-cell">
                     <input type="number" step="any" readonly name="total[]" class="ss-excel-input text-end fw-bold row-amount" value="${amount.toFixed(2)}" style="background: #f8fafc; color: #0f172a;">
+                </td>
+                <td class="excel-cell ss-return-cell">
+                    <input type="hidden" name="is_return[]" class="row-is-return" value="${isReturn ? '1' : '0'}">
+                    <input type="checkbox" class="ss-return-checkbox" title="Return this item in this bill" ${isReturn ? 'checked' : ''}>
                 </td>
                 <td class="excel-cell text-center">
                     <button type="button" class="ss-btn-del-row" title="Delete / Clear Row">✕</button>
@@ -2298,6 +2345,9 @@ $(document).ready(function() {
         $row.find('.row-disc-type').val('percent');
         $row.find('.row-disc-amount').val('0.00');
         $row.find('.row-amount').val('0.00');
+        $row.find('.row-is-return').val('0');
+        $row.find('.ss-return-checkbox').prop('checked', false);
+        $row.removeClass('ss-row-return');
 
         const $btn = $row.find('.ss-disc-toggle-btn');
         $btn.text('%').removeClass('btn-pkr').addClass('btn-pct').attr('title', 'Switch to PKR');
@@ -2456,20 +2506,41 @@ $(document).ready(function() {
         recalculateRow($row);
     });
 
+    // --- INLINE RETURN CHECKBOX ---
+    $(document).on('change', '.ss-return-checkbox', function() {
+        const $cb = $(this);
+        const $row = $cb.closest('tr.ss-grid-row');
+        const isChecked = $cb.is(':checked');
+        $row.find('.row-is-return').val(isChecked ? '1' : '0');
+        $row.toggleClass('ss-row-return', isChecked);
+        if (isChecked) {
+            $row.find('.row-trade-offer').val('').data('manual-override', true).prop('readonly', true);
+        } else {
+            $row.find('.row-trade-offer').data('manual-override', false).prop('readonly', false);
+        }
+        recalculateRow($row);
+    });
+
     function recalculateRow($row) {
         const qty      = parseFloat($row.find('.row-qty').val()) || 0;
         const price    = parseFloat($row.find('.row-price').val()) || 0;
-        const discVal  = parseFloat($row.find('.row-disc-val').val()) || 0;
+        const isReturn = $row.find('.row-is-return').val() === '1';
+        const discVal  = isReturn ? 0 : (parseFloat($row.find('.row-disc-val').val()) || 0);
         const discType = $row.find('.row-disc-type').val() || 'percent';
 
-        let calculatedDisc = 0;
-        if (discType === 'percent') {
-            calculatedDisc = (qty * price) * (discVal / 100);
-        } else {
-            calculatedDisc = discVal;
+        if (isReturn) {
+            $row.find('.row-trade-offer').val('').prop('readonly', true);
         }
 
-        calculatedDisc = Math.min(qty * price, Math.max(0, calculatedDisc));
+        let calculatedDisc = 0;
+        if (!isReturn) {
+            if (discType === 'percent') {
+                calculatedDisc = (qty * price) * (discVal / 100);
+            } else {
+                calculatedDisc = discVal;
+            }
+            calculatedDisc = Math.min(qty * price, Math.max(0, calculatedDisc));
+        }
         const lineAmount = Math.max(0, (qty * price) - calculatedDisc);
 
         $row.find('.row-disc-amount').val(calculatedDisc.toFixed(2));
@@ -2482,9 +2553,11 @@ $(document).ready(function() {
     function recalculateTotals() {
         let totalAmount = 0;
         let lineDiscount = 0;
-        let netTotal = 0;
+        let returnTotal = 0;
+        let saleNet = 0;
         let totalQty = 0;
         let itemCount = 0;
+        let returnCount = 0;
 
         $('#saleGridBody tr.ss-grid-row').each(function() {
             const pid = $(this).find('.row-product-id').val();
@@ -2493,25 +2566,40 @@ $(document).ready(function() {
             const price = parseFloat($(this).find('.row-price').val()) || 0;
             const discAmount = parseFloat($(this).find('.row-disc-amount').val()) || 0;
             const amount = parseFloat($(this).find('.row-amount').val()) || 0;
+            const isReturn = $(this).find('.row-is-return').val() === '1';
 
             // ONLY accumulate for rows where a product is actually selected!
             if (pid && (qty > 0 || tradeOffer > 0)) {
                 itemCount++;
-                totalQty += (qty + tradeOffer);
-                totalAmount += (qty * price);
-                lineDiscount += discAmount;
-                netTotal += amount;
+                if (isReturn) {
+                    returnCount++;
+                    totalQty += qty;
+                    returnTotal += amount;
+                } else {
+                    totalQty += (qty + tradeOffer);
+                    totalAmount += (qty * price);
+                    lineDiscount += discAmount;
+                    saleNet += amount;
+                }
             }
         });
 
+        const netTotal = saleNet - returnTotal;
+
         // Update Grid Footer
-        $('#gridTotalAmountDisplay').text('Rs. ' + netTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-        $('#gridItemsCountSummary').text(`${itemCount} Item(s) | ${totalQty} Total Qty`);
+        const gridPrefix = netTotal < 0 ? '-Rs. ' : 'Rs. ';
+        $('#gridTotalAmountDisplay').text(gridPrefix + Math.abs(netTotal).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+        const retTxt = returnCount > 0 ? ` (${returnCount} Return)` : '';
+        $('#gridItemsCountSummary').text(`${itemCount} Item(s) | ${totalQty} Total Qty${retTxt}`);
 
         // Update Summary Card
         $('#summaryTotalAmount').text(totalAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
         $('#summaryLineDiscount').text(lineDiscount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-        $('#summaryNetTotal').text(netTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+        $('#summaryReturnAmount').text(
+            (returnTotal > 0 ? '- ' : '') + returnTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        );
+        const netPrefix = netTotal < 0 ? '-' : '';
+        $('#summaryNetTotal').text(netPrefix + Math.abs(netTotal).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
         // Form Hiddens
         $('#inputTotalSubtotal').val(totalAmount.toFixed(2));
@@ -2522,8 +2610,10 @@ $(document).ready(function() {
 
         // Auto-update first payment input if untouched
         const $firstPmInput = $('#paymentMethodsContainer .pm-amount-input').first();
-        if ($('#paymentMethodsContainer .ss-pm-row').length === 1 && ($firstPmInput.data('user-edited') !== true)) {
-            $firstPmInput.val(netTotal.toFixed(2));
+        if (netTotal < 0 && $('#paymentMethodsContainer .ss-pm-row').length === 1) {
+            $firstPmInput.val('0.00');
+        } else if ($('#paymentMethodsContainer .ss-pm-row').length === 1 && ($firstPmInput.data('user-edited') !== true)) {
+            $firstPmInput.val(Math.max(0, netTotal).toFixed(2));
         }
 
         recalculatePayments(netTotal);
