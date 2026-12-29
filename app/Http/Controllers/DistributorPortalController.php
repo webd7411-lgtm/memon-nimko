@@ -4174,6 +4174,8 @@ class DistributorPortalController extends Controller
             'product_id.*'          => 'nullable|exists:products,id',
             'qty'                   => 'required|array|min:1',
             'qty.*'                 => 'nullable|numeric|min:0',
+            'trade_offer'           => 'nullable|array',
+            'trade_offer.*'         => 'nullable|numeric|min:0',
             'unit_price'            => 'required|array|min:1',
             'unit_price.*'          => 'nullable|numeric|min:0',
             'item_discount'         => 'nullable|array',
@@ -4203,7 +4205,8 @@ class DistributorPortalController extends Controller
                     continue;
                 }
                 $qty = (float) ($request->qty[$index] ?? 0);
-                if ($qty <= 0) {
+                $tradeOffer = max(0, (float) ($request->trade_offer[$index] ?? 0));
+                if ($qty <= 0 && $tradeOffer <= 0) {
                     continue;
                 }
 
@@ -4223,6 +4226,8 @@ class DistributorPortalController extends Controller
                     'product_id'           => (int) $productId,
                     'variant_id'           => $variantId,
                     'qty'                  => $qty,
+                    'trade_offer'          => $tradeOffer,
+                    'total_physical_qty'   => $qty + $tradeOffer,
                     'unit_price'           => $unitPrice,
                     'discount_percent'     => $itemDiscPct,
                     'discount'             => $itemDisc,
@@ -4284,13 +4289,14 @@ class DistributorPortalController extends Controller
                     'product_id'              => $item['product_id'],
                     'variant_id'              => $item['variant_id'],
                     'qty'                     => $item['qty'],
+                    'trade_offer'             => $item['trade_offer'],
                     'unit_price'              => $item['unit_price'],
                     'discount_percent'        => $item['discount_percent'],
                     'discount'                => $item['discount'],
                     'subtotal'                => $item['subtotal'],
                 ]);
 
-                // Add to DistributorStock with weighted average cost
+                // Add to DistributorStock with weighted average cost (including free scheme / T.O. qty)
                 $distStock = DistributorStock::firstOrCreate(
                     [
                         'distributor_id' => $distributor->id,
@@ -4299,16 +4305,16 @@ class DistributorPortalController extends Controller
                     ],
                     [
                         'qty'       => 0,
-                        'avg_price' => $item['effective_unit_price'],
+                        'avg_price' => $item['total_physical_qty'] > 0 ? round($item['subtotal'] / $item['total_physical_qty'], 2) : $item['effective_unit_price'],
                     ]
                 );
 
                 $oldQty = (float) $distStock->qty;
                 $oldAvg = (float) $distStock->avg_price;
-                $newQty = $oldQty + $item['qty'];
+                $newQty = $oldQty + $item['total_physical_qty'];
 
                 if ($newQty > 0) {
-                    $distStock->avg_price = round((($oldQty * $oldAvg) + ($item['qty'] * $item['effective_unit_price'])) / $newQty, 2);
+                    $distStock->avg_price = round((($oldQty * $oldAvg) + $item['subtotal']) / $newQty, 2);
                 } else {
                     $distStock->avg_price = $item['effective_unit_price'];
                 }
@@ -4433,6 +4439,8 @@ class DistributorPortalController extends Controller
             'product_id.*'          => 'nullable|exists:products,id',
             'qty'                   => 'required|array|min:1',
             'qty.*'                 => 'nullable|numeric|min:0',
+            'trade_offer'           => 'nullable|array',
+            'trade_offer.*'         => 'nullable|numeric|min:0',
             'unit_price'            => 'required|array|min:1',
             'unit_price.*'          => 'nullable|numeric|min:0',
             'item_discount'         => 'nullable|array',
@@ -4461,7 +4469,8 @@ class DistributorPortalController extends Controller
                     continue;
                 }
                 $qty = (float) ($request->qty[$index] ?? 0);
-                if ($qty <= 0) {
+                $tradeOffer = max(0, (float) ($request->trade_offer[$index] ?? 0));
+                if ($qty <= 0 && $tradeOffer <= 0) {
                     continue;
                 }
 
@@ -4481,6 +4490,8 @@ class DistributorPortalController extends Controller
                     'product_id'           => (int) $productId,
                     'variant_id'           => $variantId,
                     'qty'                  => $qty,
+                    'trade_offer'          => $tradeOffer,
+                    'total_physical_qty'   => $qty + $tradeOffer,
                     'unit_price'           => $unitPrice,
                     'discount_percent'     => $itemDiscPct,
                     'discount'             => $itemDisc,
@@ -4517,7 +4528,7 @@ class DistributorPortalController extends Controller
                     ->firstOrFail();
             }
 
-            // 1. Reverse old stock quantities
+            // 1. Reverse old stock quantities (including free scheme / T.O.)
             foreach ($purchase->items as $oldItem) {
                 $oldStock = DistributorStock::where('distributor_id', $distributor->id)
                     ->where('product_id', $oldItem->product_id)
@@ -4525,7 +4536,8 @@ class DistributorPortalController extends Controller
                     ->first();
 
                 if ($oldStock) {
-                    $oldStock->qty = round((float) $oldStock->qty - (float) $oldItem->qty, 2);
+                    $oldTotalQty = (float) $oldItem->qty + (float) ($oldItem->trade_offer ?? 0);
+                    $oldStock->qty = round((float) $oldStock->qty - $oldTotalQty, 2);
                     $oldStock->save();
                 }
             }
@@ -4540,21 +4552,21 @@ class DistributorPortalController extends Controller
                     ],
                     [
                         'qty'       => 0,
-                        'avg_price' => $item['effective_unit_price'],
+                        'avg_price' => $item['total_physical_qty'] > 0 ? round($item['subtotal'] / $item['total_physical_qty'], 2) : $item['effective_unit_price'],
                     ]
                 );
 
                 $oldQty = max(0.0, (float) $distStock->qty);
                 $oldAvg = (float) $distStock->avg_price;
-                $newQty = round((float) $distStock->qty + $item['qty'], 2);
+                $newQty = round((float) $distStock->qty + $item['total_physical_qty'], 2);
 
                 if ($newQty < 0) {
                     $prodName = Product::find($item['product_id'])->item_name ?? ('Product #' . $item['product_id']);
                     throw new \Exception("Cannot reduce quantity for '{$prodName}' below already-sold stock.");
                 }
 
-                if ($newQty > 0) {
-                    $distStock->avg_price = round((($oldQty * $oldAvg) + ($item['qty'] * $item['effective_unit_price'])) / ($oldQty + $item['qty']), 2);
+                if ($newQty > 0 && ($oldQty + $item['total_physical_qty']) > 0) {
+                    $distStock->avg_price = round((($oldQty * $oldAvg) + $item['subtotal']) / ($oldQty + $item['total_physical_qty']), 2);
                 }
                 $distStock->qty = $newQty;
                 $distStock->save();
@@ -4647,6 +4659,7 @@ class DistributorPortalController extends Controller
                     'product_id'              => $item['product_id'],
                     'variant_id'              => $item['variant_id'],
                     'qty'                     => $item['qty'],
+                    'trade_offer'             => $item['trade_offer'],
                     'unit_price'              => $item['unit_price'],
                     'discount_percent'        => $item['discount_percent'],
                     'discount'                => $item['discount'],
@@ -4719,7 +4732,7 @@ class DistributorPortalController extends Controller
 
         DB::beginTransaction();
         try {
-            // 1. Verify and reverse stock
+            // 1. Verify and reverse stock (including free scheme / T.O.)
             foreach ($purchase->items as $item) {
                 $distStock = DistributorStock::where('distributor_id', $distributor->id)
                     ->where('product_id', $item->product_id)
@@ -4727,12 +4740,13 @@ class DistributorPortalController extends Controller
                     ->first();
 
                 $avail = $distStock ? (float) $distStock->qty : 0.0;
-                if ($avail < (float) $item->qty) {
+                $requiredQty = (float) $item->qty + (float) ($item->trade_offer ?? 0);
+                if ($avail < $requiredQty) {
                     $prodName = $item->product->item_name ?? ('Product #' . $item->product_id);
-                    throw new \Exception("Cannot delete purchase #{$purchase->invoice_no}: stock for '{$prodName}' has already been used (Available: {$avail}, Required: {$item->qty}).");
+                    throw new \Exception("Cannot delete purchase #{$purchase->invoice_no}: stock for '{$prodName}' has already been used (Available: {$avail}, Required: {$requiredQty}).");
                 }
 
-                $distStock->qty = round($avail - (float) $item->qty, 2);
+                $distStock->qty = round($avail - $requiredQty, 2);
                 $distStock->save();
             }
 

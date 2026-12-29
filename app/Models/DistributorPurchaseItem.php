@@ -13,6 +13,7 @@ class DistributorPurchaseItem extends Model
 
     protected $casts = [
         'qty'              => 'float',
+        'trade_offer'      => 'float',
         'unit_price'       => 'float',
         'discount_percent' => 'float',
         'discount'         => 'float',

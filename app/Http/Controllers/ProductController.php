@@ -12,6 +12,8 @@ use App\Models\Unit;
 use App\Models\ProductRawMaterialBom;
 use App\Models\RawMaterial;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Validator;
 // use App\Models\Size;
 use Carbon\Carbon;
 use Milon\Barcode\DNS1D;
@@ -232,24 +234,50 @@ class ProductController extends Controller
         $userId = Auth::id();
 
         // basic validation
-        $request->validate([
-            'product_name'    => 'required|string|max:255',
-            'category_id'     => 'nullable|integer',
-            'barcode_path'    => 'nullable|unique:products,barcode_path',
-            'sub_category_id' => 'nullable|integer',
-            'unit_type'       => 'required|string|in:kg,piece,pound',
-            'image'           => 'nullable|image|mimes:jpeg,png,jpg,webp|max:2048',
-            'variant_image.*' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:2048',
+        $validator = Validator::make($request->all(), [
+            'product_name'      => 'required|string|max:255',
+            'category_id'       => 'nullable|integer',
+            'barcode_path'      => 'nullable|unique:products,barcode_path',
+            'sub_category_id'   => 'nullable|integer',
+            'unit_type'         => 'required|string|in:kg,piece,pound',
+            'image'             => 'nullable|image|mimes:jpeg,png,jpg,webp|max:2048',
+            'variant_image.*'   => 'nullable|image|mimes:jpeg,png,jpg,webp|max:2048',
+            'variant_barcode.*' => 'nullable|string|max:100',
         ]);
 
-        // Generate next item code
+        $validator->after(function ($validator) use ($request) {
+            $barcodes = $request->input('variant_barcode', []);
+            if (!is_array($barcodes)) {
+                return;
+            }
+            $seen = [];
+            foreach ($barcodes as $idx => $rawBarcode) {
+                $code = trim((string) $rawBarcode);
+                if ($code === '') {
+                    continue;
+                }
+                if (isset($seen[$code])) {
+                    $validator->errors()->add("variant_barcode.$idx", "Duplicate barcode '{$code}' entered in multiple variants.");
+                    continue;
+                }
+                $seen[$code] = true;
+                if ($this->codeExists($code)) {
+                    $validator->errors()->add("variant_barcode.$idx", "Barcode '{$code}' already exists in another product or variant.");
+                }
+            }
+        });
 
-        // Generate next item code (format: ITEM-1, ITEM-2, ...)
-        $maxNum = Product::where('item_code', 'LIKE', 'ITEM-%')
-            ->selectRaw("MAX(CAST(SUBSTRING(item_code, 6) AS UNSIGNED)) as max_num")
-            ->value('max_num');
-        $nextNum = $maxNum !== null ? ((int)$maxNum + 1) : (Product::max('id') ? Product::max('id') + 1 : 1);
-        $nextCode = 'ITEM-' . $nextNum;
+        $validator->validate();
+
+        // Prevent duplicate form submissions (double-click / resubmit)
+        $submissionToken = trim((string) $request->input('submission_token', ''));
+        $submissionCacheKey = null;
+        if ($submissionToken !== '') {
+            $submissionCacheKey = 'product_submit_' . hash('sha256', $userId . '|' . $submissionToken);
+            if (!Cache::add($submissionCacheKey, true, 300)) {
+                return redirect('Product')->with('success', 'Product already saved (duplicate submission ignored).');
+            }
+        }
 
         // Image upload
         $imagePath = null;
@@ -272,6 +300,15 @@ class ProductController extends Controller
 
         try {
             DB::beginTransaction();
+
+            // Generate next item code inside transaction (format: ITEM-1, ITEM-2, ...)
+            $maxNum = Product::withTrashed()
+                ->where('item_code', 'LIKE', 'ITEM-%')
+                ->selectRaw("MAX(CAST(SUBSTRING(item_code, 6) AS UNSIGNED)) as max_num")
+                ->lockForUpdate()
+                ->value('max_num');
+            $nextNum = $maxNum !== null ? ((int)$maxNum + 1) : (Product::withTrashed()->max('id') ? Product::withTrashed()->max('id') + 1 : 1);
+            $nextCode = 'ITEM-' . $nextNum;
 
             $product = Product::create([
                 'creater_id'      => $userId,
@@ -471,6 +508,9 @@ class ProductController extends Controller
             return redirect('Product')->with('success', 'Product created successfully with variants and recipe BOM!');
         } catch (\Exception $e) {
             DB::rollBack();
+            if (!empty($submissionCacheKey)) {
+                Cache::forget($submissionCacheKey);
+            }
             return back()->withInput()->with('error', 'Error creating product: ' . $e->getMessage());
         }
     }

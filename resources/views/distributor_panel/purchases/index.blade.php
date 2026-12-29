@@ -117,7 +117,13 @@
                         </td>
                         <td>{{ $p->purchase_date ? $p->purchase_date->format('d M Y') : '-' }}</td>
                         <td class="fw-semibold">{{ $p->vendor->name ?? 'N/A' }}</td>
-                        <td class="text-center"><span class="badge bg-light text-dark border">{{ $p->items->count() }}</span></td>
+                        @php $rowTO = (float) $p->items->sum('trade_offer'); @endphp
+                        <td class="text-center">
+                            <span class="badge bg-light text-dark border">{{ $p->items->count() }}</span>
+                            @if($rowTO > 0)
+                                <div class="mt-1"><span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size: 0.68rem;">+{{ number_format($rowTO, 0) }} Free</span></div>
+                            @endif
+                        </td>
                         <td class="text-end fw-bold">Rs. {{ number_format($p->grand_total, 2) }}</td>
                         <td class="text-end text-success">Rs. {{ number_format($p->paid_amount, 2) }}</td>
                         <td class="text-end {{ $p->due_amount > 0 ? 'text-danger fw-semibold' : 'text-muted' }}">Rs. {{ number_format($p->due_amount, 2) }}</td>

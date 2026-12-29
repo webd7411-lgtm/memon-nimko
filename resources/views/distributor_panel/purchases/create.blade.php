@@ -83,13 +83,14 @@
                 <table class="table align-middle mb-0" id="purchaseItemsTable">
                     <thead style="background: #f8fafc; font-size: 0.78rem; text-transform: uppercase; color: #475569;">
                         <tr>
-                            <th class="ps-3" style="width: 26%;">Product</th>
-                            <th style="width: 15%;">Variant</th>
-                            <th style="width: 10%;">Qty</th>
-                            <th style="width: 14%;">Unit Price (Rs.)</th>
-                            <th style="width: 10%;">Disc %</th>
-                            <th style="width: 11%;">Disc / Unit</th>
-                            <th class="text-end" style="width: 10%;">Line Total</th>
+                            <th class="ps-3" style="width: 24%;">Product</th>
+                            <th style="width: 14%;">Variant</th>
+                            <th style="width: 9%;">Qty</th>
+                            <th style="width: 9%;">Scheme / T.O.</th>
+                            <th style="width: 13%;">Unit Price (Rs.)</th>
+                            <th style="width: 9%;">Disc %</th>
+                            <th style="width: 9%;">Disc / Unit</th>
+                            <th class="text-end" style="width: 9%;">Line Total</th>
                             <th class="text-center pe-3" style="width: 4%;"></th>
                         </tr>
                     </thead>
@@ -116,7 +117,10 @@
                                 </select>
                             </td>
                             <td>
-                                <input type="number" step="0.01" min="0.01" name="qty[]" class="form-control qty-input" value="1" onfocus="this.select()" oninput="recalcTotals()" required>
+                                <input type="number" step="0.01" min="0" name="qty[]" class="form-control qty-input" value="1" onfocus="this.select()" oninput="recalcTotals()" required>
+                            </td>
+                            <td>
+                                <input type="number" step="0.01" min="0" name="trade_offer[]" class="form-control trade-offer-input" value="0" onfocus="this.select()" placeholder="Free" title="Free scheme / Trade Offer qty received from vendor">
                             </td>
                             <td>
                                 <input type="number" step="0.01" min="0" name="unit_price[]" class="form-control price-input" value="0" onfocus="this.select()" oninput="onPriceInput(this)" required>

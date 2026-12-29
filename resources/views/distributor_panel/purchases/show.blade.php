@@ -61,6 +61,7 @@
                         <th>Product</th>
                         <th>Variant</th>
                         <th class="text-end">Qty</th>
+                        <th class="text-end">Scheme / T.O.</th>
                         <th class="text-end">Unit Price</th>
                         <th class="text-end">Disc %</th>
                         <th class="text-end">Disc / Unit</th>
@@ -74,6 +75,13 @@
                         <td class="fw-semibold">{{ $item->product->item_name ?? 'Product #' . $item->product_id }}</td>
                         <td>{{ $item->variant->variant_name ?? $item->variant->name ?? 'Default' }}</td>
                         <td class="text-end">{{ number_format($item->qty, 2) }}</td>
+                        <td class="text-end">
+                            @if(($item->trade_offer ?? 0) > 0)
+                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle">+{{ number_format($item->trade_offer, 2) }} Free</span>
+                            @else
+                                <span class="text-muted">0</span>
+                            @endif
+                        </td>
                         <td class="text-end">Rs. {{ number_format($item->unit_price, 2) }}</td>
                         <td class="text-end">{{ number_format($item->discount_percent ?? 0, 2) }}%</td>
                         <td class="text-end">Rs. {{ number_format($item->discount, 2) }}</td>
