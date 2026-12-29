@@ -44,24 +44,24 @@
             padding: 0 36mm 0 10mm;
         }
         .bill-brand {
-            font-size: 20px;
-            font-weight: 800;
-            color: #0f766e;
+            font-size: 24px;
+            font-weight: 900;
+            color: #000;
             letter-spacing: 0.2px;
             line-height: 1.1;
             margin: 0;
         }
         .bill-type {
-            font-size: 9px;
-            font-weight: 700;
-            letter-spacing: 0.8px;
-            color: #334155;
+            font-size: 11px;
+            font-weight: 800;
+            letter-spacing: 0.6px;
+            color: #000;
             text-transform: uppercase;
             margin-top: 2px;
         }
         .bill-phones {
-            font-size: 10px;
-            font-weight: 700;
+            font-size: 12px;
+            font-weight: 800;
             color: #000;
             margin-top: 2px;
             line-height: 1.25;
@@ -71,11 +71,11 @@
             top: 0;
             right: 0;
             text-align: right;
-            line-height: 1.2;
+            line-height: 1.25;
             white-space: nowrap;
         }
         .bill-inv-no {
-            font-size: 16px;
+            font-size: 19px;
             font-weight: 900;
             color: #000;
             letter-spacing: 0.3px;
@@ -83,23 +83,25 @@
             margin-top: 2px;
         }
         .bill-datetime {
-            font-size: 10px;
+            font-size: 11.5px;
             color: #000;
-            font-weight: 600;
+            font-weight: 700;
         }
         .bill-submeta {
-            font-size: 9px;
-            color: #334155;
+            font-size: 10.5px;
+            color: #000;
+            font-weight: 700;
             margin-top: 1px;
         }
 
         /* Customer + Address + Phone on ONE compact line */
         .customer-line {
-            font-size: 10.5px;
+            font-size: 12.5px;
+            font-weight: 700;
             color: #000;
-            padding: 2px 0 3px;
-            border-bottom: 1px solid #94a3b8;
-            margin-bottom: 3px;
+            padding: 3px 0 4px;
+            border-bottom: 1.5px solid #000;
+            margin-bottom: 4px;
             display: flex;
             justify-content: space-between;
             align-items: baseline;
@@ -107,21 +109,21 @@
         }
         .customer-line .cust-main {
             flex: 1;
-            line-height: 1.2;
+            line-height: 1.25;
         }
         .customer-line .cust-addr {
-            font-weight: 400;
-            font-size: 9.5px;
-            color: #334155;
+            font-weight: 700;
+            font-size: 11px;
+            color: #000;
         }
         .customer-line .cust-ph {
-            font-weight: 600;
-            font-size: 9.5px;
+            font-weight: 800;
+            font-size: 11.5px;
             color: #000;
             white-space: nowrap;
         }
 
-        /* Clean, readable bordered table — no overlapping headers */
+        /* Clean, bold, bigger bordered table — no overlapping headers */
         .table-bill {
             width: 100%;
             border-collapse: collapse;
@@ -131,17 +133,18 @@
         .table-bill th {
             background: #e2e8f0;
             color: #000;
-            font-size: 10.5px;
-            font-weight: 700;
-            padding: 3px 4px;
-            border: 1px solid #64748b;
+            font-size: 12px;
+            font-weight: 800;
+            padding: 4px 5px;
+            border: 1.5px solid #000;
             white-space: nowrap;
         }
         .table-bill td {
-            padding: 3px 4px;
-            font-size: 11.5px;
-            line-height: 1.2;
-            border: 1px solid #94a3b8;
+            padding: 4px 5px;
+            font-size: 13px;
+            font-weight: 700;
+            line-height: 1.22;
+            border: 1px solid #334155;
             vertical-align: middle;
             overflow: hidden;
             word-wrap: break-word;
@@ -152,10 +155,10 @@
         }
         .table-bill tfoot td {
             background: #e2e8f0;
-            font-weight: 700;
-            font-size: 11.5px;
-            padding: 3px 4px;
-            border: 1px solid #64748b;
+            font-weight: 800;
+            font-size: 13px;
+            padding: 4px 5px;
+            border: 1.5px solid #000;
         }
 
         .totals-wrap {
@@ -163,41 +166,43 @@
             justify-content: space-between;
             align-items: flex-start;
             gap: 8px;
-            margin-top: 6px;
+            margin-top: 8px;
         }
         .totals-notes {
             flex: 1;
-            font-size: 9.5px;
-            color: #334155;
-            line-height: 1.3;
+            font-size: 11.5px;
+            font-weight: 700;
+            color: #000;
+            line-height: 1.35;
         }
         .totals-box {
-            width: 56mm;
+            width: 62mm;
             border-collapse: collapse;
-            font-size: 11px;
+            font-size: 13px;
         }
         .totals-box td {
-            padding: 2px 4px;
+            padding: 3px 5px;
             line-height: 1.25;
         }
         .totals-box td.lbl {
             text-align: right;
-            font-weight: 700;
-            color: #1e293b;
+            font-weight: 800;
+            color: #000;
             padding-right: 6px;
             white-space: nowrap;
         }
         .totals-box td.val {
             text-align: right;
-            border: 1px solid #64748b;
-            min-width: 24mm;
-            font-weight: 700;
+            border: 1.5px solid #000;
+            min-width: 26mm;
+            font-weight: 800;
             color: #000;
             background: #fff;
         }
         .totals-box tr.row-highlight td.val {
             background: #f1f5f9;
-            font-size: 11.5px;
+            font-size: 13.5px;
+            font-weight: 900;
         }
 
         /* Signatures pinned to bottom */
@@ -207,24 +212,25 @@
             display: flex;
             justify-content: space-between;
             gap: 12px;
-            font-size: 9.5px;
-            color: #334155;
+            font-size: 11px;
+            color: #000;
         }
         .sig-col {
             flex: 1;
             text-align: center;
         }
         .sig-line {
-            border-top: 1px solid #475569;
-            padding-top: 3px;
-            font-weight: 700;
+            border-top: 1.5px solid #000;
+            padding-top: 4px;
+            font-weight: 800;
             color: #000;
-            font-size: 9px;
+            font-size: 11px;
         }
         .sig-sub {
-            font-size: 8.5px;
-            color: #475569;
-            margin-top: 1px;
+            font-size: 10.5px;
+            font-weight: 700;
+            color: #000;
+            margin-top: 2px;
         }
 
         @media print {
