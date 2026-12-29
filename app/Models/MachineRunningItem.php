@@ -44,6 +44,11 @@ class MachineRunningItem extends Model
         return $this->belongsTo(User::class, 'started_by');
     }
 
+    public function ender()
+    {
+        return $this->belongsTo(User::class, 'ended_by');
+    }
+
     public function productLabel(): string
     {
         $var = $this->variant ? trim((string) ($this->variant->size_label ?: $this->variant->variant_name)) : '';

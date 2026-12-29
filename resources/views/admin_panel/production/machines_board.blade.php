@@ -717,25 +717,67 @@
 
 {{-- ══════════ MODAL 4: MACHINE HISTORY ══════════ --}}
 <div class="modal fade" id="machineHistoryModal" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered modal-lg">
+  <div class="modal-dialog modal-dialog-centered modal-xl">
     <div class="modal-content" style="border-radius:12px;border:none;box-shadow:0 20px 50px rgba(0,0,0,0.18);">
       <div class="modal-header" style="background:#0f172a;color:#fff;border-radius:12px 12px 0 0;">
         <h5 class="modal-title fw-bold"><i class="bi bi-clock-history me-2"></i>Machine Production History</h5>
         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
       </div>
-      <div class="modal-body p-4">
+      <div class="modal-body p-3 p-md-4">
         <div id="mhHeader" class="p-3 bg-light border rounded mb-3"></div>
+
+        <div class="row g-2 align-items-end mb-3">
+          <div class="col-md-2">
+            <label class="form-label small fw-bold mb-1">From Date</label>
+            <input type="date" id="mhDateFrom" class="form-control form-control-sm">
+          </div>
+          <div class="col-md-2">
+            <label class="form-label small fw-bold mb-1">To Date</label>
+            <input type="date" id="mhDateTo" class="form-control form-control-sm">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-bold mb-1">Product</label>
+            <select id="mhProduct" class="form-select form-select-sm">
+              <option value="">All Products</option>
+            </select>
+          </div>
+          <div class="col-md-2">
+            <label class="form-label small fw-bold mb-1">Status</label>
+            <select id="mhStatus" class="form-select form-select-sm">
+              <option value="">All</option>
+              <option value="running">Running</option>
+              <option value="transferred">Transferred</option>
+              <option value="removed">Removed</option>
+            </select>
+          </div>
+          <div class="col-md-3 d-flex gap-1 justify-content-end">
+            <button type="button" class="btn btn-sm btn-primary fw-semibold" id="mhApplyBtn">
+              <i class="bi bi-funnel me-1"></i>Apply
+            </button>
+            <button type="button" class="btn btn-sm btn-light border" id="mhResetBtn" title="Reset Filters">
+              <i class="bi bi-arrow-counterclockwise"></i>
+            </button>
+            <button type="button" class="btn btn-sm btn-dark fw-semibold" id="mhPrintBtn">
+              <i class="bi bi-printer me-1"></i>Print
+            </button>
+          </div>
+        </div>
+
+        <div id="mhSummary" class="row g-2 mb-3"></div>
+
         <div class="table-responsive">
           <table class="table table-sm table-hover align-middle mb-0">
             <thead class="table-light">
               <tr>
-                <th>Date / Time</th>
-                <th>Batch #</th>
                 <th>Product</th>
-                <th>Stage Flow</th>
-                <th>Qty</th>
-                <th>Status / Note</th>
+                <th>Batch #</th>
+                <th>Started</th>
+                <th>Ended</th>
+                <th>Duration</th>
+                <th class="text-end">Qty Produced</th>
+                <th>Status</th>
                 <th>By</th>
+                <th>Remarks</th>
               </tr>
             </thead>
             <tbody id="mhBody"></tbody>
@@ -966,52 +1008,178 @@ $(document).ready(function() {
 @include('admin_panel.production.partials.move_stage_modal_script')
 
   // Machine History Modal
-  $(document).on('click', '.btn-machine-history', function() {
-    const id = $(this).data('id');
-    $('#mhHeader').html('<div class="text-muted">Loading...</div>');
-    $('#mhBody').html('');
-    new bootstrap.Modal(document.getElementById('machineHistoryModal')).show();
+  let currentMhId = null;
 
-    $.get("{{ url('/production/machines') }}/" + id + "/history", function(res) {
+  function mhEsc(val) {
+    return String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+  }
+
+  function mhCurrentFilters() {
+    return {
+      date_from: $('#mhDateFrom').val() || '',
+      date_to: $('#mhDateTo').val() || '',
+      product_id: $('#mhProduct').val() || '',
+      status: $('#mhStatus').val() || ''
+    };
+  }
+
+  function mhQueryString(filters) {
+    const params = new URLSearchParams();
+    Object.keys(filters || {}).forEach(k => {
+      if (filters[k]) params.append(k, filters[k]);
+    });
+    const qs = params.toString();
+    return qs ? '?' + qs : '';
+  }
+
+  function loadMachineHistory(id, filters) {
+    $('#mhHeader').html('<div class="text-muted small">Loading...</div>');
+    $('#mhSummary').html('');
+    $('#mhBody').html('<tr><td colspan="9" class="text-center text-muted py-3">Loading...</td></tr>');
+
+    $.get("{{ url('/production/machines') }}/" + id + "/history" + mhQueryString(filters), function(res) {
       if (!res.success) return;
       const m = res.machine;
+      const t = res.totals || {};
+
       $('#mhHeader').html(`
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
           <div>
-            <div class="fw-bold fs-6">${m.name} ${m.code ? '<span class="badge bg-dark ms-1">' + m.code + '</span>' : ''}</div>
-            <div class="small text-muted">Default Process: <strong>${m.default_stage || 'Any'}</strong> | Capacity: ${m.capacity_note || '—'}</div>
-            <div class="small text-success fw-semibold mt-1">Showing only history for machine: <strong>${m.name}</strong> (${m.total_entries ?? res.logs.length} entries)</div>
+            <div class="fw-bold fs-6">${mhEsc(m.name)} ${m.code ? '<span class="badge bg-dark ms-1">' + mhEsc(m.code) + '</span>' : ''}</div>
+            <div class="small text-muted">Default Process: <strong>${mhEsc(m.default_stage || 'Any')}</strong> | Capacity: ${mhEsc(m.capacity_note || '—')}</div>
           </div>
-          <span class="badge bg-secondary text-uppercase">${m.status}</span>
+          <span class="badge bg-secondary text-uppercase">${mhEsc(m.status)}</span>
+        </div>
+      `);
+
+      // Keep product filter options fresh for this machine without losing selection
+      const selectedProduct = String($('#mhProduct').val() || '');
+      let opts = '<option value="">All Products</option>';
+      (res.products || []).forEach(p => {
+        opts += `<option value="${mhEsc(p.id)}">${mhEsc(p.name)}</option>`;
+      });
+      $('#mhProduct').html(opts);
+      if (selectedProduct) $('#mhProduct').val(selectedProduct);
+
+      const totalQtyTxt = Number(t.total_qty || 0).toLocaleString(undefined, { maximumFractionDigits: 3 });
+      $('#mhSummary').html(`
+        <div class="col-6 col-md-3">
+          <div class="border rounded p-2 px-3 bg-light h-100">
+            <div class="text-muted small fw-semibold">Total Runs</div>
+            <div class="fw-bold fs-5">${t.total_runs ?? 0}</div>
+            <div class="small text-success">Ongoing: ${t.ongoing_count ?? 0}</div>
+          </div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="border rounded p-2 px-3 bg-light h-100">
+            <div class="text-muted small fw-semibold">Total Machine Time</div>
+            <div class="fw-bold fs-5">${mhEsc(t.total_duration || '0s')}</div>
+            <div class="small text-muted">Sum of all runs</div>
+          </div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="border rounded p-2 px-3 bg-light h-100">
+            <div class="text-muted small fw-semibold">Total Qty Produced</div>
+            <div class="fw-bold fs-5">${totalQtyTxt}</div>
+            <div class="small text-muted">Transferred output</div>
+          </div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="border rounded p-2 px-3 bg-light h-100">
+            <div class="text-muted small fw-semibold">Entries</div>
+            <div class="fw-bold fs-5">${(res.rows || []).length}</div>
+            <div class="small text-muted">${t.legacy_entries ? t.legacy_entries + ' legacy log entry(s)' : 'All run records'}</div>
+          </div>
         </div>
       `);
 
       let rows = '';
-      if (!res.logs.length) {
-        rows = '<tr><td colspan="7" class="text-center text-muted py-3">No production history recorded on this machine yet.</td></tr>';
+      if (!res.rows || !res.rows.length) {
+        rows = '<tr><td colspan="9" class="text-center text-muted py-3">No production history recorded on this machine for the selected filters.</td></tr>';
       } else {
-        res.logs.forEach(l => {
-          const stCls = l.batch_status === 'Running Here'
-            ? 'bg-success'
-            : (l.batch_status && l.batch_status.indexOf('Completed') === 0 ? 'bg-primary' : 'bg-secondary');
+        res.rows.forEach(l => {
+          let badgeCls = 'bg-secondary';
+          if (l.status === 'running') badgeCls = 'bg-success';
+          else if (l.status === 'transferred') badgeCls = 'bg-primary';
+          else if (l.status === 'removed') badgeCls = 'bg-danger';
+          else if (l.status === 'legacy') badgeCls = 'bg-secondary';
+
+          const endedCell = l.is_live
+            ? '<span class="badge bg-success">Running</span>'
+            : (l.ended_at ? `<span class="small">${mhEsc(l.ended_at)}</span>` : '<span class="text-muted">—</span>');
+
+          const durationCell = l.duration
+            ? `<span class="small fw-semibold">${mhEsc(l.duration)}${l.is_live ? ' <span class="text-success">(ongoing)</span>' : ''}</span>`
+            : '<span class="text-muted">—</span>';
+
+          const qtyTxt = Number(l.qty_produced || 0).toLocaleString(undefined, { maximumFractionDigits: 3 });
+          const byTxt = mhEsc(l.started_by) + (l.ended_by ? ` <span class="text-muted">→ ${mhEsc(l.ended_by)}</span>` : '');
+          const stageTxt = (l.source === 'legacy' && l.from_stage)
+            ? `<div class="small text-muted">Stage: ${mhEsc(l.from_stage)} &rarr; ${mhEsc(l.to_stage)}</div>`
+            : '';
+
           rows += `
             <tr>
-              <td class="small text-muted">${l.moved_at}</td>
-              <td class="fw-bold font-monospace small">${l.batch_no}</td>
-              <td class="small">${l.product}</td>
-              <td class="small">${l.from_stage} &rarr; <strong>${l.to_stage}</strong></td>
-              <td class="small fw-semibold">${l.qty_moved} ${l.unit || ''}</td>
+              <td class="small fw-semibold">${mhEsc(l.product)}</td>
+              <td class="fw-bold font-monospace small">${mhEsc(l.batch_no)}</td>
+              <td class="small text-muted">${mhEsc(l.started_at)}</td>
+              <td>${endedCell}</td>
+              <td>${durationCell}</td>
+              <td class="small fw-semibold text-end">${qtyTxt} ${mhEsc(l.unit || '')}</td>
+              <td class="small"><span class="badge ${badgeCls}">${mhEsc(l.status_label || l.status)}</span></td>
+              <td class="small text-muted">${byTxt}</td>
               <td class="small">
-                <span class="badge ${stCls}">${l.batch_status || '—'}</span>
-                ${l.remarks ? `<div class="text-muted mt-1" style="font-size:0.72rem;">${l.remarks}</div>` : ''}
+                ${l.remarks ? `<div class="text-muted" style="font-size:0.72rem;">${mhEsc(l.remarks)}</div>` : ''}
+                ${stageTxt}
+                ${(!l.remarks && !stageTxt) ? '<span class="text-muted">—</span>' : ''}
               </td>
-              <td class="small text-muted">${l.moved_by}</td>
             </tr>
           `;
         });
       }
       $('#mhBody').html(rows);
+    }).fail(function(xhr) {
+      $('#mhBody').html('<tr><td colspan="9" class="text-center text-danger py-3">Failed to load machine history.</td></tr>');
     });
+  }
+
+  $(document).on('click', '.btn-machine-history', function() {
+    currentMhId = $(this).data('id');
+    $('#mhDateFrom').val('');
+    $('#mhDateTo').val('');
+    $('#mhProduct').val('');
+    $('#mhStatus').val('');
+    new bootstrap.Modal(document.getElementById('machineHistoryModal')).show();
+    loadMachineHistory(currentMhId, mhCurrentFilters());
+  });
+
+  $('#mhApplyBtn').on('click', function() {
+    if (!currentMhId) return;
+    loadMachineHistory(currentMhId, mhCurrentFilters());
+  });
+
+  $('#mhProduct, #mhStatus').on('change', function() {
+    if (!currentMhId) return;
+    loadMachineHistory(currentMhId, mhCurrentFilters());
+  });
+
+  $('#mhResetBtn').on('click', function() {
+    $('#mhDateFrom').val('');
+    $('#mhDateTo').val('');
+    $('#mhProduct').val('');
+    $('#mhStatus').val('');
+    if (currentMhId) loadMachineHistory(currentMhId, mhCurrentFilters());
+  });
+
+  $('#mhPrintBtn').on('click', function() {
+    if (!currentMhId) return;
+    const url = "{{ url('/production/machines') }}/" + currentMhId + "/history/print" + mhQueryString(mhCurrentFilters());
+    window.open(url, '_blank');
   });
 
   // Batch Trace Modal

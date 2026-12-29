@@ -1754,22 +1754,200 @@ class BatchRoutingController extends Controller
         }
     }
 
-    public function machineHistory($id)
+    public function machineHistory(Request $request, $id)
     {
         $machine = ProductionMachine::findOrFail($id);
-        $logs = BatchRoutingLog::with(['batch.product', 'batch.variant', 'batch.machine', 'container', 'warehouse', 'mover'])
+        $filters = $this->machineHistoryFilters($request);
+        $data = $this->buildMachineHistoryData($machine, $filters);
+
+        return response()->json([
+            'success' => true,
+        ] + $data);
+    }
+
+    public function machineHistoryPrint(Request $request, $id)
+    {
+        $machine = ProductionMachine::with(['branch'])->findOrFail($id);
+        $filters = $this->machineHistoryFilters($request);
+        $data = $this->buildMachineHistoryData($machine, $filters);
+
+        $filterLabels = [];
+        if ($filters['date_from'] || $filters['date_to']) {
+            $filterLabels['Date'] = ($filters['date_from'] ?: 'Start') . ' to ' . ($filters['date_to'] ?: 'Today');
+        }
+        if ($filters['product_id']) {
+            $product = $data['products']->firstWhere('id', (int) $filters['product_id']);
+            $filterLabels['Product'] = $product['name'] ?? ('#' . $filters['product_id']);
+        }
+        if ($filters['status']) {
+            $filterLabels['Status'] = ucfirst($filters['status']);
+        }
+
+        return view('admin_panel.production.machine_history_print', [
+            'machine'       => $machine,
+            'filters'       => $filters,
+            'rows'          => $data['rows'],
+            'totals'        => $data['totals'],
+            'filterLabels'  => $filterLabels,
+            'printedBy'     => Auth::user()->name ?? 'System',
+            'printedAt'     => now()->format('d M Y, h:i A'),
+        ]);
+    }
+
+    private function machineHistoryFilters(Request $request): array
+    {
+        $status = $request->query('status');
+        if (!in_array($status, ['running', 'transferred', 'removed'], true)) {
+            $status = null;
+        }
+
+        return [
+            'date_from'  => $request->filled('date_from') ? $request->query('date_from') : null,
+            'date_to'    => $request->filled('date_to') ? $request->query('date_to') : null,
+            'product_id' => $request->filled('product_id') ? (int) $request->query('product_id') : null,
+            'status'     => $status,
+        ];
+    }
+
+    private function formatMachineDuration(?int $seconds): ?string
+    {
+        if ($seconds === null) {
+            return null;
+        }
+        $seconds = max(0, (int) $seconds);
+        if ($seconds < 60) {
+            return $seconds . 's';
+        }
+        if ($seconds < 3600) {
+            return intdiv($seconds, 60) . 'm';
+        }
+        if ($seconds < 86400) {
+            return intdiv($seconds, 3600) . 'h ' . intdiv($seconds % 3600, 60) . 'm';
+        }
+        return intdiv($seconds, 86400) . 'd ' . intdiv($seconds % 86400, 3600) . 'h ' . intdiv($seconds % 3600, 60) . 'm';
+    }
+
+    private function buildMachineHistoryData(ProductionMachine $machine, array $filters): array
+    {
+        $productLabel = function ($product, $variant) {
+            $var = $variant ? trim((string) ($variant->size_label ?: $variant->variant_name)) : '';
+            return ($product->item_name ?? 'Unknown Product') . ($var !== '' ? ' (' . $var . ')' : '');
+        };
+
+        // All products that ever ran on this machine (for the filter dropdown).
+        $products = MachineRunningItem::with(['product', 'variant'])
             ->where('machine_id', $machine->id)
-            ->orderByDesc('moved_at')
+            ->orderByDesc('started_at')
             ->orderByDesc('id')
-            ->limit(60)
             ->get()
-            ->map(function ($log) use ($machine) {
+            ->map(fn ($item) => [
+                'id'   => (int) $item->product_id,
+                'name' => $productLabel($item->product, $item->variant),
+            ])
+            ->unique('id')
+            ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
+            ->values();
+
+        // Primary source: actual on-machine run records (with start / end time).
+        $itemQuery = MachineRunningItem::with(['product.unit', 'variant', 'starter', 'ender', 'batch'])
+            ->where('machine_id', $machine->id);
+
+        if ($filters['date_from']) {
+            $itemQuery->whereDate('started_at', '>=', $filters['date_from']);
+        }
+        if ($filters['date_to']) {
+            $itemQuery->whereDate('started_at', '<=', $filters['date_to']);
+        }
+        if ($filters['product_id']) {
+            $itemQuery->where('product_id', $filters['product_id']);
+        }
+        if ($filters['status']) {
+            $itemQuery->where('status', $filters['status']);
+        }
+
+        $items = $itemQuery->orderByDesc('started_at')->orderByDesc('id')->get();
+
+        $statusLabels = [
+            'running'     => 'Running',
+            'transferred' => 'Transferred',
+            'removed'     => 'Removed',
+        ];
+
+        $rows = collect();
+        $totalDuration = 0;
+        $totalQty = 0.0;
+        $ongoingCount = 0;
+
+        foreach ($items as $item) {
+            $durationSeconds = null;
+            if ($item->started_at) {
+                $end = $item->ended_at ?? now();
+                $durationSeconds = max(0, $end->timestamp - $item->started_at->timestamp);
+            }
+            if ($item->status === 'running') {
+                $ongoingCount++;
+            }
+            $totalDuration += (int) ($durationSeconds ?? 0);
+            $totalQty += (float) ($item->qty_produced ?? 0);
+
+            $unit = $item->product->unit->name ?? ($item->product->unit_type ? strtoupper($item->product->unit_type) : 'Pc');
+
+            $rows->push([
+                'id'               => 'run-' . $item->id,
+                'source'           => 'run',
+                'product'          => $productLabel($item->product, $item->variant),
+                'batch_no'         => $item->batch->batch_no ?? '—',
+                'started_at'       => $item->started_at ? $item->started_at->format('d M Y, h:i A') : '—',
+                'ended_at'         => $item->ended_at ? $item->ended_at->format('d M Y, h:i A') : null,
+                'duration_seconds' => $durationSeconds,
+                'duration'         => $this->formatMachineDuration($durationSeconds),
+                'is_live'          => $item->status === 'running',
+                'qty_produced'     => round((float) ($item->qty_produced ?? 0), 3),
+                'unit'             => $unit,
+                'status'           => $item->status,
+                'status_label'     => $statusLabels[$item->status] ?? ucfirst((string) $item->status),
+                'started_by'       => $item->starter->name ?? 'System',
+                'ended_by'         => $item->ender->name ?? null,
+                'remarks'          => $item->remarks,
+                'from_stage'       => null,
+                'to_stage'         => null,
+                'sort_ts'          => $item->started_at ? $item->started_at->timestamp : 0,
+            ]);
+        }
+
+        // Legacy fallback: machine logs that are not linked to a run record
+        // (e.g. batches assigned to the machine through the old flow).
+        if (!$filters['status']) {
+            $linkedBatchIds = MachineRunningItem::where('machine_id', $machine->id)
+                ->whereNotNull('batch_id')
+                ->pluck('batch_id')
+                ->unique()
+                ->all();
+
+            $logQuery = BatchRoutingLog::with(['batch.product', 'batch.variant', 'batch.machine', 'container', 'warehouse', 'mover'])
+                ->where('machine_id', $machine->id)
+                ->where(function ($q) use ($linkedBatchIds) {
+                    if (!empty($linkedBatchIds)) {
+                        $q->whereNull('batch_id')->orWhereNotIn('batch_id', $linkedBatchIds);
+                    }
+                });
+
+            if ($filters['date_from']) {
+                $logQuery->whereDate('moved_at', '>=', $filters['date_from']);
+            }
+            if ($filters['date_to']) {
+                $logQuery->whereDate('moved_at', '<=', $filters['date_to']);
+            }
+            if ($filters['product_id']) {
+                $logQuery->whereHas('batch', fn ($q) => $q->where('product_id', $filters['product_id']));
+            }
+
+            $logs = $logQuery->orderByDesc('moved_at')->orderByDesc('id')->get();
+
+            foreach ($logs as $log) {
                 $batch = $log->batch;
-                $varLabel = ($batch && $batch->variant)
-                    ? trim((string) ($batch->variant->size_label ?: $batch->variant->variant_name))
-                    : '';
                 $product = $batch
-                    ? (($batch->product->item_name ?? 'Unknown') . ($varLabel !== '' ? ' (' . $varLabel . ')' : ''))
+                    ? $productLabel($batch->product, $batch->variant)
                     : '—';
 
                 $batchStatus = '—';
@@ -1777,7 +1955,7 @@ class BatchRoutingController extends Controller
                     if ($batch->status === 'completed') {
                         $batchStatus = 'Completed (Warehouse)';
                     } elseif ((int) $batch->machine_id === (int) $machine->id) {
-                        $batchStatus = 'Running Here';
+                        $batchStatus = 'On Machine';
                     } elseif ($batch->machine) {
                         $batchStatus = 'Moved to ' . $batch->machine->name;
                     } else {
@@ -1785,25 +1963,36 @@ class BatchRoutingController extends Controller
                     }
                 }
 
-                return [
-                    'id'           => $log->id,
-                    'batch_no'     => $batch ? $batch->batch_no : '—',
-                    'product'      => $product,
-                    'from_stage'   => $log->from_stage ? ProductionStage::nameOf($log->from_stage) : 'Production Start',
-                    'to_stage'     => ProductionStage::nameOf($log->to_stage),
-                    'qty_moved'    => $log->qty_moved,
-                    'unit'         => $batch ? $batch->unit : '',
-                    'container'    => $log->container ? $log->container->name : '—',
-                    'warehouse'    => $log->warehouse ? $log->warehouse->warehouse_name : '—',
-                    'moved_by'     => $log->mover ? $log->mover->name : 'System',
-                    'moved_at'     => $log->moved_at ? $log->moved_at->format('d M Y, h:i A') : '',
-                    'remarks'      => $log->remarks,
-                    'batch_status' => $batchStatus,
-                ];
-            });
+                $rows->push([
+                    'id'               => 'log-' . $log->id,
+                    'source'           => 'legacy',
+                    'product'          => $product,
+                    'batch_no'         => $batch ? $batch->batch_no : '—',
+                    'started_at'       => $log->moved_at ? $log->moved_at->format('d M Y, h:i A') : '—',
+                    'ended_at'         => null,
+                    'duration_seconds' => null,
+                    'duration'         => null,
+                    'is_live'          => false,
+                    'qty_produced'     => round((float) $log->qty_moved, 3),
+                    'unit'             => $batch ? $batch->unit : '',
+                    'status'           => 'legacy',
+                    'status_label'     => $batchStatus,
+                    'started_by'       => $log->mover->name ?? 'System',
+                    'ended_by'         => null,
+                    'remarks'          => $log->remarks,
+                    'from_stage'       => $log->from_stage ? ProductionStage::nameOf($log->from_stage) : 'Production Start',
+                    'to_stage'         => ProductionStage::nameOf($log->to_stage),
+                    'sort_ts'          => $log->moved_at ? $log->moved_at->timestamp : 0,
+                ]);
+            }
+        }
 
-        return response()->json([
-            'success' => true,
+        $rows = $rows->sortByDesc('sort_ts')->values()->map(function ($row) {
+            unset($row['sort_ts']);
+            return $row;
+        });
+
+        return [
             'machine' => [
                 'id'            => $machine->id,
                 'name'          => $machine->name,
@@ -1811,9 +2000,18 @@ class BatchRoutingController extends Controller
                 'capacity_note' => $machine->capacity_note,
                 'status'        => $machine->status,
                 'default_stage' => $machine->defaultStageName(),
-                'total_entries' => $logs->count(),
             ],
-            'logs' => $logs,
-        ]);
+            'filters' => $filters,
+            'products' => $products,
+            'rows'    => $rows->values(),
+            'totals'  => [
+                'total_runs'             => $items->count(),
+                'total_qty'              => round($totalQty, 3),
+                'total_duration_seconds' => $totalDuration,
+                'total_duration'         => $this->formatMachineDuration($totalDuration) ?? '0s',
+                'ongoing_count'          => $ongoingCount,
+                'legacy_entries'         => $rows->where('source', 'legacy')->count(),
+            ],
+        ];
     }
 }
