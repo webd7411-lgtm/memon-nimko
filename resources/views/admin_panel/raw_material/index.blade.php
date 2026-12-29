@@ -470,7 +470,8 @@
               <thead>
                 <tr>
                   <th>#</th>
-                  <th>Name</th>
+                  <th>Name / Code</th>
+                  <th>Added Date</th>
                   <th>Units & Ratio</th>
                   <th>Purchase Price / Unit</th>
                   <th>Branch Stock</th>
@@ -483,7 +484,15 @@
                 @php $lastCost = $m->lastPurchaseCost(); @endphp
                 <tr>
                   <td class="mid fw-bold" data-label="#">{{ $m->id }}</td>
-                  <td class="mname fw-bold text-dark" data-label="Name">{{ $m->name }}</td>
+                  <td class="mname fw-bold text-dark" data-label="Name">
+                    {{ $m->name }}
+                    @if($m->urdu_name)
+                      <div class="small text-muted fw-normal font-monospace">Code: {{ $m->urdu_name }}</div>
+                    @endif
+                  </td>
+                  <td data-label="Added Date" class="text-muted small">
+                    {{ $m->created_at ? \Carbon\Carbon::parse($m->created_at)->format('d M Y') : '-' }}
+                  </td>
                   <td class="munit" data-label="Units">
                     <span class="badge bg-primary-subtle text-primary border">{{ strtoupper($m->unit) }}</span>
                     @if($m->consumption_unit && $m->consumption_unit != $m->unit)
@@ -1462,8 +1471,8 @@
               <input type="text" name="name" id="materialName" class="fld" required placeholder="e.g. Dough, Sugar" />
             </div>
             <div class="col-md-6">
-              <label class="lbl"><i class="bi bi-fonts"></i> Urdu Name (Optional)</label>
-              <input type="text" name="urdu_name" id="materialUrduName" class="fld" placeholder="اردو نام" />
+              <label class="lbl"><i class="bi bi-upc-scan"></i> Code (Optional)</label>
+              <input type="text" name="urdu_name" id="materialUrduName" class="fld" placeholder="e.g. RM-001" />
             </div>
             <div class="col-md-6">
               <label class="lbl"><i class="bi bi-bag-check-fill"></i> Purchase Unit (Vendor)</label>

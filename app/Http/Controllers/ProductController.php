@@ -215,13 +215,35 @@ class ProductController extends Controller
         }
         $userId = Auth::id();
 
+        // Derive product_name and unit_type from first variant when not provided at top level
+        if (!$request->filled('product_name')) {
+            $firstVariantName = collect($request->input('variant_name', []))
+                ->map(fn ($v) => trim((string) $v))
+                ->first(fn ($v) => $v !== '');
+            if ($firstVariantName) {
+                $request->merge(['product_name' => $firstVariantName]);
+            }
+        }
+        if (!$request->filled('unit_type')) {
+            $firstUnit = collect($request->input('variant_size_unit', []))
+                ->map(fn ($v) => trim((string) $v))
+                ->first(fn ($v) => $v !== '');
+            if ($firstUnit) {
+                $request->merge(['unit_type' => $firstUnit]);
+            }
+        }
+
         // basic validation
         $request->validate([
-            'product_name'   => 'required|string|max:255|unique:products,item_name',
-            'category_id'    => 'nullable|integer',
-            'barcode_path'    => 'nullable|unique:products,barcode_path',
-            'sub_category_id' => 'nullable|integer',
-            'unit_type'      => 'required|string|in:kg,piece,pound',
+            'product_name'            => 'required|string|max:255|unique:products,item_name',
+            'product_type'            => 'required|string|in:fg,wip',
+            'pcs_per_carton'          => 'nullable|integer|min:1',
+            'raw_material_usage_qty'  => 'nullable|numeric|min:0',
+            'raw_material_usage_unit' => 'nullable|string|in:gm,kg',
+            'category_id'             => 'nullable|integer',
+            'barcode_path'            => 'nullable|unique:products,barcode_path',
+            'sub_category_id'         => 'nullable|integer',
+            'unit_type'               => 'required|string|max:50',
         ]);
 
         // Generate next item code
@@ -262,9 +284,13 @@ class ProductController extends Controller
                 'item_code'       => $nextCode,
                 'item_name'       => $request->input('product_name'),
                 'barcode_path'    => $request->input('barcode_path') ?? null,
-                'unit_id'         => $request->input('unit'),
-                'unit_type'       => $request->input('unit_type'),
-                'brand_id'        => $brandId,
+                'unit_id'                 => $request->input('unit'),
+                'unit_type'               => $request->input('unit_type'),
+                'product_type'            => $request->input('product_type', 'fg'),
+                'pcs_per_carton'          => max(1, (int)($request->input('pcs_per_carton', 1) ?: 1)),
+                'raw_material_usage_qty'  => max(0, (float)($request->input('raw_material_usage_qty', 0) ?: 0)),
+                'raw_material_usage_unit' => $request->input('raw_material_usage_unit', 'gm'),
+                'brand_id'                => $brandId,
                 'wholesale_price' => 0,
                 'price'           => 0,
                 'initial_stock'   => 0,
@@ -525,9 +551,13 @@ class ProductController extends Controller
                 'sub_category_id' => $subCategoryId,
                 'item_name'       => $request->input('product_name'),
                 'barcode_path'    => $request->input('barcode_path') ?? $product->barcode_path,
-                'unit_id'         => $request->input('unit'),
-                'unit_type'       => $request->input('unit_type'),
-                'brand_id'        => $brandId,
+                'unit_id'                 => $request->input('unit'),
+                'unit_type'               => $request->input('unit_type'),
+                'product_type'            => $request->input('product_type', 'fg'),
+                'pcs_per_carton'          => max(1, (int)($request->input('pcs_per_carton', 1) ?: 1)),
+                'raw_material_usage_qty'  => max(0, (float)($request->input('raw_material_usage_qty', 0) ?: 0)),
+                'raw_material_usage_unit' => $request->input('raw_material_usage_unit', 'gm'),
+                'brand_id'                => $brandId,
                 'alert_quantity'  => $request->input('alert_quantity') ? (int)$request->input('alert_quantity') : 0,
                 'note'            => $request->input('note'),
                 'recipe_batch_yield' => (float)($request->input('recipe_batch_yield', 1) ?: 1),
