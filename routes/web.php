@@ -266,6 +266,14 @@ Route::middleware('auth')->group(function () {
     Route::put('/production/containers/{id}', [BatchRoutingController::class, 'updateContainer'])->name('production.containers.update')->middleware('permission:Production|Purchase');
     Route::delete('/production/containers/{id}', [BatchRoutingController::class, 'destroyContainer'])->name('production.containers.destroy')->middleware('permission:Production|Purchase');
 
+    // Simple Recipes Routes
+    Route::get('/recipes', [\App\Http\Controllers\RecipeController::class, 'index'])->name('recipes.index');
+    Route::get('/recipes/create', [\App\Http\Controllers\RecipeController::class, 'create'])->name('recipes.create');
+    Route::post('/recipes/store', [\App\Http\Controllers\RecipeController::class, 'store'])->name('recipes.store');
+    Route::get('/recipes/{id}/edit', [\App\Http\Controllers\RecipeController::class, 'edit'])->name('recipes.edit');
+    Route::put('/recipes/{id}', [\App\Http\Controllers\RecipeController::class, 'update'])->name('recipes.update');
+    Route::delete('/recipes/{id}', [\App\Http\Controllers\RecipeController::class, 'destroy'])->name('recipes.destroy');
+
     // Manufacturing Department & Batch Costing Reports
     Route::get('/manufacturing-reports', [ManufacturingReportController::class, 'index'])->name('manufacturing-reports.index')->middleware('permission:Production Report|Purchase');
 

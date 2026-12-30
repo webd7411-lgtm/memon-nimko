@@ -93,8 +93,9 @@ class ProductionController extends Controller
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get();
+        $recipes = \App\Models\Recipe::with('items.rawMaterial')->orderBy('name')->get();
 
-        return view('admin_panel.production.create', compact('products', 'rawMaterials', 'containers', 'departments'));
+        return view('admin_panel.production.create', compact('products', 'rawMaterials', 'containers', 'departments', 'recipes'));
     }
 
     public function store(Request $request)

@@ -404,6 +404,9 @@
                                         @can('Brands')
                                         <li><a href="{{ route('Brand.home') }}"><i class="fas fa-copyright"></i> Brands</a></li>
                                         @endcan
+                                        @can('Units')
+                                        <li><a href="{{ route('Unit.home') }}"><i class="fas fa-balance-scale"></i> Units</a></li>
+                                        @endcan
                                     </ul>
                                 </div>
                                 @endcanany
@@ -411,20 +414,12 @@
                                 @canany(['Purchase','Purchase Return','Vendor','Production','Raw Materials','Stock Adjustment'])
                                 <!-- Purchase & Inventory -->
                                 <div class="col-group col-md-3">
-                                    <p class="category-heading"><i class="fas fa-shopping-bag me-1"></i> Purchase & Factory</p>
+                                    <p class="category-heading"><i class="fas fa-shopping-bag me-1"></i> Purchase & Inventory</p>
                                     <ul class="submenu-item">
                                         @can('Purchase')
                                         <li><a href="{{ route('add_purchase') }}"><i class="fas fa-cart-plus"></i> Create Purchase</a></li>
                                         <li><a href="{{ route('Purchase.home') }}"><i class="fas fa-shopping-cart"></i> Purchase Invoices</a></li>
                                         @endcan
-                                        @canany(['Production','Purchase'])
-                                        <li><a href="{{ route('production.index') }}"><i class="fas fa-industry"></i> Own Production</a></li>
-                                        <li><a href="{{ route('production.batch-routing.index') }}"><i class="fas fa-route"></i> Batch Routing (WIP)</a></li>
-                                        <li><a href="{{ route('departments.index') }}"><i class="fas fa-sitemap"></i> Departments</a></li>
-                                        <li><a href="{{ route('material-issues.index') }}"><i class="fas fa-share-square"></i> Material Issue</a></li>
-                                        <li><a href="{{ route('department-stock.index') }}"><i class="fas fa-boxes"></i> Department Stock</a></li>
-                                        <li><a href="{{ route('leftovers.index') }}"><i class="fas fa-archive"></i> Leftover Ledger</a></li>
-                                        @endcanany
                                         @canany(['Raw Materials','Purchase'])
                                         <li><a href="{{ route('raw-materials.index') }}"><i class="fas fa-cubes"></i> Raw Materials</a></li>
                                         @endcanany
@@ -489,6 +484,32 @@
                                 @endcanany
 
                             </div>
+                        </div>
+                    </li>
+                    @endcanany
+
+                    @canany(['Production','Raw Materials','Purchase'])
+                    @php
+                        $isFactoryActive = request()->is('recipes*') || request()->is('production*') || request()->is('departments*') || request()->is('material-issues*') || request()->is('department-stock*') || request()->is('leftovers*');
+                    @endphp
+                    <!-- Recipes & Factory Menu -->
+                    <li class="nav-item {{ $isFactoryActive ? 'active' : '' }}">
+                        <a href="#" class="nav-link">
+                            <i class="menu_icon fas fa-book-open"></i>
+                            <span class="menu-title">Recipes & Factory</span>
+                            <i class="menu-arrow feather ft-chevron-down"></i>
+                        </a>
+
+                        <div class="submenu">
+                            <ul class="submenu-item">
+                                <li><a href="{{ route('recipes.index') }}"><i class="fas fa-book-open"></i> <span>Recipes</span></a></li>
+                                <li><a href="{{ route('production.index') }}"><i class="fas fa-industry"></i> <span>Own Production</span></a></li>
+                                <li><a href="{{ route('production.batch-routing.index') }}"><i class="fas fa-route"></i> <span>Batch Routing (WIP)</span></a></li>
+                                <li><a href="{{ route('departments.index') }}"><i class="fas fa-sitemap"></i> <span>Departments</span></a></li>
+                                <li><a href="{{ route('material-issues.index') }}"><i class="fas fa-share-square"></i> <span>Material Issue</span></a></li>
+                                <li><a href="{{ route('department-stock.index') }}"><i class="fas fa-boxes"></i> <span>Department Stock</span></a></li>
+                                <li><a href="{{ route('leftovers.index') }}"><i class="fas fa-archive"></i> <span>Leftover Ledger</span></a></li>
+                            </ul>
                         </div>
                     </li>
                     @endcanany

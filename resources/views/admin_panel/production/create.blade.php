@@ -330,6 +330,24 @@
         </div>
 
         <div class="col-12 col-sm-6 col-md-3">
+          <label class="pc-label"><i class="bi bi-journal-text me-1 text-success"></i> Recipe</label>
+          <select name="recipe_id" id="recipeSelect" class="pc-select">
+            <option value="">-- Select Recipe --</option>
+            @foreach($recipes ?? [] as $rcp)
+              <option value="{{ $rcp->id }}" data-weight="{{ (float)$rcp->batch_weight_kg }}">
+                {{ $rcp->name }} ({{ rtrim(rtrim(number_format($rcp->batch_weight_kg, 3), '0'), '.') }} KG / Batch)
+              </option>
+            @endforeach
+          </select>
+        </div>
+
+        <div class="col-12 col-sm-6 col-md-3">
+          <label class="pc-label"><i class="bi bi-layers-half me-1 text-success"></i> Batches</label>
+          <input type="number" name="batch_count" id="batchCountInput" step="any" min="0.001" value="1" class="pc-input fw-bold text-center" placeholder="1">
+          <small class="text-success fw-semibold d-block mt-1" id="batchWeightPreview"></small>
+        </div>
+
+        <div class="col-12 col-sm-6 col-md-3">
           <label class="pc-label"><i class="bi bi-diagram-3 me-1 text-success"></i> First Department</label>
           <select name="initial_department_id" id="initialDepartmentSelect" class="pc-select">
             <option value="">Same as production department / auto</option>
@@ -379,15 +397,13 @@
         <table class="pc-table">
           <thead>
             <tr>
-              <th class="text-start" style="width:22%;">Product</th>
-              <th style="width:8%;">Code</th>
-              <th style="width:7%;">Unit</th>
-              <th style="width:11%;">Entered Qty (KG/Pc)</th>
-              <th style="width:9%;">Labour / Pc</th>
-              <th style="width:10%;">Total Labour</th>
-              <th style="width:10%;">Extra Cost</th>
-              <th style="width:12%;">Extra Remark</th>
-              <th style="width:11%;">Note</th>
+              <th class="text-start" style="width:28%;">Product</th>
+              <th style="width:10%;">Code</th>
+              <th style="width:10%;">Labour / Pc</th>
+              <th style="width:11%;">Total Labour</th>
+              <th style="width:11%;">Extra Cost</th>
+              <th style="width:13%;">Extra Remark</th>
+              <th style="width:12%;">Note</th>
               <th style="width:50px;">Action</th>
             </tr>
           </thead>
@@ -435,15 +451,9 @@
               <td>
                 <span class="mobile-lbl">Code</span>
                 <input type="text" class="pc-input code-display text-center" readonly>
-              </td>
-              <td>
-                <span class="mobile-lbl">Unit</span>
-                <input type="text" class="pc-input unit-display text-center fw-bold" readonly>
-              </td>
-              <td>
-                <span class="mobile-lbl">Entered Qty</span>
-                <input type="number" step="0.001" name="qty[]" class="pc-input qty-input text-center fw-bold" required min="0.001" placeholder="0.000">
-                <small class="text-muted d-block conversion-display" style="font-size:0.75rem;"></small>
+                <input type="hidden" class="unit-display" value="KG">
+                <input type="hidden" name="qty[]" class="qty-input" value="1">
+                <span class="conversion-display d-none"></span>
               </td>
               <td>
                 <span class="mobile-lbl">Labour / Pc</span>
@@ -896,6 +906,66 @@ $(document).ready(function() {
       complete: function() { btn.prop('disabled', false); }
     });
   });
+  // ── Recipe Auto-Load by Batches ──
+  const recipesData = {!! json_encode(($recipes ?? collect())->mapWithKeys(function($r) {
+    return [$r->id => [
+      'id' => $r->id,
+      'name' => $r->name,
+      'batch_weight_kg' => (float) $r->batch_weight_kg,
+      'items' => $r->items->map(function($it) {
+        $rm = $it->rawMaterial;
+        return [
+          'raw_material_id' => $it->raw_material_id,
+          'name' => $rm ? ($rm->name . ' (' . ($rm->consumption_unit ?? $rm->unit ?? '') . ')') : ('RM #' . $it->raw_material_id),
+          'qty' => (float) $it->qty,
+          'cost' => $rm ? (float) $rm->lastPurchaseCost() : 0,
+          'factor' => ($rm && (float)$rm->conversion_factor > 0) ? (float) $rm->conversion_factor : 1,
+        ];
+      })->values()->all(),
+    ]];
+  })->all()) !!};
+
+  function applyRecipeToForm() {
+    const recipeId = $('#recipeSelect').val();
+    const batches = Math.max(0, parseFloat($('#batchCountInput').val()) || 0);
+    $('#rmUsageBody .recipe-auto-row').remove();
+
+    if (!recipeId || !recipesData[recipeId] || batches <= 0) {
+      $('#batchWeightPreview').text('');
+      if (typeof calcTotalCost === 'function') calcTotalCost();
+      return;
+    }
+
+    const rcp = recipesData[recipeId];
+    const totalKg = rcp.batch_weight_kg * batches;
+    $('#batchWeightPreview').text('Total: ' + totalKg.toLocaleString(undefined, { maximumFractionDigits: 3 }) + ' KG (' + batches + ' batch)');
+
+    // Set hidden qty[] on product rows to total batch weight KG
+    $('#productionItems .qty-input').val(totalKg > 0 ? totalKg : 1);
+
+    const tbody = document.getElementById('rmUsageBody');
+    rcp.items.forEach(function(item) {
+      const reqQty = item.qty * batches;
+      const tr = document.createElement('tr');
+      tr.className = 'rm-row recipe-auto-row';
+      tr.innerHTML =
+        '<td>' +
+          '<input type="hidden" name="rm_type[]" class="rm-type" value="rm">' +
+          '<input type="hidden" name="rm_id[]" value="' + item.raw_material_id + '">' +
+          '<input type="hidden" name="rm_factor[]" class="rm-factor" value="' + item.factor + '">' +
+          '<input type="hidden" name="rm_cost[]" class="rm-cost" value="' + item.cost.toFixed(2) + '">' +
+          '<input type="text" class="pc-input fw-bold" value="' + $('<div>').text(item.name).html() + '" readonly style="background:#f1f5f9;color:#0f172a;">' +
+        '</td>' +
+        '<td><input type="number" step="any" name="rm_qty[]" class="pc-input rm-qty text-center fw-bold" value="' + Number(reqQty.toFixed(3)) + '" min="0"></td>' +
+        '<td class="text-center"><button type="button" class="btn btn-danger btn-sm remove-rm-row" style="background:#ef4444;border:none;border-radius:6px;width:30px;height:30px;" title="Remove"><i class="bi bi-trash-fill text-white"></i></button></td>';
+      if (tbody) tbody.insertBefore(tr, tbody.firstChild);
+    });
+
+    if (typeof calcTotalCost === 'function') calcTotalCost();
+  }
+
+  $('#recipeSelect').on('change', applyRecipeToForm);
+  $('#batchCountInput').on('input change', applyRecipeToForm);
 });
 </script>
 
