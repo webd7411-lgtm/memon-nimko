@@ -579,6 +579,26 @@ class SaleController extends Controller
             ->get();
     }
 
+    private function attachCustomerBalances($customers): void
+    {
+        $ids = $customers->pluck('id')->all();
+        if (empty($ids)) {
+            return;
+        }
+        $closingBalances = \Illuminate\Support\Facades\DB::table('customer_ledgers')
+            ->select('customer_id', 'closing_balance')
+            ->whereIn('customer_id', $ids)
+            ->orderBy('id', 'asc')
+            ->get()
+            ->keyBy('customer_id');
+
+        foreach ($customers as $c) {
+            $c->closing_balance = isset($closingBalances[$c->id])
+                ? (float) $closingBalances[$c->id]->closing_balance
+                : (float) ($c->opening_balance ?? 0);
+        }
+    }
+
     public function saleScreen()
     {
         Product::autoSyncVariantStocks();
@@ -588,6 +608,7 @@ class SaleController extends Controller
             $customerQuery->where('branch_id', $branchId);
         }
         $customers = $customerQuery->orderBy('customer_name')->get();
+        $this->attachCustomerBalances($customers);
 
         // 🔹 Fetch Active Distributors
         $distributors = \App\Models\Distributor::where('status', 'active')
@@ -3912,8 +3933,8 @@ class SaleController extends Controller
             $distributor = \App\Models\Distributor::where('name', $sale->customer_relation->customer_name)->first();
         }
 
-        // Distributor invoices (or explicit A4 format requests) render professional A4 Invoice
-        if ($isDistributor || request('format') === 'a4' || request('a4') == 1) {
+        // Render A4 / A4-Half invoice by default for all roles & customers (unless thermal/token_only is explicitly requested)
+        if (request('format') !== 'thermal' && request('mode') !== 'token_only') {
             return view('admin_panel.sale.sale_invoice_a4', [
                 'sale'          => $sale,
                 'bill'          => $bill,
@@ -3951,6 +3972,7 @@ class SaleController extends Controller
             });
         }
         $customers = $customerQuery->orderBy('customer_name')->get();
+        $this->attachCustomerBalances($customers);
 
         // 2. Fetch Active Distributors
         $distributors = \App\Models\Distributor::where('status', 'active')

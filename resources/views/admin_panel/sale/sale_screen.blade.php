@@ -318,22 +318,22 @@
 
 .ss-barcode-box i.fa-barcode {
     position: absolute;
-    left: 10px;
+    left: 14px;
     top: 50%;
     transform: translateY(-50%);
-    font-size: 16px;
+    font-size: 20px;
     color: #0284c7;
     pointer-events: none;
 }
 
 .ss-barcode-input {
     width: 100%;
-    height: 32px;
-    padding: 4px 30px 4px 34px;
-    border: 1.5px solid #bae6fd;
-    border-radius: 16px;
-    font-size: 12.5px;
-    font-weight: 600;
+    height: 44px;
+    padding: 8px 36px 8px 42px;
+    border: 2px solid #7dd3fc;
+    border-radius: 12px;
+    font-size: 14.5px;
+    font-weight: 700;
     outline: none;
     background: #f0f9ff;
     transition: all 0.2s ease;
@@ -342,19 +342,19 @@
 .ss-barcode-input:focus {
     border-color: #0284c7;
     background: #ffffff;
-    box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.18);
+    box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.2);
 }
 
 .ss-btn-clear-barcode {
     position: absolute;
-    right: 8px;
+    right: 12px;
     top: 50%;
     transform: translateY(-50%);
     background: none;
     border: none;
     color: #94a3b8;
     cursor: pointer;
-    font-size: 13px;
+    font-size: 15px;
     display: none;
 }
 .ss-btn-clear-barcode:hover { color: #ef4444; }
@@ -511,7 +511,7 @@
 
 /* Row Product Image Cell */
 .row-img-col {
-    width: 64px;
+    width: 48px;
     text-align: center;
     background: #ffffff;
 }
@@ -520,12 +520,12 @@
     align-items: center;
     justify-content: center;
     width: 100%;
-    height: 48px;
+    height: 44px;
     padding: 2px;
 }
 .ss-row-img {
-    width: 44px;
-    height: 44px;
+    width: 36px;
+    height: 36px;
     object-fit: cover;
     border-radius: 5px;
     border: 1px solid #cbd5e1;
@@ -538,8 +538,8 @@
     border-color: #0f766e;
 }
 .ss-row-img-placeholder {
-    width: 44px;
-    height: 44px;
+    width: 36px;
+    height: 36px;
     border-radius: 5px;
     border: 1px dashed #cbd5e1;
     background: #f8fafc;
@@ -547,7 +547,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 14px;
+    font-size: 13px;
 }
 .ss-prod-item-img {
     width: 34px;
@@ -610,6 +610,7 @@
 
 .ss-excel-table {
     width: 100%;
+    min-width: 840px;
     margin-bottom: 0;
     border-collapse: separate !important;
     border-spacing: 0 !important;
@@ -723,15 +724,15 @@
     height: 100%;
 }
 .ss-prod-search-wrap .ss-excel-input {
-    padding-right: 24px;
+    padding: 2px 20px 2px 5px;
 }
 .ss-prod-search-icon {
     position: absolute;
-    right: 7px;
+    right: 5px;
     top: 50%;
     transform: translateY(-50%);
     color: #94a3b8;
-    font-size: 11px;
+    font-size: 10px;
     pointer-events: none;
 }
 
@@ -747,21 +748,24 @@
     min-width: 0;
     height: 100%;
     border: none !important;
+    padding: 2px 2px;
+    text-align: center;
 }
 .ss-disc-toggle-btn {
     border: none;
     border-radius: 3px;
-    padding: 1px 5px;
-    font-size: 10.5px;
+    padding: 1px 4px;
+    font-size: 10px;
     font-weight: 800;
     cursor: pointer;
-    margin: 0 4px;
-    height: 22px;
+    margin: 0 2px;
+    height: 20px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     transition: all 0.15s ease;
     user-select: none;
+    flex-shrink: 0;
 }
 .ss-disc-toggle-btn.btn-pct {
     background: #0f766e;
@@ -1260,6 +1264,7 @@ tr.ss-grid-row.ss-row-return .ss-prod-search-input {
     .ss-excel-table tbody {
         display: block !important;
         width: 100% !important;
+        min-width: 0 !important;
         table-layout: auto !important;
         background: transparent !important;
     }
@@ -1632,8 +1637,8 @@ tr.ss-grid-row.ss-row-return .ss-prod-search-input {
                                     @if(isset($customers) && $customers->count() > 0)
                                         <optgroup label="📋 REGULAR CUSTOMERS">
                                             @foreach($customers as $c)
-                                                <option value="{{ $c->id }}" data-type="customer" {{ (isset($sale) && $sale->customer == $c->id) ? "selected" : "" }} data-credit="{{ $c->credit_allowed ? '1' : '0' }}" data-phone="{{ $c->mobile }}">
-                                                    👤 {{ $c->customer_name }} {{ $c->mobile ? '- ' . $c->mobile : '' }}
+                                                <option value="{{ $c->id }}" data-type="customer" {{ (isset($sale) && $sale->customer == $c->id) ? "selected" : "" }} data-credit="{{ $c->credit_allowed ? '1' : '0' }}" data-phone="{{ $c->mobile }}" data-code="{{ $c->customer_id }}" data-balance="{{ (float)($c->closing_balance ?? 0) }}">
+                                                    👤 {{ $c->customer_id ? '[' . $c->customer_id . '] ' : '' }}{{ $c->customer_name }} {{ $c->mobile ? '- ' . $c->mobile : '' }}
                                                 </option>
                                             @endforeach
                                         </optgroup>
@@ -1699,7 +1704,7 @@ tr.ss-grid-row.ss-row-return .ss-prod-search-input {
                         <input type="text" id="barcodeScanner" class="ss-barcode-input" placeholder="Search Product Name, Barcode, SKU or Group Code..." autocomplete="off" autofocus>
                         <button type="button" id="btnClearBarcode" class="ss-btn-clear-barcode">✕</button>
                     </div>
-                    <button type="button" class="ss-btn-add-row" id="btnAddGridRow" title="Add New Row (F4)" style="height: 32px; white-space: nowrap;">
+                    <button type="button" class="ss-btn-add-row" id="btnAddGridRow" title="Add New Row (F4)" style="height: 44px; white-space: nowrap;">
                         <i class="fas fa-plus"></i> Add Row (F4)
                     </button>
                 </div>
@@ -1756,18 +1761,18 @@ tr.ss-grid-row.ss-row-return .ss-prod-search-input {
                         <table class="ss-excel-table" id="saleGridTable">
                             <thead>
                                 <tr>
-                                    <th style="width: 36px;">#</th>
-                                    <th style="width: 38%;">PRODUCT</th>
-                                    <th style="width: 70px;">STOCK</th>
-                                    <th style="width: 75px;">QTY</th>
-                                    <th style="width: 85px;">SIZE</th>
-                                    <th style="width: 90px;">PRICE</th>
-                                    <th style="width: 64px;" class="text-center">IMG</th>
-                                    <th style="width: 75px;" class="text-center" title="Trade Offer (Free / Scheme Qty)">T.O</th>
-                                    <th style="width: 130px;">DISCOUNT</th>
-                                    <th style="width: 115px;">AMOUNT</th>
-                                    <th style="width: 68px;" class="ss-return-th" title="Check to Return this item in this bill">Return</th>
-                                    <th style="width: 36px;">✕</th>
+                                    <th style="width: 28px;">#</th>
+                                    <th style="width: auto;">PRODUCT</th>
+                                    <th style="width: 54px;">STOCK</th>
+                                    <th style="width: 54px;">QTY</th>
+                                    <th style="width: 64px;">SIZE</th>
+                                    <th style="width: 72px;">PRICE</th>
+                                    <th style="width: 48px;" class="text-center">IMG</th>
+                                    <th style="width: 48px;" class="text-center" title="Trade Offer (Free / Scheme Qty)">T.O</th>
+                                    <th style="width: 58px;">DISC</th>
+                                    <th style="width: 86px;">AMOUNT</th>
+                                    <th style="width: 52px;" class="ss-return-th" title="Check to Return this item in this bill">Return</th>
+                                    <th style="width: 28px;">✕</th>
                                 </tr>
                             </thead>
                             <tbody id="saleGridBody">
@@ -3420,16 +3425,21 @@ $(document).ready(function() {
                   .html('<i class="fas fa-store me-1"></i> Retail Shop' + dueText);
         } else if (type === 'customer') {
             const creditAllowed = $selected.data('credit') == '1';
+            const custCode = $selected.data('code') || '';
+            const codeTag = custCode ? ` [${custCode}]` : '';
+            const balText = balance > 0
+                ? ` (Due: Rs. ${balance.toLocaleString()})`
+                : (balance < 0 ? ` (Adv: Rs. ${Math.abs(balance).toLocaleString()})` : ' (Bal: Rs. 0)');
             if (creditAllowed) {
                 $badge.attr('class', 'badge bg-success text-white border-0 fw-bold')
                       .removeAttr('style')
                       .attr('style', 'font-size: 10px; padding: 2px 6px;')
-                      .html('<i class="fas fa-check-circle me-1"></i> Credit Customer');
+                      .html(`<i class="fas fa-check-circle me-1"></i> Credit Customer${codeTag}${balText}`);
             } else {
-                $badge.attr('class', 'badge bg-secondary text-white border-0')
+                $badge.attr('class', 'badge bg-secondary text-white border-0 fw-bold')
                       .removeAttr('style')
                       .attr('style', 'font-size: 10px; padding: 2px 6px;')
-                      .html('<i class="fas fa-user-tag me-1"></i> Regular Customer');
+                      .html(`<i class="fas fa-user-tag me-1"></i> Regular Customer${codeTag}${balText}`);
             }
         }
     }
@@ -3595,10 +3605,13 @@ $(document).ready(function() {
                 if (resp.success && resp.customer) {
                     const cust = resp.customer;
                     setSaleTypeMode('customer', true);
-                    const opt = new Option(`👤 ${cust.customer_name}${cust.mobile ? ' - ' + cust.mobile : ''}`, cust.id, true, true);
+                    const idPrefix = cust.customer_id ? `[${cust.customer_id}] ` : '';
+                    const opt = new Option(`👤 ${idPrefix}${cust.customer_name}${cust.mobile ? ' - ' + cust.mobile : ''}`, cust.id, true, true);
                     $(opt).attr('data-type', 'customer')
                           .attr('data-credit', cust.credit_allowed ? '1' : '0')
-                          .attr('data-phone', cust.mobile || '');
+                          .attr('data-phone', cust.mobile || '')
+                          .attr('data-code', cust.customer_id || '')
+                          .attr('data-balance', parseFloat(cust.opening_balance || 0));
                     $('#customerSelect').append(opt).trigger('change');
                     if ($.fn.select2) {
                         $('#customerSelect').trigger('change.select2');
