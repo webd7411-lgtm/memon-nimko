@@ -525,7 +525,7 @@
                   <optgroup label="Raw Materials">
                     @foreach($rawMaterials as $rm)
                     <option value="{{ $rm->id }}" data-type="rm" data-stock="{{ $rm->currentStock() }}" data-cost="{{ $rm->lastPurchaseCost() }}" data-factor="{{ $rm->conversion_factor ?? 1 }}">
-                      [Raw Material] {{ $rm->name }} (Purchase: {{ $rm->unit }}, Recipe: {{ $rm->consumption_unit ?? $rm->unit }}) [Stock: {{ $rm->currentStock() }}]
+                      [Raw Material] {{ $rm->urdu_name ?: ('RM #' . $rm->id) }} (Purchase: {{ $rm->unit }}, Recipe: {{ $rm->consumption_unit ?? $rm->unit }}) [Stock: {{ $rm->currentStock() }}]
                     </option>
                     @endforeach
                   </optgroup>
@@ -784,8 +784,8 @@ $(document).ready(function() {
           var itemId = isProduct ? item.ingredient_product_id : item.raw_material_id;
           var itemType = isProduct ? 'product' : 'rm';
           var itemName = isProduct 
-            ? (item.ingredient_product ? item.ingredient_product.item_name + ' [Base Product]' : 'Product #' + itemId)
-            : (item.raw_material ? item.raw_material.name + ' (' + (item.raw_material.consumption_unit || item.raw_material.unit || '') + ')' : 'RM #' + itemId);
+            ? (item.ingredient_product ? (item.ingredient_product.item_code || ('Product #' + itemId)) + ' [Base Product]' : 'Product #' + itemId)
+            : (item.raw_material ? (item.raw_material.urdu_name || ('RM #' + itemId)) + ' (' + (item.raw_material.consumption_unit || item.raw_material.unit || '') + ')' : 'RM #' + itemId);
 
           if (item.is_custom_variant_bom) {
             itemName += ' [Custom Variant Recipe]';
@@ -916,7 +916,7 @@ $(document).ready(function() {
         $rm = $it->rawMaterial;
         return [
           'raw_material_id' => $it->raw_material_id,
-          'name' => $rm ? ($rm->name . ' (' . ($rm->consumption_unit ?? $rm->unit ?? '') . ')') : ('RM #' . $it->raw_material_id),
+          'name' => $rm ? (($rm->urdu_name ?: ('RM #' . $rm->id)) . ' (' . ($rm->consumption_unit ?? $rm->unit ?? '') . ')') : ('RM #' . $it->raw_material_id),
           'qty' => (float) $it->qty,
           'cost' => $rm ? (float) $rm->lastPurchaseCost() : 0,
           'factor' => ($rm && (float)$rm->conversion_factor > 0) ? (float) $rm->conversion_factor : 1,

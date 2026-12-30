@@ -708,6 +708,37 @@
               </table>
             </div>
 
+            <div class="row g-3 align-items-end p-3 mb-3 rounded-3" style="background:#f8fafc;border:1px solid var(--border);">
+              <div class="col-md-3">
+                <label class="lbl"><i class="bi bi-cash-stack"></i> Paid Amount (Rs)</label>
+                <div class="d-flex align-items-center gap-2">
+                  <input type="number" step="any" min="0" name="paid_amount" id="purchasePaidAmount" class="fld" style="flex:1;min-width:0;" value="0" placeholder="0" />
+                  <button type="button" class="rm-btn rm-btn-sm rm-btn-primary" id="payFullPurchaseBtn" style="flex-shrink:0;height:38px;padding:0 12px;" title="Pay Full Amount">Full</button>
+                </div>
+              </div>
+              <div class="col-md-3">
+                <label class="lbl"><i class="bi bi-credit-card-2-front"></i> Payment Method</label>
+                <select name="payment_method" id="purchasePaymentMethod" class="fld">
+                  <option value="Cash">Cash</option>
+                  <option value="Bank / Online">Bank / Online</option>
+                  <option value="Cheque">Cheque</option>
+                </select>
+              </div>
+              <div class="col-md-4">
+                <label class="lbl"><i class="bi bi-bank"></i> Payment Account</label>
+                <select name="cash_account_id" id="purchaseCashAccountId" class="fld">
+                  <option value="">-- Select Account --</option>
+                  @foreach($paymentAccounts as $acc)
+                  <option value="{{ $acc->id }}">{{ $acc->title }}@if($acc->head) ({{ $acc->head->name }})@endif</option>
+                  @endforeach
+                </select>
+              </div>
+              <div class="col-md-2">
+                <label class="lbl"><i class="bi bi-hourglass-split"></i> Remaining Due</label>
+                <div id="purchaseDue" class="fld d-flex align-items-center justify-content-end fw-bold text-danger" style="background:#fff;">Rs 0</div>
+              </div>
+            </div>
+
             <div class="d-flex justify-content-between align-items-center mb-3">
               <div><strong>Total Cost: </strong><span id="purchaseTotal" class="fs-5 fw-bold" style="color:var(--accent);">Rs 0</span></div>
               <button type="submit" class="rm-btn rm-btn-success"><i class="bi bi-save me-1"></i> Save Purchase</button>
@@ -803,10 +834,39 @@
                       </button>
                     </div>
                   </td>
-                  <td style="font-weight:700;" class="text-success" data-label="Total Cost">Rs {{ number_format($p->combined_purchase_cost, 0) }}</td>
+                  <td style="font-weight:700;" class="text-success" data-label="Total Cost">
+                    @php
+                      $paidAmt = (float)($p->paid_amount ?? 0);
+                      $dueAmt = max(0, round((float)$p->combined_purchase_cost - $paidAmt, 2));
+                    @endphp
+                    <div>Rs {{ number_format($p->combined_purchase_cost, 0) }}</div>
+                    <div class="d-flex gap-1 flex-wrap mt-1" style="font-size:.7rem;">
+                      @if($paidAmt > 0)
+                        <span class="badge bg-success-subtle text-success border">Paid: Rs {{ number_format($paidAmt, 0) }}</span>
+                      @endif
+                      @if($dueAmt > 0.01)
+                        <span class="badge bg-danger-subtle text-danger border">Due: Rs {{ number_format($dueAmt, 0) }}</span>
+                      @elseif($p->combined_purchase_cost > 0)
+                        <span class="badge bg-primary-subtle text-primary border">Fully Paid</span>
+                      @endif
+                    </div>
+                  </td>
                   <td data-label="Created By"><span class="badge bg-secondary-subtle text-secondary">{{ $p->creator->name ?? '-' }}</span></td>
                   <td class="text-center" data-label="Actions">
                     <div class="d-flex align-items-center justify-content-center gap-1">
+                      @if($dueAmt > 0.01)
+                        <button type="button" class="rm-btn rm-btn-sm payPurchaseBtn"
+                          style="background:#ecfdf5;color:#059669;border:1px solid #a7f3d0;"
+                          data-id="{{ $p->id }}"
+                          data-invoice="{{ $p->invoice_no }}"
+                          data-vendor="{{ $p->vendor_name ?? '-' }}"
+                          data-total="{{ $p->combined_purchase_cost }}"
+                          data-paid="{{ $paidAmt }}"
+                          data-due="{{ $dueAmt }}"
+                          title="Pay Due Amount">
+                          <i class="bi bi-cash-coin"></i>
+                        </button>
+                      @endif
                       @if($p->items->isNotEmpty())
                         @if(!empty($p->is_fully_returned))
                           <button type="button" class="rm-btn rm-btn-sm" style="background:#fee2e2;color:#991b1b;border:1px solid #fecaca;opacity:0.6;cursor:not-allowed;" title="Already Fully Returned" disabled>
@@ -830,6 +890,9 @@
                         data-vendor-name="{{ $p->vendor_name }}"
                         data-warehouse-id="{{ $p->warehouse_id }}"
                         data-notes="{{ $p->notes ?? '' }}"
+                        data-paid-amount="{{ (float)($p->paid_amount ?? 0) }}"
+                        data-payment-method="{{ $p->payment_method ?? 'Cash' }}"
+                        data-cash-account-id="{{ $p->cash_account_id ?? '' }}"
                         data-items="{{ json_encode($purchaseEditItems->values()) }}"
                         title="Edit Purchase">
                         <i class="bi bi-pencil-square"></i>
@@ -1889,7 +1952,7 @@
             </table>
           </div>
 
-          <div class="d-flex justify-content-between align-items-center p-3 bg-light rounded-3 border">
+          <div class="d-flex justify-content-between align-items-center p-3 bg-light rounded-3 border mb-3">
             <div>
               <button type="button" class="rm-btn rm-btn-sm rm-btn-primary" id="epAddRowBtn"><i class="bi bi-plus-lg me-1"></i> Add Another Item</button>
             </div>
@@ -1897,10 +1960,99 @@
               <strong>Total Cost: </strong><span id="epTotalCost" class="fs-5 fw-bold" style="color:var(--accent);">Rs 0</span>
             </div>
           </div>
+
+          <div class="row g-3 align-items-end p-3 rounded-3" style="background:#f8fafc;border:1px solid var(--border);">
+            <div class="col-md-3">
+              <label class="lbl"><i class="bi bi-cash-stack"></i> Paid Amount (Rs)</label>
+              <div class="d-flex align-items-center gap-2">
+                <input type="number" step="any" min="0" name="paid_amount" id="epPaidAmount" class="fld" style="flex:1;min-width:0;" value="0" placeholder="0" />
+                <button type="button" class="rm-btn rm-btn-sm rm-btn-primary" id="epPayFullBtn" style="flex-shrink:0;height:38px;padding:0 12px;" title="Pay Full Amount">Full</button>
+              </div>
+            </div>
+            <div class="col-md-3">
+              <label class="lbl"><i class="bi bi-credit-card-2-front"></i> Payment Method</label>
+              <select name="payment_method" id="epPaymentMethod" class="fld">
+                <option value="Cash">Cash</option>
+                <option value="Bank / Online">Bank / Online</option>
+                <option value="Cheque">Cheque</option>
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="lbl"><i class="bi bi-bank"></i> Payment Account</label>
+              <select name="cash_account_id" id="epCashAccountId" class="fld">
+                <option value="">-- Select Account --</option>
+                @foreach($paymentAccounts as $acc)
+                <option value="{{ $acc->id }}">{{ $acc->title }}@if($acc->head) ({{ $acc->head->name }})@endif</option>
+                @endforeach
+              </select>
+            </div>
+            <div class="col-md-2">
+              <label class="lbl"><i class="bi bi-hourglass-split"></i> Remaining Due</label>
+              <div id="epDueAmount" class="fld d-flex align-items-center justify-content-end fw-bold text-danger" style="background:#fff;">Rs 0</div>
+            </div>
+          </div>
         </div>
         <div class="modal-footer bg-light px-4 py-3 d-flex justify-content-between">
           <button type="button" class="rm-btn" style="background:#fff;border:1px solid var(--border);" data-bs-dismiss="modal">Cancel</button>
           <button type="submit" id="epSubmitBtn" class="rm-btn rm-btn-success"><i class="bi bi-save me-1"></i> Update Purchase</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+{{-- PAY PURCHASE DUE MODAL --}}
+<div class="modal fade" id="payPurchaseModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content" style="border-radius:var(--radius);border:none;box-shadow:0 20px 60px rgba(0,0,0,0.2);">
+      <div class="modal-header" style="background:linear-gradient(135deg,#059669,#10b981);color:#fff;border-radius:var(--radius) var(--radius) 0 0;">
+        <h5 class="modal-title fw-bold"><i class="bi bi-cash-coin me-2"></i>Pay Purchase — <span id="payModalInvoice" class="font-monospace"></span></h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <form id="payPurchaseForm" method="POST">
+        @csrf
+        <div class="modal-body p-4">
+          <div class="p-3 rounded-3 mb-3" style="background:#f8fafc;border:1px solid var(--border);">
+            <div class="d-flex justify-content-between small mb-1"><span class="text-muted">Vendor:</span><strong id="payModalVendor">-</strong></div>
+            <div class="d-flex justify-content-between small mb-1"><span class="text-muted">Total Bill:</span><strong id="payModalTotal">Rs 0</strong></div>
+            <div class="d-flex justify-content-between small mb-1"><span class="text-muted">Already Paid:</span><strong class="text-success" id="payModalPaid">Rs 0</strong></div>
+            <div class="d-flex justify-content-between small"><span class="text-muted">Remaining Due:</span><strong class="text-danger" id="payModalDue">Rs 0</strong></div>
+          </div>
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="lbl"><i class="bi bi-calendar-date"></i> Payment Date</label>
+              <input type="date" name="payment_date" id="payModalDate" class="fld" value="{{ date('Y-m-d') }}" required />
+            </div>
+            <div class="col-md-6">
+              <label class="lbl"><i class="bi bi-cash-stack"></i> Amount (Rs)</label>
+              <input type="number" step="any" min="0.01" name="amount" id="payModalAmount" class="fld" required />
+            </div>
+            <div class="col-md-6">
+              <label class="lbl"><i class="bi bi-credit-card-2-front"></i> Payment Method</label>
+              <select name="payment_method" id="payModalMethod" class="fld">
+                <option value="Cash">Cash</option>
+                <option value="Bank / Online">Bank / Online</option>
+                <option value="Cheque">Cheque</option>
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="lbl"><i class="bi bi-bank"></i> Payment Account</label>
+              <select name="cash_account_id" id="payModalAccount" class="fld">
+                <option value="">-- Select Account --</option>
+                @foreach($paymentAccounts as $acc)
+                <option value="{{ $acc->id }}">{{ $acc->title }}@if($acc->head) ({{ $acc->head->name }})@endif</option>
+                @endforeach
+              </select>
+            </div>
+            <div class="col-12">
+              <label class="lbl"><i class="bi bi-sticky-fill"></i> Note (Optional)</label>
+              <input type="text" name="note" id="payModalNote" class="fld" placeholder="Payment reference or note" />
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer bg-light px-4 py-3 d-flex justify-content-between">
+          <button type="button" class="rm-btn" style="background:#fff;border:1px solid var(--border);" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" id="payPurchaseSubmitBtn" class="rm-btn rm-btn-success"><i class="bi bi-check2-circle me-1"></i> Record Payment</button>
         </div>
       </form>
     </div>
@@ -2280,7 +2432,22 @@ function calculatePurchaseTotal() {
     total += qty * price;
   });
   document.getElementById('purchaseTotal').textContent = 'Rs ' + total.toLocaleString();
+  var paid = parseFloat(document.getElementById('purchasePaidAmount')?.value) || 0;
+  var due = Math.max(0, total - paid);
+  var dueEl = document.getElementById('purchaseDue');
+  if (dueEl) dueEl.textContent = 'Rs ' + due.toLocaleString();
+  return total;
 }
+
+$(document).on('input', '#purchasePaidAmount', function() {
+  calculatePurchaseTotal();
+});
+
+$(document).on('click', '#payFullPurchaseBtn', function() {
+  var total = calculatePurchaseTotal();
+  $('#purchasePaidAmount').val(total.toFixed(2));
+  calculatePurchaseTotal();
+});
 
 // Purchase form submit
 $(document).on('submit', '.purchase-form', function(e) {
@@ -2808,7 +2975,21 @@ function calculateEpTotals() {
     grandTotal += rowTotal;
   });
   $('#epTotalCost').text('Rs ' + grandTotal.toLocaleString());
+  var paid = parseFloat($('#epPaidAmount').val()) || 0;
+  var due = Math.max(0, grandTotal - paid);
+  $('#epDueAmount').text('Rs ' + due.toLocaleString());
+  return grandTotal;
 }
+
+$(document).on('input', '#epPaidAmount', function() {
+  calculateEpTotals();
+});
+
+$(document).on('click', '#epPayFullBtn', function() {
+  var total = calculateEpTotals();
+  $('#epPaidAmount').val(total.toFixed(2));
+  calculateEpTotals();
+});
 
 // Edit Purchase Button Click
 $(document).on('click', '.editPurchaseBtn', function() {
@@ -2819,6 +3000,9 @@ $(document).on('click', '.editPurchaseBtn', function() {
   var vendorName = $(this).data('vendor-name') || '';
   var whId = $(this).data('warehouse-id') || '';
   var notes = $(this).data('notes') || '';
+  var paidAmt = $(this).data('paid-amount') || 0;
+  var payMethod = $(this).data('payment-method') || 'Cash';
+  var cashAccId = $(this).data('cash-account-id') || '';
   var items = $(this).data('items');
 
   if (typeof items === 'string') {
@@ -2832,6 +3016,9 @@ $(document).on('click', '.editPurchaseBtn', function() {
   $('#epVendorName').val(vendorName);
   $('#epWarehouseId').val(whId);
   $('#epNotes').val(notes);
+  $('#epPaidAmount').val(paidAmt);
+  $('#epPaymentMethod').val(payMethod);
+  $('#epCashAccountId').val(cashAccId);
 
   var optionsHtml = $('#materialOptionsTemplate').html();
   var tbody = $('#epItemsBody');
@@ -2949,6 +3136,62 @@ $(document).on('submit', '.edit-purchase-form', function(e) {
         msg = xhr.responseJSON.message;
       }
       Swal.fire({ icon: 'error', title: 'Error', text: msg });
+    }
+  });
+});
+
+// Pay Purchase Modal
+$(document).on('click', '.payPurchaseBtn', function() {
+  var id = $(this).data('id');
+  var inv = $(this).data('invoice');
+  var vendor = $(this).data('vendor') || '-';
+  var total = parseFloat($(this).data('total')) || 0;
+  var paid = parseFloat($(this).data('paid')) || 0;
+  var due = parseFloat($(this).data('due')) || 0;
+
+  $('#payPurchaseForm').attr('action', '{{ url("raw-materials/purchase") }}/' + id + '/pay');
+  $('#payModalInvoice').text(inv || ('#' + id));
+  $('#payModalVendor').text(vendor);
+  $('#payModalTotal').text('Rs ' + total.toLocaleString());
+  $('#payModalPaid').text('Rs ' + paid.toLocaleString());
+  $('#payModalDue').text('Rs ' + due.toLocaleString());
+  $('#payModalAmount').val(due.toFixed(2));
+  $('#payModalNote').val('');
+  $('#payPurchaseModal').modal('show');
+});
+
+$(document).on('submit', '#payPurchaseForm', function(e) {
+  e.preventDefault();
+  var fd = new FormData(this);
+  var url = $(this).attr('action');
+  var $btn = $('#payPurchaseSubmitBtn');
+  var origHtml = $btn.html();
+  $btn.attr('disabled', true).html('<i class="bi bi-hourglass-split me-1"></i> Saving...');
+
+  $.ajax({
+    url: url,
+    type: 'POST',
+    data: fd,
+    processData: false,
+    contentType: false,
+    headers: { 'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content') },
+    dataType: 'json',
+    success: function(data) {
+      $btn.attr('disabled', false).html(origHtml);
+      if (data.success) {
+        Swal.fire({ icon: 'success', title: 'Success!', text: data.success, timer: 1500, showConfirmButton: false })
+          .then(() => { if (data.reload) window.location.reload(); });
+      } else if (data.errors) {
+        var errHtml = '';
+        $.each(data.errors, function(k, v) { errHtml += '<div class="text-danger small">' + (Array.isArray(v) ? v.join(', ') : v) + '</div>'; });
+        Swal.fire({ icon: 'error', title: 'Validation Errors', html: errHtml });
+      } else if (data.error) {
+        Swal.fire({ icon: 'error', title: 'Error', text: data.error });
+      }
+    },
+    error: function(xhr) {
+      $btn.attr('disabled', false).html(origHtml);
+      Swal.fire({ icon: 'error', title: 'Error', text: xhr.responseJSON?.message || 'Failed to record payment.' });
     }
   });
 });

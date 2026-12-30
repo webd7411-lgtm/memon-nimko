@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Account;
 use App\Models\PackingMaterial;
 use App\Models\PackingMaterialPurchase;
 use App\Models\PackingMaterialStock;
@@ -15,6 +16,7 @@ use App\Models\StockAdjustment;
 use App\Models\StockAdjustmentItem;
 use App\Models\Vendor;
 use App\Models\VendorLedger;
+use App\Models\VendorPayment;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -453,6 +455,9 @@ class RawMaterialController extends Controller
             'qty.*' => 'required|numeric|min:0.0001',
             'price_per_unit' => 'required|array',
             'price_per_unit.*' => 'required|numeric|min:0',
+            'paid_amount' => 'nullable|numeric|min:0',
+            'payment_method' => 'nullable|string|max:100',
+            'cash_account_id' => 'nullable|exists:accounts,id',
         ]);
 
         if ($validator->fails()) {
@@ -480,6 +485,10 @@ class RawMaterialController extends Controller
             $totalCost = round(collect($itemsData)->sum('total'), 2);
             $rawTotal = round(collect($itemsData)->where('type', 'raw')->sum('total'), 2);
             $packingTotal = round(collect($itemsData)->where('type', 'packing')->sum('total'), 2);
+            $paidAmount = max(0, round((float) ($request->paid_amount ?? 0), 2));
+            $dueAmount = max(0, round($totalCost - $paidAmount, 2));
+            $paymentMethod = $request->payment_method ?: ($paidAmount > 0 ? 'Cash' : null);
+            $cashAccountId = $request->filled('cash_account_id') ? (int) $request->cash_account_id : null;
 
             // Find vendor
             $vendor = null;
@@ -545,7 +554,9 @@ class RawMaterialController extends Controller
                     }
                 }
 
-                // 2. Reverse old vendor ledger
+                // 2. Reverse old vendor ledger & payments
+                $this->reversePurchasePayments($purchase);
+
                 $oldVendorId = $purchase->vendor_id;
                 if (!$oldVendorId && $purchase->vendor_name) {
                     $v = Vendor::where('name', $purchase->vendor_name)->first();
@@ -574,6 +585,10 @@ class RawMaterialController extends Controller
                 $purchase->vendor_name = $vendor ? $vendor->name : $request->vendor_name;
                 $purchase->warehouse_id = $request->warehouse_id ?: null;
                 $purchase->total_cost = $rawTotal;
+                $purchase->paid_amount = $paidAmount;
+                $purchase->due_amount = $dueAmount;
+                $purchase->payment_method = $paymentMethod;
+                $purchase->cash_account_id = $cashAccountId;
                 $purchase->notes = $request->notes;
                 $purchase->save();
 
@@ -586,6 +601,10 @@ class RawMaterialController extends Controller
                     'vendor_name' => $vendor ? $vendor->name : $request->vendor_name,
                     'warehouse_id' => $request->warehouse_id ?: null,
                     'total_cost' => $rawTotal,
+                    'paid_amount' => $paidAmount,
+                    'due_amount' => $dueAmount,
+                    'payment_method' => $paymentMethod,
+                    'cash_account_id' => $cashAccountId,
                     'notes' => $request->notes,
                     'created_by' => Auth::id(),
                     'branch_id' => $branchId,
@@ -620,6 +639,10 @@ class RawMaterialController extends Controller
                 $ledger->previous_balance = $ledger->closing_balance;
                 $ledger->closing_balance += $totalCost;
                 $ledger->save();
+            }
+
+            if ($paidAmount > 0) {
+                $this->recordPurchasePayment($purchase, $paidAmount, $paymentMethod, $cashAccountId, $purchase->date);
             }
 
             foreach ($itemsData as $item) {
@@ -767,7 +790,9 @@ class RawMaterialController extends Controller
                 $packingPurchase->delete();
             }
 
-            // Reverse vendor ledger balance
+            // Reverse any recorded payments & vendor ledger balance
+            $this->reversePurchasePayments($purchase);
+
             $vendorId = $purchase->vendor_id;
             if (!$vendorId && $purchase->vendor_name) {
                 $v = Vendor::where('name', $purchase->vendor_name)->first();
@@ -789,6 +814,161 @@ class RawMaterialController extends Controller
         } catch (\Exception $e) {
             DB::rollBack();
             return response()->json(['error' => $e->getMessage()]);
+        }
+    }
+
+    public function payPurchase(Request $request, $id)
+    {
+        $validator = Validator::make($request->all(), [
+            'amount' => 'required|numeric|min:0.01',
+            'payment_date' => 'required|date',
+            'payment_method' => 'nullable|string|max:100',
+            'cash_account_id' => 'nullable|exists:accounts,id',
+            'note' => 'nullable|string|max:255',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['errors' => $validator->errors()]);
+        }
+
+        try {
+            DB::beginTransaction();
+
+            $purchase = RawMaterialPurchase::findOrFail($id);
+            if (!is_all_branches() && $purchase->branch_id && $purchase->branch_id != active_branch_id()) {
+                return response()->json(['error' => 'Unauthorized!'], 403);
+            }
+
+            $packingPurchase = PackingMaterialPurchase::where('invoice_no', $purchase->invoice_no)->first();
+            $combinedTotal = round((float) $purchase->total_cost + (float) ($packingPurchase->total_cost ?? 0), 2);
+            $payAmount = round((float) $request->amount, 2);
+            $paymentMethod = $request->payment_method ?: 'Cash';
+            $cashAccountId = $request->filled('cash_account_id') ? (int) $request->cash_account_id : null;
+
+            $purchase->paid_amount = round((float) ($purchase->paid_amount ?? 0) + $payAmount, 2);
+            $purchase->due_amount = max(0, round($combinedTotal - $purchase->paid_amount, 2));
+            $purchase->payment_method = $paymentMethod;
+            if ($cashAccountId) {
+                $purchase->cash_account_id = $cashAccountId;
+            }
+            $purchase->save();
+
+            $note = $request->filled('note')
+                ? trim($request->note) . ' (' . $purchase->invoice_no . ')'
+                : null;
+            $this->recordPurchasePayment($purchase, $payAmount, $paymentMethod, $cashAccountId, $request->payment_date, $note);
+
+            DB::commit();
+            return response()->json(['success' => 'Payment Recorded Successfully', 'reload' => true]);
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return response()->json(['error' => $e->getMessage()]);
+        }
+    }
+
+    private function recordPurchasePayment(RawMaterialPurchase $purchase, float $amount, ?string $paymentMethod, ?int $accountId, string $paymentDate, ?string $note = null): void
+    {
+        if ($amount <= 0) {
+            return;
+        }
+
+        $paymentMethod = $paymentMethod ?: 'Cash';
+        $paymentNote = $note ?: ('Paid on Raw Material Purchase (' . $purchase->invoice_no . ')');
+        $vendorId = $purchase->vendor_id;
+
+        if (!$vendorId && $purchase->vendor_name) {
+            $v = Vendor::where('name', $purchase->vendor_name)->first();
+            $vendorId = $v ? $v->id : null;
+        }
+
+        $lastPayment = VendorPayment::latest('id')->first();
+        $nextNumber = 1;
+        if ($lastPayment && $lastPayment->payment_no) {
+            $lastNumber = (int) str_replace('PAY-', '', $lastPayment->payment_no);
+            $nextNumber = $lastNumber + 1;
+        }
+        $paymentNo = 'PAY-' . str_pad($nextNumber, 3, '0', STR_PAD_LEFT);
+
+        if ($vendorId) {
+            $payment = VendorPayment::create([
+                'payment_no'       => $paymentNo,
+                'vendor_id'        => $vendorId,
+                'admin_or_user_id' => Auth::id(),
+                'branch_id'        => $purchase->branch_id ?? active_branch_id(),
+                'payment_date'     => $paymentDate,
+                'amount'           => $amount,
+                'cash'             => $accountId ? 0 : $amount,
+                'card'             => $accountId ? $amount : 0,
+                'card_account_id'  => $accountId,
+                'payment_method'   => $paymentMethod,
+                'note'             => $paymentNote,
+            ]);
+
+            $ledger = VendorLedger::where('vendor_id', $vendorId)->first();
+            if ($ledger) {
+                $ledger->previous_balance = $ledger->closing_balance;
+                $ledger->closing_balance = (float) $ledger->closing_balance - $amount;
+                $ledger->save();
+            }
+        }
+
+        if ($accountId) {
+            $acc = Account::find($accountId);
+            if ($acc) {
+                $acc->setLedgerMeta([
+                    'branch_id'        => $purchase->branch_id ?? active_branch_id(),
+                    'transaction_date' => $paymentDate,
+                    'reference_type'   => 'Raw Material Purchase Payment',
+                    'reference_no'     => $purchase->invoice_no,
+                    'reference_id'     => $purchase->id,
+                    'description'      => $paymentNote,
+                ]);
+                $acc->opening_balance = (float) $acc->opening_balance - $amount;
+                $acc->save();
+            }
+        }
+    }
+
+    private function reversePurchasePayments(RawMaterialPurchase $purchase): void
+    {
+        if (empty($purchase->invoice_no)) {
+            return;
+        }
+
+        $vendorId = $purchase->vendor_id;
+        if (!$vendorId && $purchase->vendor_name) {
+            $v = Vendor::where('name', $purchase->vendor_name)->first();
+            $vendorId = $v ? $v->id : null;
+        }
+
+        $payments = VendorPayment::where('note', 'like', '%(' . $purchase->invoice_no . ')%')->get();
+        foreach ($payments as $vp) {
+            if ($vp->card_account_id && (float) $vp->card > 0) {
+                $acc = Account::find($vp->card_account_id);
+                if ($acc) {
+                    $acc->setLedgerMeta([
+                        'branch_id'        => $purchase->branch_id ?? active_branch_id(),
+                        'transaction_date' => now()->toDateString(),
+                        'reference_type'   => 'Raw Material Purchase Reversal',
+                        'reference_no'     => $purchase->invoice_no,
+                        'reference_id'     => $purchase->id,
+                        'description'      => 'Reversed payment for ' . $purchase->invoice_no,
+                    ]);
+                    $acc->opening_balance = (float) $acc->opening_balance + (float) $vp->card;
+                    $acc->save();
+                }
+            }
+
+            if ($vendorId) {
+                $ledger = VendorLedger::where('vendor_id', $vendorId)->first();
+                if ($ledger) {
+                    $ledger->previous_balance = $ledger->closing_balance;
+                    $ledger->closing_balance = (float) $ledger->closing_balance + (float) $vp->amount;
+                    $ledger->save();
+                }
+            }
+
+            $vp->delete();
         }
     }
 

@@ -503,6 +503,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/store', [RawMaterialController::class, 'storeRawMaterial'])->name('raw-materials.store');
         Route::match(['get', 'delete'], '/delete/{id}', [RawMaterialController::class, 'deleteRawMaterial'])->name('raw-materials.delete');
         Route::post('/purchase/store', [RawMaterialController::class, 'storePurchase'])->name('raw-materials.purchase.store');
+        Route::post('/purchase/{id}/pay', [RawMaterialController::class, 'payPurchase'])->name('raw-materials.purchase.pay');
         Route::match(['get', 'delete'], '/purchase/delete/{id}', [RawMaterialController::class, 'deletePurchase'])->name('raw-materials.purchase.delete');
         Route::get('/purchase/print/{id}', [RawMaterialController::class, 'printPurchase'])->name('raw-materials.purchase.print');
         Route::post('/purchase/return/store', [RawMaterialController::class, 'storePurchaseReturn'])->name('raw-materials.purchase.return.store');
