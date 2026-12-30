@@ -666,10 +666,96 @@ class ProductController extends Controller
                     if ($vId) {
                         // Update existing
                         $variant = ProductVariant::findOrFail($vId);
+                        if ($request->input('unit_type') != 'kg') {
+                            $variantData['stock_qty'] = $vStock;
+                        }
                         $variant->update($variantData);
                         $updatedVariantMap[$index] = $variant->id;
                         $updatedVariantMap[$vId] = $variant->id;
-                        // Stock is preserved for existing variants
+
+                        // Sync active branch stock for existing non-KG variants
+                        if ($request->input('unit_type') != 'kg' && array_key_exists($index, $variantStocks)) {
+                            $stockRec = DB::table('stocks')
+                                ->where('product_id', $product->id)
+                                ->where('variant_id', $variant->id)
+                                ->where('branch_id', active_branch_id())
+                                ->where(function($q) {
+                                    $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0);
+                                })
+                                ->first();
+
+                            $baseStockRec = DB::table('stocks')
+                                ->where('product_id', $product->id)
+                                ->whereNull('variant_id')
+                                ->where('branch_id', active_branch_id())
+                                ->where(function($q) {
+                                    $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0);
+                                })
+                                ->first();
+
+                            $prevVarQty = $stockRec ? (float)$stockRec->qty : 0;
+                            $prevBaseQty = $baseStockRec ? (float)$baseStockRec->qty : 0;
+                            $oldStock = $prevVarQty + ($isDefault ? $prevBaseQty : 0);
+
+                            // Clear unassigned base stock on default variant to avoid duplication
+                            if ($isDefault && $baseStockRec && (float)$baseStockRec->qty != 0) {
+                                DB::table('stocks')
+                                    ->where('id', $baseStockRec->id)
+                                    ->update(['qty' => 0, 'updated_at' => now()]);
+                            }
+
+                            if ($stockRec) {
+                                DB::table('stocks')
+                                    ->where('id', $stockRec->id)
+                                    ->update(['qty' => $vStock, 'updated_at' => now()]);
+                            } else {
+                                DB::table('stocks')->insert([
+                                    'branch_id'    => active_branch_id(),
+                                    'warehouse_id' => null,
+                                    'product_id'   => $product->id,
+                                    'variant_id'   => $variant->id,
+                                    'qty'          => $vStock,
+                                    'created_at'   => now(),
+                                    'updated_at'   => now(),
+                                ]);
+                            }
+
+                            // Auto-log stock adjustment when stock value changes
+                            $diff = $vStock - $oldStock;
+                            if ($diff != 0) {
+                                $adjType = $diff > 0 ? 'increase' : 'decrease';
+                                $adjQty = abs($diff);
+
+                                $refNo = 'ADJ-' . date('Ymd') . '-' . str_pad(
+                                    (\App\Models\StockAdjustment::whereDate('created_at', today())->count() + 1), 3, '0', STR_PAD_LEFT
+                                ) . '-' . strtoupper(\Illuminate\Support\Str::random(3));
+
+                                $adjId = DB::table('stock_adjustments')->insertGetId([
+                                    'ref_no'          => $refNo,
+                                    'adjustment_date' => now()->toDateString(),
+                                    'type'            => $adjType,
+                                    'reason'          => 'Product Edit Stock Adjustment',
+                                    'notes'           => 'Updated from Product Edit (Old: ' . $oldStock . ', New: ' . $vStock . ')',
+                                    'created_by'      => Auth::id(),
+                                    'branch_id'       => active_branch_id(),
+                                    'warehouse_id'    => null,
+                                    'created_at'      => now(),
+                                    'updated_at'      => now(),
+                                ]);
+
+                                DB::table('stock_adjustment_items')->insert([
+                                    'adjustment_id' => $adjId,
+                                    'product_id'    => $product->id,
+                                    'variant_id'    => $variant->id,
+                                    'unit'          => $product->unit->name ?? 'Pc',
+                                    'qty'           => $adjQty,
+                                    'qty_stock'     => $adjQty,
+                                    'notes'         => 'Product edit adjustment',
+                                    'created_at'    => now(),
+                                    'updated_at'    => now(),
+                                ]);
+                            }
+                        }
                     } else {
                         // Create new
                         $variantData['stock_qty'] = $vStock;
