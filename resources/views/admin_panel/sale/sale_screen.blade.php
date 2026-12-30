@@ -1828,6 +1828,21 @@ tr.ss-grid-row.ss-row-return .ss-prod-search-input {
                         <span>Change / Balance:</span>
                         <span id="summaryChangeAmount">0.00</span>
                     </div>
+
+                    <div id="summaryCustomerBalanceBox" style="border-top: 1.5px dashed #cbd5e1; margin-top: 8px; padding-top: 6px;">
+                        <div class="ss-summary-row">
+                            <span class="label">Previous Balance</span>
+                            <span class="val" id="summaryPrevBalance">0.00</span>
+                        </div>
+                        <div class="ss-summary-row">
+                            <span class="label">New Balance</span>
+                            <span class="val" id="summaryNewBalance">0.00</span>
+                        </div>
+                        <div class="ss-summary-row net-total" style="margin-bottom: 0; border-bottom: none; padding-bottom: 2px;">
+                            <span class="label">Total Balance</span>
+                            <span class="val" id="summaryTotalBalance" style="color: #0f766e;">0.00</span>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Payment Methods Card -->
@@ -2670,6 +2685,21 @@ $(document).ready(function() {
             $changeBox.removeClass('paid');
             $('#summaryChangeAmount').text(change.toFixed(2));
         }
+
+        // Customer Previous Balance + New Balance = Total Balance
+        const $selectedCust = $('#customerSelect').find(':selected');
+        const custType = $selectedCust.data('type') || 'walkin';
+        const custVal = $('#customerSelect').val();
+        const isWalkin = !custVal || custVal === 'Walk-in Customer' || custType === 'walkin';
+        const prevBalance = isWalkin ? 0 : (parseFloat($selectedCust.data('balance')) || 0);
+        const newBalance = netTotal - totalPaid;
+        const totalCustomerBalance = prevBalance + newBalance;
+
+        const fmtBal = (v) => (v < 0 ? '-' : '') + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        $('#summaryPrevBalance').text(fmtBal(prevBalance));
+        $('#summaryNewBalance').text(fmtBal(newBalance));
+        $('#summaryTotalBalance').text(fmtBal(totalCustomerBalance))
+            .css('color', totalCustomerBalance > 0 ? '#dc2626' : '#0f766e');
     }
 
     $(document).on('input change', '.pm-amount-input, .pm-account-select', function() {
@@ -3442,6 +3472,7 @@ $(document).ready(function() {
                       .html(`<i class="fas fa-user-tag me-1"></i> Regular Customer${codeTag}${balText}`);
             }
         }
+        recalculatePayments();
     }
 
     function applyCustomerPolicy(isInitialLoad = false) {
