@@ -110,9 +110,12 @@
         .customer-line .cust-main {
             flex: 1;
             line-height: 1.25;
+            font-size: 18px;
+            font-weight: 900;
+            color: #000;
         }
         .customer-line .cust-name {
-            font-size: 19px;
+            font-size: 18px;
             font-weight: 900;
             color: #000;
         }
@@ -461,18 +464,19 @@
     <table class="table-bill">
         <thead>
             <tr>
-                <th style="width: 15%;" class="text-center">Code</th>
-                <th style="width: {{ $hasAnyDiscount ? '36%' : '44%' }};">Item</th>
-                <th style="width: 10%;" class="text-center">Qty</th>
-                <th style="width: 13%;" class="text-end">Rate</th>
+                <th style="width: 6%;" class="text-center">Sr</th>
+                <th style="width: 12%;" class="text-center">Code</th>
+                <th style="width: {{ $hasAnyDiscount ? '37%' : '48%' }};">Item</th>
+                <th style="width: 8%;" class="text-center">Qty</th>
+                <th style="width: 11%;" class="text-end">Rate</th>
                 @if($hasAnyDiscount)
                     <th style="width: 11%;" class="text-end">Disc</th>
                 @endif
-                <th style="width: {{ $hasAnyDiscount ? '15%' : '18%' }};" class="text-end">Amount</th>
+                <th style="width: 15%;" class="text-end">Amount</th>
             </tr>
         </thead>
         <tbody>
-            @foreach($saleItems as $item)
+            @foreach($saleItems as $idx => $item)
             @php
                 $qty = (float)($item['qty'] ?? 0);
                 $price = (float)($item['price'] ?? 0);
@@ -482,6 +486,7 @@
                 $qtyDisplay = rtrim(rtrim(number_format($qty, 2, '.', ''), '0'), '.');
             @endphp
             <tr>
+                <td class="text-center" style="font-size: 10px;">{{ $idx + 1 }}</td>
                 <td class="text-center" style="font-size: 9.5px;">{{ $item['item_code'] ?: '-' }}</td>
                 <td>
                     {{ $item['item_name'] }}
@@ -503,7 +508,7 @@
         </tbody>
         <tfoot>
             <tr>
-                <td colspan="2" class="text-end">Total:</td>
+                <td colspan="3" class="text-end">Total:</td>
                 <td class="text-center">{{ rtrim(rtrim(number_format($totalQtySum, 2, '.', ''), '0'), '.') }}</td>
                 <td class="text-end">@if($totalTOSum > 0)<span style="font-size: 9px;">+{{ (float)$totalTOSum }}F</span>@endif</td>
                 @if($hasAnyDiscount)
