@@ -104,8 +104,10 @@ class ProductionController extends Controller
             'production_date' => 'required|date',
             'department_id' => 'required|exists:departments,id',
             'initial_department_id' => 'nullable|exists:departments,id',
-            'product_id' => 'required|array',
-            'qty' => 'required|array',
+            'product_id' => 'nullable|array',
+            'qty' => 'nullable|array',
+            'recipe_id' => 'nullable|array',
+            'batch_count' => 'nullable|array',
         ], [
             'department_id.required' => 'Select the production department first. Production happens in a department, so finished goods stay there.',
         ]);
@@ -197,8 +199,10 @@ class ProductionController extends Controller
             'production_date' => 'required|date',
             'department_id' => 'required|exists:departments,id',
             'initial_department_id' => 'nullable|exists:departments,id',
-            'product_id' => 'required|array',
-            'qty' => 'required|array',
+            'product_id' => 'nullable|array',
+            'qty' => 'nullable|array',
+            'recipe_id' => 'nullable|array',
+            'batch_count' => 'nullable|array',
         ], [
             'department_id.required' => 'Select the production department first. Production happens in a department, so finished goods stay there.',
         ]);
