@@ -435,7 +435,7 @@
         <!-- Top Navigation -->
         <header class="site-nav">
             <a href="/" class="brand-link">
-                <img src="{{ asset('assets/images/logo.png') }}" alt="{{ shop_name() }}" class="brand-logo" onerror="this.style.display='none'">
+                <img src="{{ (function_exists('receipt_logo_url') && receipt_logo_url()) ? receipt_logo_url() : asset('assets/images/logo.png') }}" alt="{{ shop_name() }}" class="brand-logo" onerror="this.style.display='none'">
                 <div class="brand-name">{{ shop_name() }}<span>.</span></div>
             </a>
             <div class="nav-actions">

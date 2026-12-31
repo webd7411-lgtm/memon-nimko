@@ -3933,16 +3933,29 @@ class SaleController extends Controller
             $distributor = \App\Models\Distributor::where('name', $sale->customer_relation->customer_name)->first();
         }
 
+        $customerLedgerBalance = null;
+        if ($distributor) {
+            $customerLedgerBalance = (float) ($distributor->current_balance ?? 0);
+        } elseif ($sale->customer_relation) {
+            $latestLedger = CustomerLedger::where('customer_id', $sale->customer_relation->id)
+                ->latest('id')
+                ->first();
+            $customerLedgerBalance = $latestLedger
+                ? (float) $latestLedger->closing_balance
+                : (float) ($sale->customer_relation->opening_balance ?? 0);
+        }
+
         // Render A4 / A4-Half invoice by default for all roles & customers (unless thermal/token_only is explicitly requested)
         if (request('format') !== 'thermal' && request('mode') !== 'token_only') {
             return view('admin_panel.sale.sale_invoice_a4', [
-                'sale'          => $sale,
-                'bill'          => $bill,
-                'saleItems'     => $items,
-                'saleReturn'    => $saleReturn,
-                'distributor'   => $distributor,
-                'isDistributor' => $isDistributor,
-                'receiptBranch' => $receiptBranch,
+                'sale'                  => $sale,
+                'bill'                  => $bill,
+                'saleItems'             => $items,
+                'saleReturn'            => $saleReturn,
+                'distributor'           => $distributor,
+                'isDistributor'         => $isDistributor,
+                'receiptBranch'         => $receiptBranch,
+                'customerLedgerBalance' => $customerLedgerBalance,
             ]);
         }
 

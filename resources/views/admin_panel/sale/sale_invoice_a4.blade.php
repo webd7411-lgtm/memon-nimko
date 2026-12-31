@@ -111,6 +111,11 @@
             flex: 1;
             line-height: 1.25;
         }
+        .customer-line .cust-name {
+            font-size: 19px;
+            font-weight: 900;
+            color: #000;
+        }
         .customer-line .cust-addr {
             font-weight: 700;
             font-size: 11px;
@@ -133,22 +138,27 @@
         .table-bill th {
             background: #e2e8f0;
             color: #000;
-            font-size: 12px;
+            font-size: 11.5px;
             font-weight: 800;
-            padding: 4px 5px;
+            padding: 3px 4px;
             border: 1.5px solid #000;
             white-space: nowrap;
         }
         .table-bill td {
-            padding: 4px 5px;
-            font-size: 13px;
+            padding: 3px 4px;
+            font-size: 12.5px;
             font-weight: 700;
-            line-height: 1.22;
+            line-height: 1.18;
             border: 1px solid #334155;
             vertical-align: middle;
             overflow: hidden;
             word-wrap: break-word;
             color: #000;
+        }
+        .invoice-half-portrait.extra-compact .table-bill td {
+            padding: 2px 3.5px;
+            font-size: 11.5px;
+            line-height: 1.12;
         }
         .table-bill tbody tr:nth-child(even) {
             background-color: #f8fafc;
@@ -356,10 +366,22 @@
     $totalQtySum = 0;
     $totalTOSum = 0;
     $totalItemDiscSum = 0;
+    $invReturnCost = 0;
+    $invNewCost = 0;
     foreach ($saleItems as $it) {
-        $totalQtySum += (float)($it['qty'] ?? 0);
+        $qVal = (float)($it['qty'] ?? 0);
+        $tVal = (float)($it['total'] ?? 0);
+        $totalQtySum += $qVal;
         $totalTOSum += (float)($it['trade_offer'] ?? 0);
         $totalItemDiscSum += (float)($it['discount'] ?? 0);
+        if ($qVal < 0) {
+            $invReturnCost += abs($tVal);
+        } else {
+            $invNewCost += $tVal;
+        }
+    }
+    if ($invReturnCost == 0 && isset($saleReturn) && $saleReturn) {
+        $invReturnCost = (float)($saleReturn->total_net ?? 0);
     }
 
     $extraDisc = (float)($sale->total_extradiscount ?? 0);
@@ -369,6 +391,10 @@
     $cardPaid = (float)($sale->card ?? 0);
     $totalPaid = $cashPaid + $cardPaid;
     $remainingBal = max(0, $netAmount - $totalPaid);
+    $hasCustomerAccount = ($distributor !== null) || ($sale->customer_relation !== null);
+    $totalCustBal = (float)($customerLedgerBalance ?? 0);
+    $billNewBal = $netAmount - $totalPaid;
+    $prevCustBal = $totalCustBal - $billNewBal;
     $hasAnyDiscount = ($totalItemDiscSum > 0) || ($extraDisc > 0);
     $paymentLabel = $cashPaid > 0 ? 'Cash' : ($cardPaid > 0 ? 'Bank' : 'Credit');
 @endphp
@@ -393,7 +419,7 @@
     </div>
 </div>
 
-<div class="invoice-half-portrait {{ count($saleItems ?? []) > 30 ? 'extra-compact' : '' }}">
+<div class="invoice-half-portrait {{ count($saleItems ?? []) > 25 ? 'extra-compact' : '' }}">
     <!-- Top Header: Brand + Address + Phone Centered, Date/Time/Big Invoice # Right -->
     <div class="bill-top-bar">
         <div class="bill-brand-col">
@@ -418,7 +444,7 @@
     <!-- Customer / Distributor & Address on ONE line -->
     <div class="customer-line">
         <div class="cust-main">
-            <strong>{{ $distributor ? 'Distributor:' : 'Customer:' }}</strong> {{ $partyName }}
+            <strong>{{ $distributor ? 'Distributor:' : 'Customer:' }}</strong> <span class="cust-name">{{ $partyName }}</span>
             @if($distributor && !empty($distributor->code))
                 <span class="cust-addr">({{ $distributor->code }})</span>
             @endif
@@ -459,6 +485,9 @@
                 <td class="text-center" style="font-size: 9.5px;">{{ $item['item_code'] ?: '-' }}</td>
                 <td>
                     {{ $item['item_name'] }}
+                    @if($qty < 0)
+                        <span style="font-size: 9px; font-weight: 800; color: #b91c1c;">[RETURN]</span>
+                    @endif
                     @if($to > 0)
                         <span style="font-size: 9px; font-weight: 700; color: #0f766e;"> +{{ (float)$to }}F</span>
                     @endif
@@ -507,6 +536,10 @@
                 <td class="val">-{{ number_format($extraDisc, 2) }}</td>
             </tr>
             @endif
+            <tr>
+                <td class="lbl" style="color: #b91c1c;">Return:</td>
+                <td class="val" style="color: #b91c1c;">{{ $invReturnCost > 0 ? '-' . number_format($invReturnCost, 0) : '0' }}</td>
+            </tr>
             <tr class="row-highlight">
                 <td class="lbl">Net:</td>
                 <td class="val">{{ number_format($netAmount, 0) }}</td>
@@ -521,9 +554,22 @@
                 <td class="val">{{ number_format($cardPaid, 0) }}</td>
             </tr>
             @endif
+            @php
+                $displayPrevBal = $hasCustomerAccount ? $prevCustBal : 0;
+                $displayNewBal  = $hasCustomerAccount ? $billNewBal : $remainingBal;
+                $displayTotBal  = $hasCustomerAccount ? $totalCustBal : $remainingBal;
+            @endphp
+            <tr>
+                <td class="lbl">Prev Bal:</td>
+                <td class="val">{{ number_format($displayPrevBal, 0) }}</td>
+            </tr>
+            <tr>
+                <td class="lbl">New Bal:</td>
+                <td class="val">{{ number_format($displayNewBal, 0) }}</td>
+            </tr>
             <tr class="row-highlight">
-                <td class="lbl">Bal:</td>
-                <td class="val">{{ number_format($remainingBal, 0) }}</td>
+                <td class="lbl">Total Bal:</td>
+                <td class="val">{{ number_format($displayTotBal, 0) }}</td>
             </tr>
         </table>
     </div>

@@ -117,6 +117,7 @@ class SettingController extends Controller
                 @unlink(public_path($old));
             }
             Setting::updateOrCreate(['key' => 'shop_logo'], ['value' => $relativePath]);
+            Setting::updateOrCreate(['key' => 'receipt_logo'], ['value' => $relativePath]);
         } elseif ($request->boolean('remove_shop_logo')) {
             $old = Setting::where('key', 'shop_logo')->value('value');
             if ($old && file_exists(public_path($old))) {

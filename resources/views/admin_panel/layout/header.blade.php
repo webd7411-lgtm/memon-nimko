@@ -124,7 +124,7 @@
                         <i class="fas fa-bars" style="font-size: 1rem;"></i>
                     </button>
                     <a class="nav_logo rt_logo rt_logo_badge text-decoration-none me-3" href="{{ url('/home') }}">
-                        <img src="{{ asset('assets/images/logo.png') }}" alt="{{ shop_name() }}" />
+                        <img src="{{ (function_exists('receipt_logo_url') && receipt_logo_url()) ? receipt_logo_url() : asset('assets/images/logo.png') }}" alt="{{ shop_name() }}" />
                     </a>
                     <div class="d-none d-md-block text-start">
                         <div class="d-flex align-items-center gap-2">

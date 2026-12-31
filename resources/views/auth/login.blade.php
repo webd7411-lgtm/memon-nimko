@@ -388,7 +388,7 @@
         <div class="login-card">
             <!-- Brand Header -->
             <div class="brand-header">
-                <img src="{{ asset('assets/images/logo.png') }}" class="brand-logo-img" alt="{{ shop_name() }}" onerror="this.style.display='none'">
+                <img src="{{ (function_exists('receipt_logo_url') && receipt_logo_url()) ? receipt_logo_url() : asset('assets/images/logo.png') }}" class="brand-logo-img" alt="{{ shop_name() }}" onerror="this.style.display='none'">
                 <h2>{{ shop_name() }}<span>.</span></h2>
                 <p>{{ shop_tagline() }}</p>
             </div>
