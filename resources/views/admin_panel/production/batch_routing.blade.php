@@ -552,7 +552,17 @@
                           data-container-id="{{ $b->container_id }}"
                           data-container-qty="{{ $b->container_qty }}"
                           data-warehouse-id="{{ $b->warehouse_id }}">
-                    <i class="bi bi-arrow-right-circle me-1"></i> Move Stage
+                    <i class="bi bi-arrow-left-right me-1"></i> Transfer Stock
+                  </button>
+                  <button type="button"
+                          class="btn btn-sm btn-primary fw-semibold btn-self-packing"
+                          data-id="{{ $b->id }}"
+                          data-batch="{{ $b->batch_no }}"
+                          data-product="{{ $productTitle }}"
+                          data-wip="{{ $b->qty_wip }}"
+                          data-unit="{{ $b->unit }}"
+                          title="Self Packing — Brand, Bag KG, Bags Ready, Damage & Leftover">
+                    <i class="bi bi-box-seam-fill me-1"></i> Self Packing
                   </button>
                 @endif
                 <button type="button"
@@ -959,6 +969,90 @@
     </div>
   </div>
 </div>
+<script>
+$(document).ready(function() {
+  function recalcSelfPacking() {
+    const avail = parseFloat($('#spAvailableStock').val()) || 0;
+    const bagWt = parseFloat($('#spBagWeight').val()) || 0;
+    const bags = parseInt($('#spBagsCount').val(), 10) || 0;
+    const dmg = parseFloat($('#spDamageQty').val()) || 0;
+    const unit = $('#spUnitLabel').text() || 'KG';
+
+    const packed = bagWt * bags;
+    const rem = avail - packed - dmg;
+
+    $('#spPackedPreview').text(Number(packed.toFixed(3)) + ' ' + unit);
+    $('#spDamagePreview').text(Number(dmg.toFixed(3)) + ' ' + unit);
+    $('#spRemainingPreview')
+      .text(Number(rem.toFixed(3)) + ' ' + unit)
+      .toggleClass('text-danger', rem < 0)
+      .toggleClass('text-primary', rem >= 0);
+
+    $('#spSubmitBtn').prop('disabled', rem < -0.0001);
+  }
+
+  $(document).on('click', '.btn-self-packing', function() {
+    const $btn = $(this);
+    const id = $btn.data('id');
+    const batch = $btn.data('batch');
+    const prod = $btn.data('product');
+    const wip = parseFloat($btn.data('wip')) || 0;
+    const unit = $btn.data('unit') || 'KG';
+
+    $('#spBatchId').val(id);
+    $('#spAvailableStock').val(wip);
+    $('#spAvailableLabel').text(Number(wip.toFixed(3)));
+    $('#spUnitLabel').text(unit);
+    $('#spBatchMeta').text('Batch #' + batch + ' • ' + prod);
+    $('#spBrandSelect').val('');
+    $('#spBagWeight').val('');
+    $('#spBagsCount').val('');
+    $('#spDamageQty').val('0');
+    $('#spRemainingAction').val('leftover');
+    $('#spNotes').val('');
+
+    recalcSelfPacking();
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('selfPackingModal')).show();
+  });
+
+  $('#spBagWeight, #spBagsCount, #spDamageQty').on('input change', recalcSelfPacking);
+
+  $('#selfPackingForm').on('submit', function(e) {
+    e.preventDefault();
+    const id = $('#spBatchId').val();
+    const $btn = $('#spSubmitBtn');
+    $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span> Saving...');
+
+    $.ajax({
+      url: "{{ url('/production/batch-routing') }}/" + id + "/self-packing",
+      type: 'POST',
+      data: $(this).serialize(),
+      success: function(res) {
+        if (res.success) {
+          bootstrap.Modal.getOrCreateInstance(document.getElementById('selfPackingModal')).hide();
+          if (typeof Swal !== 'undefined') {
+            Swal.fire({ icon: 'success', title: 'Self Packing Saved', text: res.message }).then(() => location.reload());
+          } else {
+            alert(res.message);
+            location.reload();
+          }
+        } else {
+          if (typeof Swal !== 'undefined') Swal.fire('Error', res.message || 'Error saving.', 'error');
+          else alert(res.message || 'Error saving.');
+        }
+      },
+      error: function(xhr) {
+        const msg = xhr.responseJSON?.message || 'Error saving self packing.';
+        if (typeof Swal !== 'undefined') Swal.fire('Error', msg, 'error');
+        else alert(msg);
+      },
+      complete: function() {
+        $btn.prop('disabled', false).html('<i class="bi bi-check2-circle me-1"></i> Save Self Packing');
+      }
+    });
+  });
+});
+</script>
 @endsection
 
 @section('scripts')
@@ -1418,6 +1512,90 @@ $(document).ready(function() {
           Swal.fire({ icon: 'success', title: 'Done', text: res.message, timer: 1500, showConfirmButton: false });
         }
       });
+    });
+  });
+});
+</script>
+<script>
+$(document).ready(function() {
+  function recalcSelfPacking() {
+    const avail = parseFloat($('#spAvailableStock').val()) || 0;
+    const bagWt = parseFloat($('#spBagWeight').val()) || 0;
+    const bags = parseInt($('#spBagsCount').val(), 10) || 0;
+    const dmg = parseFloat($('#spDamageQty').val()) || 0;
+    const unit = $('#spUnitLabel').text() || 'KG';
+
+    const packed = bagWt * bags;
+    const rem = avail - packed - dmg;
+
+    $('#spPackedPreview').text(Number(packed.toFixed(3)) + ' ' + unit);
+    $('#spDamagePreview').text(Number(dmg.toFixed(3)) + ' ' + unit);
+    $('#spRemainingPreview')
+      .text(Number(rem.toFixed(3)) + ' ' + unit)
+      .toggleClass('text-danger', rem < 0)
+      .toggleClass('text-primary', rem >= 0);
+
+    $('#spSubmitBtn').prop('disabled', rem < -0.0001);
+  }
+
+  $(document).on('click', '.btn-self-packing', function() {
+    const $btn = $(this);
+    const id = $btn.data('id');
+    const batch = $btn.data('batch');
+    const prod = $btn.data('product');
+    const wip = parseFloat($btn.data('wip')) || 0;
+    const unit = $btn.data('unit') || 'KG';
+
+    $('#spBatchId').val(id);
+    $('#spAvailableStock').val(wip);
+    $('#spAvailableLabel').text(Number(wip.toFixed(3)));
+    $('#spUnitLabel').text(unit);
+    $('#spBatchMeta').text('Batch #' + batch + ' • ' + prod);
+    $('#spBrandSelect').val('');
+    $('#spBagWeight').val('');
+    $('#spBagsCount').val('');
+    $('#spDamageQty').val('0');
+    $('#spRemainingAction').val('leftover');
+    $('#spNotes').val('');
+
+    recalcSelfPacking();
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('selfPackingModal')).show();
+  });
+
+  $('#spBagWeight, #spBagsCount, #spDamageQty').on('input change', recalcSelfPacking);
+
+  $('#selfPackingForm').on('submit', function(e) {
+    e.preventDefault();
+    const id = $('#spBatchId').val();
+    const $btn = $('#spSubmitBtn');
+    $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span> Saving...');
+
+    $.ajax({
+      url: "{{ url('/production/batch-routing') }}/" + id + "/self-packing",
+      type: 'POST',
+      data: $(this).serialize(),
+      success: function(res) {
+        if (res.success) {
+          bootstrap.Modal.getOrCreateInstance(document.getElementById('selfPackingModal')).hide();
+          if (typeof Swal !== 'undefined') {
+            Swal.fire({ icon: 'success', title: 'Self Packing Saved', text: res.message }).then(() => location.reload());
+          } else {
+            alert(res.message);
+            location.reload();
+          }
+        } else {
+          if (typeof Swal !== 'undefined') Swal.fire('Error', res.message || 'Error saving.', 'error');
+          else alert(res.message || 'Error saving.');
+        }
+      },
+      error: function(xhr) {
+        const msg = xhr.responseJSON?.message || 'Error saving self packing.';
+        if (typeof Swal !== 'undefined') Swal.fire('Error', msg, 'error');
+        else alert(msg);
+      },
+      complete: function() {
+        $btn.prop('disabled', false).html('<i class="bi bi-check2-circle me-1"></i> Save Self Packing');
+      }
     });
   });
 });

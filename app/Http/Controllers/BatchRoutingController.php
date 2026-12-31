@@ -116,6 +116,8 @@ class BatchRoutingController extends Controller
             ->whereNull('current_department_id')
             ->count();
 
+        $brands = \App\Models\Brand::orderBy('name')->get();
+
         return view('admin_panel.production.batch_routing', compact(
             'batches',
             'kpis',
@@ -124,7 +126,8 @@ class BatchRoutingController extends Controller
             'warehouses',
             'products',
             'departments',
-            'departmentCounts'
+            'departmentCounts',
+            'brands'
         ));
     }
 
@@ -1207,5 +1210,147 @@ class BatchRoutingController extends Controller
             'success' => true,
             'message' => 'Container deleted successfully.',
         ]);
+    }
+
+    /**
+     * Self Packing: Pack available WIP batch stock into bags for a selected Brand,
+     * record Damage/Wastage (disposed), and move Remaining stock to Leftover Ledger or keep in WIP.
+     */
+    public function selfPacking(Request $request, $id)
+    {
+        $request->validate([
+            'brand_id'         => 'required|exists:brands,id',
+            'bag_weight_kg'    => 'required|numeric|min:0.001',
+            'bags_count'       => 'required|integer|min:1',
+            'damage_qty'       => 'nullable|numeric|min:0',
+            'remaining_action' => 'nullable|in:leftover,keep',
+            'notes'            => 'nullable|string|max:500',
+        ]);
+
+        try {
+            DB::beginTransaction();
+
+            $batch = ProductionBatch::lockForUpdate()->findOrFail($id);
+            $availableQty = (float) $batch->qty_wip;
+
+            if ($availableQty <= 0) {
+                DB::rollBack();
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Is batch me koi remaining WIP stock available nahi hai.',
+                ], 422);
+            }
+
+            $brand = \App\Models\Brand::findOrFail($request->brand_id);
+            $bagWeight = (float) $request->bag_weight_kg;
+            $bagsCount = (int) $request->bags_count;
+            $packedQty = round($bagWeight * $bagsCount, 3);
+            $damageQty = round((float) ($request->damage_qty ?? 0), 3);
+            $remainingAction = $request->input('remaining_action', 'leftover');
+
+            if (($packedQty + $damageQty) > ($availableQty + 0.0001)) {
+                DB::rollBack();
+                return response()->json([
+                    'success' => false,
+                    'message' => "Packed ({$packedQty}) + Damage ({$damageQty}) available stock ({$availableQty}) se zyada nahi ho sakta.",
+                ], 422);
+            }
+
+            $remainingQty = max(0, round($availableQty - $packedQty - $damageQty, 3));
+            $branchId = $batch->branch_id ?: active_branch_id();
+
+            // Record Damage / Wastage in Leftover Ledger as disposed
+            if ($damageQty > 0) {
+                \App\Models\ProductionLeftover::create([
+                    'leftover_no'         => \App\Models\ProductionLeftover::generateLeftoverNo(),
+                    'branch_id'           => $branchId,
+                    'batch_id'            => $batch->id,
+                    'product_id'          => $batch->product_id,
+                    'variant_id'          => $batch->variant_id,
+                    'department_id'       => $batch->current_department_id,
+                    'leftover_date'       => now()->toDateString(),
+                    'unit'                => $batch->unit ?: 'KG',
+                    'qty'                 => $damageQty,
+                    'qty_stock'           => $damageQty,
+                    'reason'              => 'wastage',
+                    'status'              => \App\Models\ProductionLeftover::STATUS_DISPOSED,
+                    'notes'               => "Self Packing Damage ({$brand->name}): " . ($request->notes ?? ''),
+                    'created_by'          => Auth::id(),
+                ]);
+            }
+
+            // Record Remaining stock in Leftover Ledger as available (if selected)
+            $leftoverNo = null;
+            if ($remainingQty > 0 && $remainingAction === 'leftover') {
+                $lo = \App\Models\ProductionLeftover::create([
+                    'leftover_no'         => \App\Models\ProductionLeftover::generateLeftoverNo(),
+                    'branch_id'           => $branchId,
+                    'batch_id'            => $batch->id,
+                    'product_id'          => $batch->product_id,
+                    'variant_id'          => $batch->variant_id,
+                    'department_id'       => $batch->current_department_id,
+                    'leftover_date'       => now()->toDateString(),
+                    'unit'                => $batch->unit ?: 'KG',
+                    'qty'                 => $remainingQty,
+                    'qty_stock'           => $remainingQty,
+                    'reason'              => 'packing_remaining',
+                    'status'              => \App\Models\ProductionLeftover::STATUS_AVAILABLE,
+                    'notes'               => "Self Packing Remaining ({$brand->name} - {$bagsCount} bags x {$bagWeight} KG). " . ($request->notes ?? ''),
+                    'created_by'          => Auth::id(),
+                ]);
+                $leftoverNo = $lo->leftover_no;
+            }
+
+            // Update batch remaining WIP qty & status
+            if ($remainingAction === 'leftover' || $remainingQty <= 0) {
+                $batch->qty_wip = 0;
+                $batch->status = 'completed';
+            } else {
+                $batch->qty_wip = $remainingQty;
+            }
+            $batch->save();
+
+            // Log self packing action
+            $summaryNote = "Self Packing — Brand: {$brand->name} | {$bagsCount} bags × {$bagWeight} KG = {$packedQty} KG";
+            if ($damageQty > 0) $summaryNote .= " | Damage: {$damageQty} KG";
+            if ($remainingQty > 0) {
+                $summaryNote .= $leftoverNo
+                    ? " | Leftover ({$leftoverNo}): {$remainingQty} KG"
+                    : " | Remaining in WIP: {$remainingQty} KG";
+            }
+            if ($request->filled('notes')) $summaryNote .= " | " . trim($request->notes);
+
+            BatchRoutingLog::create([
+                'production_batch_id' => $batch->id,
+                'branch_id'           => $branchId,
+                'from_stage'          => $batch->current_stage,
+                'to_stage'            => $batch->current_stage,
+                'from_department_id'  => $batch->current_department_id,
+                'to_department_id'    => $batch->current_department_id,
+                'qty_moved'           => $packedQty,
+                'notes'               => $summaryNote,
+                'moved_by'            => Auth::id(),
+                'moved_at'            => now(),
+            ]);
+
+            DB::commit();
+
+            return response()->json([
+                'success'       => true,
+                'message'       => "Self Packing saved! {$bagsCount} bags × {$bagWeight} KG ({$packedQty} KG) packed for {$brand->name}."
+                    . ($damageQty > 0 ? " Damage: {$damageQty} KG." : '')
+                    . ($leftoverNo ? " Remaining {$remainingQty} KG moved to Leftover ({$leftoverNo})." : ''),
+                'packed_qty'    => $packedQty,
+                'damage_qty'    => $damageQty,
+                'remaining_qty' => $remainingQty,
+                'leftover_no'   => $leftoverNo,
+            ]);
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            return response()->json([
+                'success' => false,
+                'message' => 'Self Packing error: ' . $e->getMessage(),
+            ], 500);
+        }
     }
 }

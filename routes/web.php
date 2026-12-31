@@ -259,6 +259,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/production/batch-routing/{id}/consume-packing', [BatchRoutingController::class, 'consumePackingMaterials'])->name('production.batch-routing.consume-packing')->middleware('permission:Production|Purchase');
     Route::get('/production/batch-routing/{id}/packing-materials', [BatchRoutingController::class, 'packingMaterialOptions'])->name('production.batch-routing.packing-materials')->middleware('permission:Production|Purchase');
     Route::post('/production/batch-routing/{id}/leftover', [LeftoverController::class, 'moveFromBatch'])->name('production.batch-routing.leftover')->middleware('permission:Production|Purchase');
+    Route::post('/production/batch-routing/{id}/self-packing', [BatchRoutingController::class, 'selfPacking'])->name('production.batch-routing.self-packing')->middleware('permission:Production|Purchase');
     Route::post('/production/batch-routing/{id}/add-cost', [BatchRoutingController::class, 'addCost'])->name('production.batch-routing.add-cost')->middleware('permission:Production|Purchase');
     Route::get('/production/batch-routing/{id}/history', [BatchRoutingController::class, 'history'])->name('production.batch-routing.history')->middleware('permission:Production|Purchase');
     Route::get('/production/containers', [BatchRoutingController::class, 'containersList'])->name('production.containers.list')->middleware('permission:Production|Purchase');

@@ -380,7 +380,17 @@
         <table class="pc-table" id="recipesTable">
           <thead>
             <tr>
-              <th class="text-start" style="width:55%;">Recipe Name</th>
+              <th class="text-start" style="width:55%;">
+                <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+                  <span>Recipe Name</span>
+                  <button type="button" class="btn btn-sm btn-warning fw-bold py-1 px-2" style="font-size:0.75rem;" data-bs-toggle="modal" data-bs-target="#leftoverBatchesModal">
+                    <i class="bi bi-archive me-1"></i> Leftover Batches
+                    (<span id="leftoverBtnTotal">{{ rtrim(rtrim(number_format($availableLeftoverKg ?? 0, 3), '0'), '.') ?: '0' }}</span> KG)
+                  </button>
+                </div>
+                <div id="selectedLeftoverSummary" class="small text-warning-emphasis fw-semibold mt-1" style="display:none;"></div>
+                <div id="selectedLeftoverInputs"></div>
+              </th>
               <th style="width:20%;">Batches</th>
               <th style="width:18%;">Total Weight (KG)</th>
               <th style="width:7%;">Action</th>
@@ -416,6 +426,87 @@
         <button type="button" class="btn btn-outline-success btn-sm fw-bold px-3 py-2" id="addRecipeRowBtn" style="border-radius:6px;">
           <i class="bi bi-plus-lg me-1"></i> Add Another Recipe
         </button>
+      </div>
+    </div>
+
+    {{-- ══════════ OUTPUT MODE: TRANSFER STOCK / SELF PACKING ══════════ --}}
+    <div class="pc-card">
+      <div class="pc-card-header flex-wrap gap-2">
+        <div><i class="bi bi-arrow-left-right"></i> Batch Action (Transfer Stock / Self Packing)</div>
+        @if(($availableLeftoverKg ?? 0) > 0)
+          <span class="badge bg-warning-subtle text-warning-emphasis border border-warning px-3 py-2" style="font-size:0.82rem;">
+            <i class="bi bi-archive me-1"></i> Previous Leftover Remaining:
+            <strong>{{ rtrim(rtrim(number_format($availableLeftoverKg, 3), '0'), '.') }} KG</strong>
+          </span>
+        @else
+          <span class="badge bg-light text-muted border px-3 py-2" style="font-size:0.82rem;">
+            <i class="bi bi-archive me-1"></i> Previous Leftover Remaining: 0 KG
+          </span>
+        @endif
+      </div>
+
+      <div class="d-flex flex-wrap gap-3 mb-3">
+        <div class="form-check form-check-inline px-3 py-2 border rounded-3 bg-light">
+          <input class="form-check-input" type="radio" name="batch_action_mode" id="modeTransfer" value="transfer" checked>
+          <label class="form-check-label fw-bold text-success" for="modeTransfer">
+            <i class="bi bi-arrow-left-right me-1"></i> Transfer Stock (Department to Department)
+          </label>
+        </div>
+        <div class="form-check form-check-inline px-3 py-2 border rounded-3 bg-light">
+          <input class="form-check-input" type="radio" name="batch_action_mode" id="modeSelfPacking" value="self_packing">
+          <label class="form-check-label fw-bold text-primary" for="modeSelfPacking">
+            <i class="bi bi-box-seam-fill me-1"></i> Self Packing (Brand, Bags, Damage &amp; Leftover)
+          </label>
+        </div>
+      </div>
+
+      {{-- Transfer Stock Box --}}
+      <div id="transferStockBox">
+        <div class="row g-3">
+          <div class="col-md-4">
+            <label class="pc-label"><i class="bi bi-building me-1 text-success"></i> Transfer To Department</label>
+            <select name="transfer_department_id" class="pc-select">
+              <option value="">-- Select Target Department --</option>
+              @foreach($departments as $department)
+                <option value="{{ $department->id }}">{{ $department->name }} ({{ $department->typeLabel() }})</option>
+              @endforeach
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {{-- Self Packing Box --}}
+      <div id="selfPackingBox" style="display:none;">
+        <div class="row g-3">
+          <div class="col-md-3">
+            <label class="pc-label">Select Brand</label>
+            <select name="sp_brand_id" id="cSpBrand" class="pc-select">
+              <option value="">-- Select Brand --</option>
+              @foreach($brands ?? [] as $br)
+                <option value="{{ $br->id }}">{{ $br->name }}</option>
+              @endforeach
+            </select>
+          </div>
+          <div class="col-md-2">
+            <label class="pc-label">1 Bag Weight (KG)</label>
+            <input type="number" step="any" min="0.001" name="sp_bag_weight_kg" id="cSpBagWeight" class="pc-input fw-bold text-center" placeholder="e.g. 1">
+          </div>
+          <div class="col-md-2">
+            <label class="pc-label">Bags Ready (Qty)</label>
+            <input type="number" step="1" min="0" name="sp_bags_count" id="cSpBagsCount" class="pc-input fw-bold text-center" placeholder="e.g. 45">
+          </div>
+          <div class="col-md-2">
+            <label class="pc-label">Damage / Kharab (KG)</label>
+            <input type="number" step="any" min="0" name="sp_damage_qty" id="cSpDamageQty" class="pc-input fw-bold text-danger text-center" value="0" placeholder="0">
+          </div>
+          <div class="col-md-3">
+            <div class="p-2 rounded-3 h-100 d-flex flex-column justify-content-center" style="background:#f8fafc; border:1px solid #cbd5e1; font-size:0.82rem;">
+              <div class="d-flex justify-content-between"><span class="text-muted">Packed:</span><strong class="text-success" id="cSpPacked">0 KG</strong></div>
+              <div class="d-flex justify-content-between"><span class="text-muted">Damage:</span><strong class="text-danger" id="cSpDamage">0 KG</strong></div>
+              <div class="d-flex justify-content-between border-top pt-1 mt-1"><span class="fw-bold">Remaining (Leftover):</span><strong class="text-primary" id="cSpRemaining">0 KG</strong></div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -514,6 +605,89 @@
   </form>
 
 </div>
+{{-- ══════════ LEFTOVER BATCHES MODAL ══════════ --}}
+<div class="modal fade" id="leftoverBatchesModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content border-0 shadow-lg" style="border-radius:12px; overflow:hidden;">
+      <div class="modal-header py-3 px-4" style="background:#0f172a; color:#fff;">
+        <div>
+          <h5 class="modal-title fw-bold mb-0 text-white"><i class="bi bi-archive me-2 text-warning"></i>Available Leftover Batches</h5>
+          <small style="color:#cbd5e1;">Multiple batches select karein aur batayein kitna KG use karna hai.</small>
+        </div>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-3">
+        @if(($availableLeftovers ?? collect())->count() > 0)
+          <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th style="width:36px;"><input type="checkbox" class="form-check-input" id="selectAllLeftovers" title="Select All"></th>
+                  <th>Leftover / Batch</th>
+                  <th>Product / Dept</th>
+                  <th>Date</th>
+                  <th class="text-end">Available</th>
+                  <th style="width:140px;" class="text-end">Use Qty (KG)</th>
+                </tr>
+              </thead>
+              <tbody>
+                @foreach($availableLeftovers as $lo)
+                  <tr>
+                    <td>
+                      <input type="checkbox" class="form-check-input leftover-check"
+                             data-id="{{ $lo->id }}"
+                             data-no="{{ $lo->leftover_no }}"
+                             data-max="{{ (float) $lo->qty }}">
+                    </td>
+                    <td>
+                      <div class="fw-bold small">{{ $lo->leftover_no }}</div>
+                      @if($lo->batch)
+                        <div class="text-muted" style="font-size:0.72rem;">Batch: {{ $lo->batch->batch_no }}</div>
+                      @endif
+                    </td>
+                    <td class="small">
+                      <div>{{ $lo->product?->item_name ?? '—' }}</div>
+                      @if($lo->department)
+                        <div class="text-muted" style="font-size:0.72rem;">{{ $lo->department->name }}</div>
+                      @endif
+                    </td>
+                    <td class="small text-muted">{{ $lo->leftover_date ? \Carbon\Carbon::parse($lo->leftover_date)->format('d M Y') : '—' }}</td>
+                    <td class="text-end fw-bold text-success small">{{ rtrim(rtrim(number_format((float)$lo->qty, 3), '0'), '.') }} {{ $lo->unit ?: 'KG' }}</td>
+                    <td>
+                      <input type="number" step="any" min="0" max="{{ (float) $lo->qty }}"
+                             class="form-control form-control-sm text-end fw-bold leftover-use-qty"
+                             data-id="{{ $lo->id }}"
+                             value=""
+                             placeholder="0"
+                             disabled>
+                    </td>
+                  </tr>
+                @endforeach
+              </tbody>
+            </table>
+          </div>
+        @else
+          <div class="text-center text-muted py-4">
+            <i class="bi bi-inbox fs-2 d-block mb-1"></i>
+            Abhi koi available leftover batch nahi hai.
+          </div>
+        @endif
+      </div>
+      <div class="modal-footer bg-light py-2 px-4 d-flex justify-content-between">
+        <div class="fw-bold small">
+          Total Selected Leftover: <span class="text-primary fs-6" id="modalLeftoverTotal">0 KG</span>
+        </div>
+        <div class="d-flex gap-2">
+          <button type="button" class="btn btn-light border btn-sm" data-bs-dismiss="modal">Close</button>
+          <button type="button" class="btn btn-warning fw-bold btn-sm px-3" id="applyLeftoversBtn">
+            <i class="bi bi-check2-circle me-1"></i> Apply Selected
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
 @endsection
 
 @section('scripts')
@@ -846,6 +1020,8 @@ $(document).ready(function() {
     ]];
   })->all()) !!};
 
+  window.selectedLeftoverKg = 0;
+
   function applyRecipesToForm() {
     $('#rmUsageBody .recipe-auto-row').remove();
 
@@ -883,7 +1059,12 @@ $(document).ready(function() {
       });
     });
 
-    $('#totalRecipesWeightBadge').text('Total: ' + Number(totalWeightKg.toFixed(3)) + ' KG');
+    const grandTotalKg = totalWeightKg + (window.selectedLeftoverKg || 0);
+    if ((window.selectedLeftoverKg || 0) > 0) {
+      $('#totalRecipesWeightBadge').text('Total: ' + Number(grandTotalKg.toFixed(3)) + ' KG (' + Number(totalWeightKg.toFixed(3)) + ' + ' + Number(window.selectedLeftoverKg.toFixed(3)) + ' Leftover)');
+    } else {
+      $('#totalRecipesWeightBadge').text('Total: ' + Number(totalWeightKg.toFixed(3)) + ' KG');
+    }
 
     const tbody = document.getElementById('rmUsageBody');
     Object.values(aggregatedRm).reverse().forEach(function(item) {
@@ -927,6 +1108,108 @@ $(document).ready(function() {
 
   $(document).on('change', '.recipe-row-select', applyRecipesToForm);
   $(document).on('input change', '.recipe-batch-input', applyRecipesToForm);
+
+  // ── Toggle Transfer Stock vs Self Packing ──
+  function recalcCreateSelfPacking() {
+    const totalKgText = $('#totalRecipesWeightBadge').text().replace(/[^\d.]/g, '');
+    const availKg = parseFloat(totalKgText) || 0;
+    const bagWt = parseFloat($('#cSpBagWeight').val()) || 0;
+    const bags = parseInt($('#cSpBagsCount').val(), 10) || 0;
+    const dmg = parseFloat($('#cSpDamageQty').val()) || 0;
+    const packed = bagWt * bags;
+    const rem = availKg - packed - dmg;
+
+    $('#cSpPacked').text(Number(packed.toFixed(3)) + ' KG');
+    $('#cSpDamage').text(Number(dmg.toFixed(3)) + ' KG');
+    $('#cSpRemaining')
+      .text(Number(rem.toFixed(3)) + ' KG')
+      .toggleClass('text-danger', rem < 0)
+      .toggleClass('text-primary', rem >= 0);
+  }
+
+  $('input[name="batch_action_mode"]').on('change', function() {
+    if (this.value === 'self_packing') {
+      $('#transferStockBox').hide();
+      $('#selfPackingBox').slideDown(150);
+      recalcCreateSelfPacking();
+    } else {
+      $('#selfPackingBox').hide();
+      $('#transferStockBox').slideDown(150);
+    }
+  });
+
+  $(document).on('input change', '#cSpBagWeight, #cSpBagsCount, #cSpDamageQty, .recipe-row-select, .recipe-batch-input', recalcCreateSelfPacking);
+
+  // ── Leftover Batches Modal Logic ──
+  function recalcLeftoverModal() {
+    let total = 0;
+    $('.leftover-check:checked').each(function() {
+      const id = $(this).data('id');
+      const $inp = $('.leftover-use-qty[data-id="' + id + '"]');
+      const max = parseFloat($(this).data('max')) || 0;
+      let val = parseFloat($inp.val()) || 0;
+      if (val > max) { val = max; $inp.val(max); }
+      if (val < 0) { val = 0; $inp.val(0); }
+      total += val;
+    });
+    $('#modalLeftoverTotal').text(Number(total.toFixed(3)) + ' KG');
+  }
+
+  $('#selectAllLeftovers').on('change', function() {
+    const checked = this.checked;
+    $('.leftover-check').prop('checked', checked).each(function() {
+      const id = $(this).data('id');
+      const max = parseFloat($(this).data('max')) || 0;
+      const $inp = $('.leftover-use-qty[data-id="' + id + '"]');
+      $inp.prop('disabled', !checked).val(checked ? max : '');
+    });
+    recalcLeftoverModal();
+  });
+
+  $(document).on('change', '.leftover-check', function() {
+    const id = $(this).data('id');
+    const max = parseFloat($(this).data('max')) || 0;
+    const $inp = $('.leftover-use-qty[data-id="' + id + '"]');
+    if (this.checked) {
+      $inp.prop('disabled', false);
+      if (!$inp.val()) $inp.val(max);
+    } else {
+      $inp.prop('disabled', true).val('');
+    }
+    recalcLeftoverModal();
+  });
+
+  $(document).on('input change', '.leftover-use-qty', recalcLeftoverModal);
+
+  $('#applyLeftoversBtn').on('click', function() {
+    let total = 0;
+    let count = 0;
+    let inputsHtml = '';
+
+    $('.leftover-check:checked').each(function() {
+      const id = $(this).data('id');
+      const qty = parseFloat($('.leftover-use-qty[data-id="' + id + '"]').val()) || 0;
+      if (qty > 0) {
+        total += qty;
+        count++;
+        inputsHtml += '<input type="hidden" name="use_leftover_qty[' + id + ']" value="' + qty + '">';
+      }
+    });
+
+    window.selectedLeftoverKg = total;
+    $('#selectedLeftoverInputs').html(inputsHtml);
+    if (count > 0) {
+      $('#selectedLeftoverSummary')
+        .html('<i class="bi bi-check-circle-fill text-success me-1"></i> Using ' + Number(total.toFixed(3)) + ' KG from ' + count + ' leftover batch(es)')
+        .show();
+    } else {
+      $('#selectedLeftoverSummary').hide().empty();
+    }
+
+    applyRecipesToForm();
+    recalcCreateSelfPacking();
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('leftoverBatchesModal')).hide();
+  });
 });
 </script>
 
@@ -961,4 +1244,5 @@ $(document).ready(function() {
     </div>
   </div>
 </div>
+
 @endsection

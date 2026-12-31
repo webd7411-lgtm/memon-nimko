@@ -94,8 +94,24 @@ class ProductionController extends Controller
             ->orderBy('name')
             ->get();
         $recipes = \App\Models\Recipe::with('items.rawMaterial')->orderBy('name')->get();
+        $brands = \App\Models\Brand::orderBy('name')->get();
 
-        return view('admin_panel.production.create', compact('products', 'rawMaterials', 'containers', 'departments', 'recipes'));
+        $availableLeftoverKg = 0;
+        $availableLeftovers = collect();
+        if (\Illuminate\Support\Facades\Schema::hasTable('production_leftovers')) {
+            $loQuery = \App\Models\ProductionLeftover::with(['batch', 'product', 'department'])
+                ->where('status', \App\Models\ProductionLeftover::STATUS_AVAILABLE)
+                ->where('qty', '>', 0)
+                ->orderByDesc('leftover_date')
+                ->orderByDesc('id');
+            if (!is_all_branches()) {
+                $loQuery->where('branch_id', active_branch_id());
+            }
+            $availableLeftovers = $loQuery->get();
+            $availableLeftoverKg = (float) $availableLeftovers->sum('qty');
+        }
+
+        return view('admin_panel.production.create', compact('products', 'rawMaterials', 'containers', 'departments', 'recipes', 'brands', 'availableLeftoverKg', 'availableLeftovers'));
     }
 
     public function store(Request $request)
@@ -155,8 +171,113 @@ class ProductionController extends Controller
                 'updated_at' => now(),
             ]);
 
+            // ── 1. Deduct any previous leftover batches used in this production ──
+            $totalUsedLeftoverKg = 0.0;
+            $useLeftovers = $request->input('use_leftover_qty', []);
+            if (is_array($useLeftovers) && \Illuminate\Support\Facades\Schema::hasTable('production_leftovers')) {
+                foreach ($useLeftovers as $loId => $rawUseQty) {
+                    $useQty = (float) $rawUseQty;
+                    if ($useQty <= 0) continue;
+
+                    $lo = \App\Models\ProductionLeftover::lockForUpdate()->find((int) $loId);
+                    if (!$lo) continue;
+
+                    $actualUse = min($useQty, (float) $lo->qty);
+                    if ($actualUse <= 0) continue;
+
+                    $newQty = max(0, round((float) $lo->qty - $actualUse, 3));
+                    $lo->qty = $newQty;
+                    $lo->qty_stock = $newQty;
+                    if ($newQty <= 0.0001) {
+                        $lo->status = \App\Models\ProductionLeftover::STATUS_REUSED;
+                    }
+                    $lo->notes = trim(($lo->notes ? $lo->notes . ' | ' : '') . "Reused {$actualUse} KG in Entry #{$entryNo}");
+                    $lo->save();
+                    $totalUsedLeftoverKg += $actualUse;
+                }
+            }
+
+            // ── 2. Self Packing: Save Remaining KG as Available Leftover & Damage as Disposed ──
+            $leftoverSavedMsg = '';
+            if ($request->input('batch_action_mode') === 'self_packing' && \Illuminate\Support\Facades\Schema::hasTable('production_leftovers')) {
+                $totalRecipeKg = 0.0;
+                $recipeIds = is_array($request->recipe_id) ? $request->recipe_id : [];
+                $batchCounts = is_array($request->batch_count) ? $request->batch_count : [];
+                foreach ($recipeIds as $idx => $rid) {
+                    if (!$rid) continue;
+                    $bCount = max(0, (float) ($batchCounts[$idx] ?? 0));
+                    if ($bCount <= 0) continue;
+                    $rcp = \App\Models\Recipe::find((int) $rid);
+                    if ($rcp) {
+                        $totalRecipeKg += ((float) $rcp->batch_weight_kg) * $bCount;
+                    }
+                }
+                $totalAvailableKg = $totalRecipeKg + $totalUsedLeftoverKg;
+
+                $bagWeight = max(0, (float) $request->input('sp_bag_weight_kg', 0));
+                $bagsCount = max(0, (int) $request->input('sp_bags_count', 0));
+                $packedKg = round($bagWeight * $bagsCount, 3);
+                $damageKg = max(0, round((float) $request->input('sp_damage_qty', 0), 3));
+                $remainingKg = max(0, round($totalAvailableKg - $packedKg - $damageKg, 3));
+
+                $brandName = '';
+                if ($request->filled('sp_brand_id')) {
+                    $brandObj = \App\Models\Brand::find((int) $request->sp_brand_id);
+                    $brandName = $brandObj ? $brandObj->name : '';
+                }
+
+                $fallbackProductId = null;
+                $firstRecipeId = collect($recipeIds)->filter()->first();
+                if ($firstRecipeId) {
+                    $firstRecipe = \App\Models\Recipe::find((int) $firstRecipeId);
+                    if ($firstRecipe && !empty($firstRecipe->product_id)) {
+                        $fallbackProductId = (int) $firstRecipe->product_id;
+                    }
+                }
+                if (!$fallbackProductId) {
+                    $fallbackProductId = (int) (\App\Models\Product::value('id') ?? 0);
+                }
+
+                if ($damageKg > 0 && $fallbackProductId > 0) {
+                    \App\Models\ProductionLeftover::create([
+                        'leftover_no'         => \App\Models\ProductionLeftover::generateLeftoverNo(),
+                        'branch_id'           => $currentBranchId,
+                        'production_entry_id' => $entryId,
+                        'product_id'          => $fallbackProductId,
+                        'department_id'       => $departmentId,
+                        'leftover_date'       => $request->production_date ?: now()->toDateString(),
+                        'unit'                => 'KG',
+                        'qty'                 => $damageKg,
+                        'qty_stock'           => $damageKg,
+                        'reason'              => 'wastage',
+                        'status'              => \App\Models\ProductionLeftover::STATUS_DISPOSED,
+                        'notes'               => "Self Packing Damage ({$entryNo}" . ($brandName ? " • {$brandName}" : '') . ")",
+                        'created_by'          => Auth::id(),
+                    ]);
+                }
+
+                if ($remainingKg > 0 && $fallbackProductId > 0) {
+                    $newLo = \App\Models\ProductionLeftover::create([
+                        'leftover_no'         => \App\Models\ProductionLeftover::generateLeftoverNo(),
+                        'branch_id'           => $currentBranchId,
+                        'production_entry_id' => $entryId,
+                        'product_id'          => $fallbackProductId,
+                        'department_id'       => $departmentId,
+                        'leftover_date'       => $request->production_date ?: now()->toDateString(),
+                        'unit'                => 'KG',
+                        'qty'                 => $remainingKg,
+                        'qty_stock'           => $remainingKg,
+                        'reason'              => 'packing_remaining',
+                        'status'              => \App\Models\ProductionLeftover::STATUS_AVAILABLE,
+                        'notes'               => "Self Packing Remaining ({$entryNo}" . ($brandName ? " • {$brandName}" : '') . ($packedKg > 0 ? " • {$bagsCount} bags x {$bagWeight} KG" : '') . ")",
+                        'created_by'          => Auth::id(),
+                    ]);
+                    $leftoverSavedMsg = " Remaining {$remainingKg} KG saved to Leftover ({$newLo->leftover_no}).";
+                }
+            }
+
             DB::commit();
-            return redirect()->route('production.index')->with('success', 'Production entry saved with raw material & labour costing!');
+            return redirect()->route('production.index')->with('success', 'Production entry saved with raw material & labour costing!' . $leftoverSavedMsg);
         } catch (\Exception $e) {
             DB::rollBack();
             return back()->withErrors(['Error: ' . $e->getMessage()]);
@@ -413,7 +534,7 @@ class ProductionController extends Controller
         // 1. Insert raw material / product ingredient usage & deduct stock, summing total RM cost
         $totalRmCost = 0.0;
         if ($request->has('rm_id')) {
-            foreach ($request->rm_id as $ri => $rmId) {
+            foreach (($request->rm_id ?? []) as $ri => $rmId) {
                 if (!$rmId) continue;
                 $qtyUsed = (float)($request->rm_qty[$ri] ?? 0);
                 if ($qtyUsed <= 0) continue;
@@ -543,7 +664,7 @@ class ProductionController extends Controller
         $totalLabourCost = 0.0;
         $totalExtraCost = 0.0;
 
-        foreach ($request->product_id as $index => $productId) {
+        foreach (($request->product_id ?? []) as $index => $productId) {
             $qtyTyped = (float)($request->qty[$index] ?? 0);
             if ($qtyTyped <= 0) continue;
 
