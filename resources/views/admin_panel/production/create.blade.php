@@ -1021,6 +1021,7 @@ $(document).ready(function() {
   })->all()) !!};
 
   window.selectedLeftoverKg = 0;
+  window.grandTotalRecipeKg = 0;
 
   function applyRecipesToForm() {
     $('#rmUsageBody .recipe-auto-row').remove();
@@ -1060,6 +1061,7 @@ $(document).ready(function() {
     });
 
     const grandTotalKg = totalWeightKg + (window.selectedLeftoverKg || 0);
+    window.grandTotalRecipeKg = grandTotalKg;
     if ((window.selectedLeftoverKg || 0) > 0) {
       $('#totalRecipesWeightBadge').text('Total: ' + Number(grandTotalKg.toFixed(3)) + ' KG (' + Number(totalWeightKg.toFixed(3)) + ' + ' + Number(window.selectedLeftoverKg.toFixed(3)) + ' Leftover)');
     } else {
@@ -1111,8 +1113,7 @@ $(document).ready(function() {
 
   // ── Toggle Transfer Stock vs Self Packing ──
   function recalcCreateSelfPacking() {
-    const totalKgText = $('#totalRecipesWeightBadge').text().replace(/[^\d.]/g, '');
-    const availKg = parseFloat(totalKgText) || 0;
+    const availKg = parseFloat(window.grandTotalRecipeKg) || 0;
     const bagWt = parseFloat($('#cSpBagWeight').val()) || 0;
     const bags = parseInt($('#cSpBagsCount').val(), 10) || 0;
     const dmg = parseFloat($('#cSpDamageQty').val()) || 0;
