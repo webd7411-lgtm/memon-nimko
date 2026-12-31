@@ -1164,16 +1164,19 @@
     @if(auth()->user()->roles->filter(function($role) { return stripos($role->name, 'cashier') !== false; })->isNotEmpty())
     <div class="cashier-top-bar">
       <div class="cashier-top-chip">
-        <i class="bi bi-wallet2 text-warning"></i> Opening Cash: <strong>PKR {{ $fmt($openingBalance ?? 0) }}</strong>
+        <i class="bi bi-cash-coin text-success"></i> Today's Cash: <strong>PKR {{ $fmt($todayCashReceived ?? 0) }}</strong>
       </div>
       <div class="cashier-top-chip">
-        <i class="bi bi-graph-up-arrow text-success"></i> Today's Net Sale: <strong>PKR {{ $fmt($todayNetSales ?? ($todaySales ?? 0)) }}</strong>
+        <i class="bi bi-bank text-primary"></i> Today's Accounts: <strong>PKR {{ $fmt($todayBankReceived ?? 0) }}</strong>
+      </div>
+      <div class="cashier-top-chip">
+        <i class="bi bi-journal-text text-warning"></i> Today's Credit: <strong>PKR {{ $fmt($todayCreditSales ?? 0) }}</strong>
       </div>
       <div class="cashier-top-chip">
         <i class="bi bi-dash-circle text-danger"></i> Today's Expense: <strong>PKR {{ $fmt($todayExpense ?? 0) }}</strong>
       </div>
       <div class="cashier-top-chip">
-        <i class="bi bi-currency-dollar text-info"></i> Net Cash: <strong>PKR {{ $fmt($netCash ?? 0) }}</strong>
+        <i class="bi bi-currency-dollar text-info"></i> Net Cash (In Hand): <strong>PKR {{ $fmt($netCash ?? 0) }}</strong>
       </div>
     </div>
     @endif

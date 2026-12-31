@@ -326,6 +326,9 @@ class SaleController extends Controller
         }
         $todaySales = (clone $todaySalesQuery)->sum('total_bill_amount');
         $todayNetSales = (clone $todaySalesQuery)->sum(\Illuminate\Support\Facades\DB::raw('COALESCE(total_net, total_bill_amount - COALESCE(total_extradiscount, 0))'));
+        $todayCashReceived = (float) (clone $todaySalesQuery)->sum('cash');
+        $todayBankReceived = (float) (clone $todaySalesQuery)->sum('card');
+        $todayCreditSales = (float) (clone $todaySalesQuery)->sum(\Illuminate\Support\Facades\DB::raw('GREATEST(0, COALESCE(total_net, total_bill_amount - COALESCE(total_extradiscount, 0)) - (COALESCE(cash, 0) + COALESCE(card, 0)))'));
 
         // Calculate today's expenses
         $todayExpenseQuery = \App\Models\ExpenseVoucher::query()
@@ -341,7 +344,11 @@ class SaleController extends Controller
         }
         $todayExpense = $todayExpenseQuery->sum('total_amount');
 
-        $netCash = $openingBalance + $todayNetSales - $todayExpense;
+        $isAdminViewer = auth()->id() === 1 || (method_exists(auth()->user(), 'hasRole') && auth()->user()->hasRole(['Admin', 'Super Admin', 'super-admin']));
+        // For Cashier/non-Admin: Net Cash reflects ONLY today's cash in hand (no previous days' carry-over)
+        $netCash = $isAdminViewer
+            ? ($openingBalance + $todayNetSales - $todayExpense)
+            : ($todayCashReceived - $todayExpense);
 
         // KPI Summary Stats for ERP Header (exclude trials)
         $statsQuery = Sale::query()->where(function($q) {
@@ -350,8 +357,9 @@ class SaleController extends Controller
         if (!is_all_branches()) {
             $statsQuery->where('branch_id', active_branch_id());
         }
-        if (!auth()->user()->hasRole('Admin')) {
-            $statsQuery->where('user_id', auth()->id());
+        if (!$isAdminViewer) {
+            $statsQuery->where('user_id', auth()->id())
+                       ->whereDate('created_at', date('Y-m-d'));
         }
         $totalSalesCount = (clone $statsQuery)->count();
         $totalGrossSales = (clone $statsQuery)->sum('total_bill_amount');
@@ -359,7 +367,8 @@ class SaleController extends Controller
         $totalNetSales = (clone $statsQuery)->sum(\Illuminate\Support\Facades\DB::raw('COALESCE(total_net, total_bill_amount - COALESCE(total_extradiscount, 0))'));
 
         return view('admin_panel.sale.index', compact(
-            'openingBalance', 'todaySales', 'todayNetSales', 'todayExpense', 'netCash',
+            'openingBalance', 'todaySales', 'todayNetSales', 'todayCashReceived', 'todayBankReceived', 'todayCreditSales',
+            'todayExpense', 'netCash',
             'totalSalesCount', 'totalGrossSales', 'totalDiscountGiven', 'totalNetSales'
         ));
     }

@@ -938,6 +938,21 @@
     </nav>
 <script>
 document.addEventListener('DOMContentLoaded', function() {
+    // 0. Sync fixed desktop navbar height to container-scroller padding-top
+    function syncHeaderOffset() {
+        var scroller = document.querySelector('.container-scroller');
+        var navHeader = document.querySelector('.rt_nav_header.horizontal-layout');
+        if (!scroller || !navHeader) return;
+        if (window.innerWidth >= 992) {
+            scroller.style.paddingTop = navHeader.offsetHeight + 'px';
+        } else {
+            scroller.style.paddingTop = '';
+        }
+    }
+    syncHeaderOffset();
+    window.addEventListener('resize', syncHeaderOffset);
+    window.addEventListener('load', syncHeaderOffset);
+
     // 1. Mobile Off-Canvas Sidebar Drawer Toggle
     var mobileBtn = document.getElementById('mobileNavToggle');
     var mobileCloseBtn = document.getElementById('mobileNavClose');

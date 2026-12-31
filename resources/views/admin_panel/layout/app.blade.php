@@ -16,13 +16,13 @@
 </head>
 <style>
     html, body {
-        overflow-x: hidden !important;
+        overflow-x: clip !important;
         max-width: 100vw !important;
     }
 
     .container-scroller, .main-content {
         max-width: 100% !important;
-        overflow-x: hidden !important;
+        overflow-x: clip !important;
     }
 
     .main-content {

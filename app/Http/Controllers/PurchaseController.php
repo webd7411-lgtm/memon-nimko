@@ -142,13 +142,13 @@ class PurchaseController extends Controller
             'product_id.*'    => 'nullable|exists:products,id',
 
             'qty'             => 'array',
-            'qty.*'           => 'nullable|required_with:product_id.*|numeric|min:1',
+            'qty.*'           => 'nullable|numeric|min:0',
 
             'price'           => 'array',
-            'price.*'         => 'nullable|required_with:product_id.*|numeric|min:0',
+            'price.*'         => 'nullable|numeric|min:0',
 
-            'unit'            => 'array',
-            'unit.*'          => 'nullable|required_with:product_id.*|string',
+            'unit'            => 'nullable|array',
+            'unit.*'          => 'nullable|string',
 
             'item_discount'   => 'nullable|array',
             'item_discount.*' => 'nullable|numeric|min:0',
@@ -757,7 +757,24 @@ class PurchaseController extends Controller
         $Vendor     = Vendor::all();
         $Warehouse  = Warehouse::all();
 
-        return view('admin_panel.purchase.edit', compact('purchase', 'Vendor', 'Warehouse'));
+        $productsCatalog = \App\Models\Product::whereNull('distributor_id')
+            ->with('brand')
+            ->orderBy('item_name')
+            ->get()
+            ->map(function ($p) {
+                return [
+                    'id'        => $p->id,
+                    'item_name' => (string) ($p->item_name ?? ''),
+                    'item_code' => (string) ($p->item_code ?? ''),
+                    'barcode'   => (string) ($p->barcode_path ?? ''),
+                    'brand'     => (string) ($p->brand->name ?? ''),
+                    'unit'      => (string) ($p->unit_id ?? ''),
+                    'price'     => (float) ($p->wholesale_price ?? $p->price ?? 0),
+                ];
+            })
+            ->values();
+
+        return view('admin_panel.purchase.edit', compact('purchase', 'Vendor', 'Warehouse', 'productsCatalog'));
     }
 
 
@@ -782,13 +799,13 @@ class PurchaseController extends Controller
             'product_id.*'    => 'nullable|exists:products,id',
 
             'qty'             => 'array',
-            'qty.*'           => 'nullable|required_with:product_id.*|numeric|min:1',
+            'qty.*'           => 'nullable|numeric|min:0',
 
             'price'           => 'array',
-            'price.*'         => 'nullable|required_with:product_id.*|numeric|min:0',
+            'price.*'         => 'nullable|numeric|min:0',
 
-            'unit'            => 'array',
-            'unit.*'          => 'nullable|required_with:product_id.*|string',
+            'unit'            => 'nullable|array',
+            'unit.*'          => 'nullable|string',
 
             'item_disc'       => 'nullable|array',
             'item_disc.*'     => 'nullable|numeric|min:0',
@@ -804,10 +821,10 @@ class PurchaseController extends Controller
 
             // Naye items insert karna
             foreach (($validated['product_id'] ?? []) as $index => $productId) {
-                $qty   = $validated['qty'][$index]   ?? 0;
-                $price = $validated['price'][$index] ?? 0;
+                $qty   = (float) ($validated['qty'][$index] ?? 0);
+                $price = (float) ($validated['price'][$index] ?? 0);
 
-                if (empty($productId) || empty($qty) || empty($price)) {
+                if (empty($productId) || $qty <= 0) {
                     continue;
                 }
 
