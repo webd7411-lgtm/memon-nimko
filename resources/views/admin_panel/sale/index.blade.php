@@ -1183,6 +1183,7 @@
 
     {{-- ═══════ COLLAPSIBLE FILTER CARD (HIDDEN BY DEFAULT) ═══════ --}}
     <div id="filterCollapse" class="sl-filter-card" style="display: none;">
+      @if(auth()->id() === 1 || auth()->user()->hasRole('Admin') || auth()->user()->hasRole('Super Admin'))
       <div class="sl-quick-filters">
         <span class="sl-qf-label"><i class="bi bi-lightning-charge-fill text-warning me-1"></i>Quick Date:</span>
         <button type="button" class="sl-qf-btn" data-preset="today">Today</button>
@@ -1202,6 +1203,14 @@
           <label class="sl-label"><i class="bi bi-calendar-plus me-1 text-primary"></i> To Date</label>
           <input type="date" id="filterTo" class="sl-input">
         </div>
+      @else
+      <div class="row g-2 align-items-end">
+        <div class="col-12">
+          <span class="badge bg-info-subtle text-info-emphasis border px-3 py-2">
+            <i class="bi bi-calendar-check me-1"></i> Showing Today's Sales Only ({{ date('d M Y') }})
+          </span>
+        </div>
+      @endif
 
         @if(auth()->user()->hasRole('Admin'))
         <div class="col-12 col-md-3">

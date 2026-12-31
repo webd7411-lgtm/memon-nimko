@@ -38,9 +38,11 @@ class SaleController extends Controller
                 $query->where('branch_id', active_branch_id());
             }
 
-            // 🔹 Restrict non-admin users to their own sales
-            if (auth()->id() !== 1 && !auth()->user()->hasRole('Admin') && !auth()->user()->hasRole('Super Admin')) {
-                 $query->where('user_id', auth()->id());
+            // 🔹 Restrict non-admin users to their own TODAY's sales only
+            $isAdminTableViewer = auth()->id() === 1 || auth()->user()->hasRole('Admin') || auth()->user()->hasRole('Super Admin');
+            if (!$isAdminTableViewer) {
+                 $query->where('user_id', auth()->id())
+                       ->whereDate('created_at', date('Y-m-d'));
             }
 
             // 🔹 Apply Filters
@@ -91,8 +93,9 @@ class SaleController extends Controller
             if (!is_all_branches()) {
                 $totalRecordsQuery->where('branch_id', active_branch_id());
             }
-            if (!auth()->user()->hasRole('Admin')) {
-                $totalRecordsQuery->where('user_id', auth()->id());
+            if (!$isAdminTableViewer) {
+                $totalRecordsQuery->where('user_id', auth()->id())
+                                  ->whereDate('created_at', date('Y-m-d'));
             }
             $totalRecords = $totalRecordsQuery->count();
             
@@ -423,8 +426,9 @@ class SaleController extends Controller
             if (!is_all_branches()) {
                 $totalRecordsQuery->where('branch_id', active_branch_id());
             }
-            if (!auth()->user()->hasRole('Admin')) {
-                $totalRecordsQuery->where('user_id', auth()->id());
+            if (!$isAdminTableViewer) {
+                $totalRecordsQuery->where('user_id', auth()->id())
+                                  ->whereDate('created_at', date('Y-m-d'));
             }
             $totalRecords = $totalRecordsQuery->count();
             $filteredRecords = $query->count();

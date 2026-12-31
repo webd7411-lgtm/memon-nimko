@@ -640,10 +640,10 @@
 <div class="modal fade" id="plInvoicesModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-xl modal-dialog-scrollable">
     <div class="modal-content">
-      <div class="modal-header bg-light">
+      <div class="modal-header" style="background: #f8fafc; color: #0f172a;">
         <div>
-          <h5 class="modal-title fw-bold mb-0" id="plMdlTitle">Invoice Breakdown</h5>
-          <small class="text-muted" id="plMdlSubtitle"></small>
+          <h5 class="modal-title fw-bold mb-0 text-dark" id="plMdlTitle">Invoice Breakdown</h5>
+          <small class="text-secondary fw-semibold" id="plMdlSubtitle"></small>
         </div>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
