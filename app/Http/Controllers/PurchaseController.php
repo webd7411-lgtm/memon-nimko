@@ -29,6 +29,7 @@ class PurchaseController extends Controller
             'vendor',
             'customer',
             'items.product',
+            'items.variant',
             'return'
         ]);
 
@@ -107,7 +108,12 @@ class PurchaseController extends Controller
         $Vendor = Vendor::get();
         $Customer = Customer::orderBy('customer_name')->get();
         $Warehouse = Warehouse::get();
-        return view('admin_panel.purchase.add_purchase', compact('Vendor', 'Customer', 'Warehouse', 'Purchase'));
+        $paymentAccounts = \App\Models\Account::whereNull('distributor_id')
+            ->where('status', 1)
+            ->with('head')
+            ->orderBy('title')
+            ->get();
+        return view('admin_panel.purchase.add_purchase', compact('Vendor', 'Customer', 'Warehouse', 'Purchase', 'paymentAccounts'));
     }
 
 
@@ -139,7 +145,7 @@ class PurchaseController extends Controller
             'product_id.*'    => 'nullable|exists:products,id',
 
             'qty'             => 'array',
-            'qty.*'           => 'nullable|required_with:product_id.*|numeric|min:1',
+            'qty.*'           => 'nullable|required_with:product_id.*|numeric|gt:0',
 
             'price'           => 'array',
             'price.*'         => 'nullable|required_with:product_id.*|numeric|min:0',
@@ -158,6 +164,8 @@ class PurchaseController extends Controller
 
             'variant_id'      => 'nullable|array',
             'variant_id.*'    => 'nullable',
+
+            'account_id'      => 'nullable|exists:accounts,id',
         ]);
 
         DB::transaction(function () use ($validated, $request) {
@@ -243,10 +251,28 @@ class PurchaseController extends Controller
                           str_contains($prodName, 'gram') || str_contains($prodName, ' gm') || 
                           $productRecord->unit_type === 'kg';
                 
-                $qtyStock = $isGram ? ($qty * 1000) : $qty;
-                
                 if ($isGram) {
-                    $variantId = null; // Force null variant for main product stock
+                    if (!empty($variantId)) {
+                        if ($validated['purchase_to'] === 'shop') {
+                            // Shop stock with variant is tracked in variant units (e.g. bags / packs)
+                            $qtyStock = $qty;
+                        } else {
+                            // Warehouse stock has no variant_id column; store in grams
+                            $gramPerUnit = 1000;
+                            $variantRec = \App\Models\ProductVariant::find($variantId);
+                            if ($variantRec && (float)$variantRec->size_value > 0) {
+                                $gramPerUnit = ($variantRec->size_unit === 'kg')
+                                    ? ((float)$variantRec->size_value * 1000)
+                                    : (float)$variantRec->size_value;
+                            }
+                            $qtyStock = $qty * $gramPerUnit;
+                        }
+                    } else {
+                        $qtyStock = $qty * 1000;
+                        $variantId = null;
+                    }
+                } else {
+                    $qtyStock = $qty;
                 }
 
                 /* ================= STOCK UPDATE ================= */
@@ -358,6 +384,8 @@ class PurchaseController extends Controller
                     $paymentNo = 'PAY-' . str_pad($nextNumber, 3, '0', STR_PAD_LEFT);
 
                     $paymentNote = $request->payment_note ?: ('Paid on Purchase (' . $purchase->invoice_no . ')');
+                    $payMethod = $request->payment_method ?? 'Cash';
+                    $accountId = $request->filled('account_id') ? (int) $request->account_id : null;
 
                     VendorPayment::create([
                         'payment_no'       => $paymentNo,
@@ -366,7 +394,10 @@ class PurchaseController extends Controller
                         'branch_id'        => active_branch_id(),
                         'payment_date'     => $purchase->purchase_date,
                         'amount'           => $paidAmount,
-                        'payment_method'   => $request->payment_method ?? 'Cash',
+                        'cash'             => $payMethod === 'Cash' ? $paidAmount : 0,
+                        'card'             => $payMethod !== 'Cash' ? $paidAmount : 0,
+                        'card_account_id'  => $accountId,
+                        'payment_method'   => $payMethod,
                         'note'             => $paymentNote,
                     ]);
 
@@ -375,6 +406,21 @@ class PurchaseController extends Controller
                 }
 
                 $ledger->save();
+            }
+
+            if ($paidAmount > 0 && $request->filled('account_id')) {
+                $payAcc = \App\Models\Account::find($request->account_id);
+                if ($payAcc) {
+                    $payMethod = $request->payment_method ?? 'Cash';
+                    $payAcc->adjustBalance(-$paidAmount, [
+                        'branch_id'        => $currentBranchId,
+                        'transaction_date' => $purchase->purchase_date ?? now(),
+                        'reference_type'   => 'Purchase Payment',
+                        'reference_no'     => $purchase->invoice_no,
+                        'reference_id'     => $purchase->id,
+                        'description'      => 'Purchase payment (' . $payMethod . ') - ' . $purchase->invoice_no . ($request->payment_note ? ' | ' . $request->payment_note : ''),
+                    ]);
+                }
             }
         });
 
@@ -758,7 +804,7 @@ class PurchaseController extends Controller
             'product_id.*'    => 'nullable|exists:products,id',
 
             'qty'             => 'array',
-            'qty.*'           => 'nullable|required_with:product_id.*|numeric|min:1',
+            'qty.*'           => 'nullable|required_with:product_id.*|numeric|gt:0',
 
             'price'           => 'array',
             'price.*'         => 'nullable|required_with:product_id.*|numeric|min:0',
@@ -874,7 +920,7 @@ class PurchaseController extends Controller
 
     public function Invoice($id)
     {
-        $purchase = Purchase::with('items.product')->findOrFail($id);
+        $purchase = Purchase::with('items.product', 'items.variant')->findOrFail($id);
         $Vendor = Vendor::all();
         $Warehouse = Warehouse::all();
         return view('admin_panel.purchase.Invoice', compact('purchase', 'Vendor', 'Warehouse'));

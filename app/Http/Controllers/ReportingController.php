@@ -1006,21 +1006,24 @@ class ReportingController extends Controller
                         if ($v->size_unit === 'kg') {
                             $mul *= 1000;
                         }
+                        if ($mul <= 0) {
+                            $mul = 1000;
+                        }
 
                         $vPurchRaw = (float)($mapP[$vKey] ?? 0);
                         $vPurchAftRaw = (float)($mapPAft[$vKey] ?? 0);
 
-                        // Assuming purchase qty for KG items is in KG
-                        $purchased += $vPurchRaw * 1000;
-                        $purchAft  += $vPurchAftRaw * 1000;
+                        // Multiply by variant gram size ($mul), e.g. 10 bags * 50,000g = 500kg
+                        $purchased += $vPurchRaw * $mul;
+                        $purchAft  += $vPurchAftRaw * $mul;
 
                         $produced  += (float)($mapProd[$vKey] ?? 0);
                         $prodAft   += (float)($mapProdAft[$vKey] ?? 0);
 
                         $vPRetRaw  = (float)($mapPR[$vKey] ?? 0);
                         $vPRAftRaw = (float)($mapPRAft[$vKey] ?? 0);
-                        $pReturn   += $vPRetRaw * 1000;
-                        $prAft     += $vPRAftRaw * 1000;
+                        $pReturn   += $vPRetRaw * $mul;
+                        $prAft     += $vPRAftRaw * $mul;
 
                         $sold      += (float)($soldMap[$vKey] ?? 0) * $mul;
                         $toSold    += (float)($toSoldMap[$vKey] ?? 0) * $mul;
@@ -1506,14 +1509,14 @@ class ReportingController extends Controller
             $isDefault = (isset($defaultVariantMap[$pid]) && $defaultVariantMap[$pid] == $vid);
 
             if ($isKg) {
+                $vMul = (float)$v->size_value;
+                if ($vMul <= 0) $vMul = 1;
+                $vGrams = in_array(strtolower($v->size_unit ?? ''), ['g', 'gm', 'gram', 'grams']) ? $vMul : ($vMul * 1000);
+
                 if ($isSingleVar) {
-                    $bulkGrams = (float)($nullStocksMap[$pid] ?? 0) + (float)($stocksMap[$pid][$vid] ?? 0);
+                    $bulkGrams = (float)($nullStocksMap[$pid] ?? 0) + ((float)($stocksMap[$pid][$vid] ?? 0) * $vGrams);
                     $stock = $bulkGrams / 1000;
                 } else {
-                    $vMul = (float)$v->size_value;
-                    if ($vMul <= 0) $vMul = 1;
-                    $vGrams = in_array(strtolower($v->size_unit ?? ''), ['g', 'gm', 'gram', 'grams']) ? $vMul : ($vMul * 1000);
-
                     $varPacks = (float)($stocksMap[$pid][$vid] ?? 0);
                     if ($isDefault && isset($nullStocksMap[$pid])) {
                         $varPacks += ((float)$nullStocksMap[$pid] / $vGrams);
@@ -3506,7 +3509,10 @@ class ReportingController extends Controller
                     if ($is_kg && $p->variants->count() > 0) {
                         foreach ($p->variants as $v) {
                             $vKey = $p->id . '_' . $v->id;
-                            $qty += (float)($stockMap[$vKey][$b->id] ?? 0);
+                            $vMul = (float)$v->size_value;
+                            if ($vMul <= 0) $vMul = 1;
+                            $vGrams = in_array(strtolower($v->size_unit ?? ''), ['g', 'gm', 'gram', 'grams']) ? $vMul : ($vMul * 1000);
+                            $qty += (float)($stockMap[$vKey][$b->id] ?? 0) * $vGrams;
                         }
                     }
 

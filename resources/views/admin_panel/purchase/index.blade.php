@@ -326,6 +326,12 @@
   flex-shrink: 0;
 }
 
+.pi-prod-variant {
+  color: var(--pi-text-sec);
+  font-size: .75rem;
+  font-weight: 500;
+}
+
 /* badges */
 .pi-badge {
   display: inline-flex;
@@ -371,43 +377,90 @@
   color: var(--pi-danger);
 }
 
-/* action buttons */
+/* action buttons & 3-dot dropdown */
 .pi-actions {
   display: flex;
   gap: 4px;
   justify-content: center;
+  align-items: center;
 }
 
-.pi-act {
+.pi-dropdown {
+  position: relative;
+  display: inline-block;
+}
+
+.pi-act-more {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  border-radius: 6px;
-  padding: .3rem .65rem;
-  font-size: .75rem;
-  font-weight: 600;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 7px;
+  background: #f8fafc;
+  color: #475569;
+  border: 1.5px solid #cbd5e1;
+  font-size: .9rem;
   transition: all .2s ease;
-  text-decoration: none;
   cursor: pointer;
-  border: 1.5px solid transparent;
 }
 
-.pi-act-info {
-  background: #eef2ff;
-  border-color: #dde4f7;
-  color: #3b5bb3;
+.pi-act-more:hover,
+.pi-act-more[aria-expanded="true"] {
+  background: #e2e8f0;
+  color: #0f172a;
+  border-color: #94a3b8;
 }
 
-.pi-act-info:hover { background: #dde4f7; color: #2a4a9e; text-decoration: none; }
-
-.pi-act-danger {
-  background: #fef2f2;
-  border-color: #f5d0d0;
-  color: #991b1b;
+.pi-dropdown-menu {
+  position: absolute !important;
+  top: 100% !important;
+  right: 0 !important;
+  left: auto !important;
+  margin-top: 4px !important;
+  z-index: 1060 !important;
+  border-radius: 10px !important;
+  box-shadow: 0 12px 30px -4px rgba(15, 23, 42, 0.22) !important;
+  border: 1.5px solid #cbd5e1 !important;
+  padding: .35rem !important;
+  min-width: 160px;
+  background: #ffffff !important;
 }
 
-.pi-act-danger:hover { background: #fde8e8; color: #7f1d1d; text-decoration: none; }
+.dropup .pi-dropdown-menu {
+  top: auto !important;
+  bottom: 100% !important;
+  margin-top: 0 !important;
+  margin-bottom: 4px !important;
+}
+
+.pi-dropdown-menu .dropdown-item {
+  border-radius: 6px;
+  font-size: .8rem;
+  font-weight: 600;
+  padding: .45rem .7rem;
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  color: #1e293b;
+}
+
+.pi-dropdown-menu .dropdown-item:hover {
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+
+.pi-tbl tbody tr.pi-row-active-dropdown,
+.pi-tbl tbody tr:has(.pi-dropdown.show),
+.pi-tbl tbody tr:has([aria-expanded="true"]) {
+  position: relative !important;
+  z-index: 1050 !important;
+}
+
+.pi-tbl tbody td.pi-cell-active-dropdown {
+  z-index: 1055 !important;
+}
 
 /* ═══════ RESPONSIVE ═══════ */
 @media (max-width: 767.98px) {
@@ -464,7 +517,7 @@
     box-shadow: 0 1px 3px rgba(15,23,42,.05);
     padding: .65rem .75rem;
     margin-bottom: .55rem;
-    overflow: hidden !important;
+    overflow: visible !important;
   }
   .pi-page .pi-tbl tbody tr:hover { background: var(--pi-surface); }
   .pi-page .pi-tbl tbody td {
@@ -565,9 +618,7 @@
     border-top: 1px dashed var(--pi-border) !important;
   }
   .pi-page .pi-tbl tbody td:nth-child(17)::before { content: none; }
-  .pi-page .pi-actions { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; width: 100%; }
-  .pi-page .pi-actions:has(> :only-child) { grid-template-columns: 1fr; }
-  .pi-page .pi-act { justify-content: center; width: 100%; padding: .35rem .45rem; font-size: .7rem; border-radius: 8px; min-height: 34px !important; }
+  .pi-page .pi-actions { display: flex !important; justify-content: flex-end; width: 100%; }
 
   .pi-page .pi-amount { font-size: .72rem !important; }
   .pi-page .pi-badge { font-size: .6rem; padding: 1px 6px; }
@@ -678,7 +729,7 @@
                 <th>Paid</th>
                 <th>Due</th>
                 <th>Date</th>
-                <th style="min-width:105px;">Actions</th>
+                <th style="width:70px;">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -725,9 +776,17 @@
                 <td data-label="Products" class="text-start">
                   <div class="pi-prod-list">
                     @forelse ($purchase->items as $item)
+                    @php
+                      $variantModel = method_exists($item, 'variant') ? $item->variant : null;
+                      $variantLabel = $variantModel
+                        ? ($variantModel->size_label ?: $variantModel->variant_name)
+                        : null;
+                    @endphp
                     <div class="pi-prod-item">
                       <span class="pi-prod-qty">{{ $item->qty ?? 0 }}</span>
-                      <span>{{ $item->product->item_name ?? 'N/A' }}</span>
+                      <span>
+                        {{ $item->product->item_name ?? 'N/A' }}@if($variantLabel) <span class="pi-prod-variant">({{ $variantLabel }})</span>@endif
+                      </span>
                     </div>
                     @empty
                     <span style="color:var(--pi-text-muted);">—</span>
@@ -764,18 +823,32 @@
 
                 <td data-label="Actions">
                   <div class="pi-actions">
-                    @if($purchase instanceof \App\Models\InwardGatepass)
-                    <a href="{{ route('InwardGatepass.inv', $purchase->id) }}" class="pi-act pi-act-info">
-                      <i class="bi bi-file-text"></i>Invoice
-                    </a>
-                    @else
-                    <a href="{{ route('purchase.return.show', $purchase->id) }}" class="pi-act pi-act-danger">
-                      <i class="bi bi-arrow-return-left"></i>Return
-                    </a>
-                    <a href="{{ route('purchase.invoice', $purchase->id) }}" class="pi-act pi-act-info">
-                      <i class="bi bi-file-text"></i>Invoice
-                    </a>
-                    @endif
+                    <div class="dropdown pi-dropdown">
+                      <button type="button" class="pi-act-more" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false" title="Actions">
+                        <i class="bi bi-three-dots-vertical"></i>
+                      </button>
+                      <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 pi-dropdown-menu">
+                        @if($purchase instanceof \App\Models\InwardGatepass)
+                        <li>
+                          <a class="dropdown-item" href="{{ route('InwardGatepass.inv', $purchase->id) }}">
+                            <i class="bi bi-file-text text-primary"></i>Invoice
+                          </a>
+                        </li>
+                        @else
+                        <li>
+                          <a class="dropdown-item" href="{{ route('purchase.invoice', $purchase->id) }}">
+                            <i class="bi bi-file-text text-primary"></i>Invoice
+                          </a>
+                        </li>
+                        <li><hr class="dropdown-divider my-1"></li>
+                        <li>
+                          <a class="dropdown-item text-danger" href="{{ route('purchase.return.show', $purchase->id) }}">
+                            <i class="bi bi-arrow-return-left"></i>Return
+                          </a>
+                        </li>
+                        @endif
+                      </ul>
+                    </div>
                   </div>
                 </td>
               </tr>
@@ -882,6 +955,30 @@
         lengthMenu: "Show _MENU_ entries",
         emptyTable: "No purchases found"
       }
+    });
+
+    // Fix table dropdown stacking order and auto-dropup near bottom
+    $(document).on('show.bs.dropdown', '.pi-dropdown', function() {
+      var $dropdown = $(this);
+      $dropdown.closest('tr').addClass('pi-row-active-dropdown');
+      $dropdown.closest('td').addClass('pi-cell-active-dropdown');
+
+      var $wrapper = $dropdown.closest('.pi-tbl-wrap');
+      if ($wrapper.length) {
+        var wrapperBottom = $wrapper.offset().top + $wrapper.outerHeight();
+        var dropdownTop = $dropdown.offset().top;
+        if ((wrapperBottom - dropdownTop) < 150) {
+          $dropdown.addClass('dropup');
+        } else {
+          $dropdown.removeClass('dropup');
+        }
+      }
+    });
+
+    $(document).on('hidden.bs.dropdown', '.pi-dropdown', function() {
+      $(this).removeClass('dropup');
+      $('.pi-row-active-dropdown').removeClass('pi-row-active-dropdown');
+      $('.pi-cell-active-dropdown').removeClass('pi-cell-active-dropdown');
     });
 
     // Prevent aria-hidden on focused element — move focus before modal closes

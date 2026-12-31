@@ -1,9 +1,9 @@
 <?php return array(
     'root' => array(
         'name' => 'laravel/laravel',
-        'pretty_version' => 'dev-main',
-        'version' => 'dev-main',
-        'reference' => '4eaeebc49bebae348ad268c8259323533b8cd804',
+        'pretty_version' => 'dev-khalidsons',
+        'version' => 'dev-khalidsons',
+        'reference' => '4b61c944c416ab266223f0d3b0ad6cc1a8e3eb89',
         'type' => 'project',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -452,9 +452,9 @@
             'dev_requirement' => false,
         ),
         'laravel/laravel' => array(
-            'pretty_version' => 'dev-main',
-            'version' => 'dev-main',
-            'reference' => '4eaeebc49bebae348ad268c8259323533b8cd804',
+            'pretty_version' => 'dev-khalidsons',
+            'version' => 'dev-khalidsons',
+            'reference' => '4b61c944c416ab266223f0d3b0ad6cc1a8e3eb89',
             'type' => 'project',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),

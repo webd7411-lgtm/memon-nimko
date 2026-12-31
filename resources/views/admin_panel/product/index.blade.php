@@ -782,7 +782,7 @@
                           }
                       } else {
                           $vStock = (float)($variant->variant_stock ?? 0);
-                          if ($isThisDefault && $baseStock > 0) {
+                          if ($isThisDefault && $baseStock != 0) {
                               if ($isKg) {
                                   $mul = (float)$variant->size_value;
                                   if ($mul <= 0) $mul = 1;

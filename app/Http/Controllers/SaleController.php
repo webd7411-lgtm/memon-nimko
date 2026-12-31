@@ -657,10 +657,17 @@ class SaleController extends Controller
                     $stk = $vStockRow ? (float)$vStockRow->qty : (float)($v->stock_qty ?? 0);
                     // Include base product stock if any exists
                     if ($v->is_default || $p->variants->first()->id == $v->id) {
-                        $stk += (float) $stockMap->where('product_id', $p->id)->whereNull('variant_id')->sum('qty');
-                    }
-                    if ($isKg) {
-                        $stk = (float) $stockMap->where('product_id', $p->id)->sum('qty');
+                        $nullQty = (float) $stockMap->where('product_id', $p->id)->whereNull('variant_id')->sum('qty');
+                        if ($nullQty != 0) {
+                            if ($isKg) {
+                                $vMul = (float)$v->size_value;
+                                if ($vMul <= 0) $vMul = 1;
+                                $vGrams = in_array(strtolower($v->size_unit ?? ''), ['g', 'gm', 'gram', 'grams']) ? $vMul : ($vMul * 1000);
+                                $stk += ($nullQty / $vGrams);
+                            } else {
+                                $stk += $nullQty;
+                            }
+                        }
                     }
 
                     $sizeLabel = $v->size_label ?: $v->variant_name ?: '-';
@@ -690,6 +697,9 @@ class SaleController extends Controller
                     $price = (float) $p->activeDiscount->final_price;
                 }
                 $stk = (float) ($p->total_stock ?? 0);
+                if ($isKg) {
+                    $stk = $stk / 1000;
+                }
 
                 $productsCatalog[] = [
                     'id'               => $p->id,
@@ -1354,10 +1364,17 @@ class SaleController extends Controller
                     $stk = $vStockRow ? (float)$vStockRow->qty : (float)($v->stock_qty ?? 0);
                     // Include base product stock if any exists
                     if ($v->is_default || $p->variants->first()->id == $v->id) {
-                        $stk += (float) $stockMap->where('product_id', $p->id)->whereNull('variant_id')->sum('qty');
-                    }
-                    if ($isKg) {
-                        $stk = (float) $stockMap->where('product_id', $p->id)->sum('qty');
+                        $nullQty = (float) $stockMap->where('product_id', $p->id)->whereNull('variant_id')->sum('qty');
+                        if ($nullQty != 0) {
+                            if ($isKg) {
+                                $vMul = (float)$v->size_value;
+                                if ($vMul <= 0) $vMul = 1;
+                                $vGrams = in_array(strtolower($v->size_unit ?? ''), ['g', 'gm', 'gram', 'grams']) ? $vMul : ($vMul * 1000);
+                                $stk += ($nullQty / $vGrams);
+                            } else {
+                                $stk += $nullQty;
+                            }
+                        }
                     }
 
                     $results->push([
@@ -1766,10 +1783,13 @@ class SaleController extends Controller
 
             $processedProducts = [];
             foreach ($product_ids as $index => $product_id) {
-                if (in_array($product_id, $processedProducts)) {
+                $vKey = $variant_ids[$index] ?? '';
+                $qSign = (isset($quantities[$index]) && floatval($quantities[$index]) < 0) ? 'ret' : 'new';
+                $rowKey = $product_id . '_' . $vKey . '_' . $qSign;
+                if (in_array($rowKey, $processedProducts)) {
                     continue;
                 }
-                $processedProducts[] = $product_id;
+                $processedProducts[] = $rowKey;
                 
                 $qty   = isset($quantities[$index]) ? floatval($quantities[$index]) : 0;
                 $price = isset($prices[$index]) ? floatval($prices[$index]) : 0;
@@ -1821,7 +1841,7 @@ class SaleController extends Controller
                 // In ProWave Technologies POS, we deduct stock for BOTH final sale and save_token
                 $currentBranchId = active_branch_id();
                 
-                $dbVariantId = $isGram ? null : ($vId ?: null);
+                $dbVariantId = !empty($vId) ? $vId : null;
                 if ($qty > 0) {
                     $totalPhysicalQty = $qty + $toQty;
                 } elseif ($qty == 0) {
@@ -1831,22 +1851,9 @@ class SaleController extends Controller
                 }
                 $deductQty = $totalPhysicalQty;
 
-                if ($isGram) {
-                    if (!empty($vId)) {
-                        $vModel = \App\Models\ProductVariant::find($vId);
-                        if ($vModel) {
-                            $kgSize = floatval($vModel->size_value);
-                            if (strtolower($vModel->size_unit ?? '') === 'kg') {
-                                $deductQty = ($kgSize * $totalPhysicalQty * 1000);
-                            } else {
-                                $deductQty = ($kgSize * $totalPhysicalQty);
-                            }
-                        } else {
-                            $deductQty = $totalPhysicalQty * 1000;
-                        }
-                    } else {
-                        $deductQty = $totalPhysicalQty * 1000;
-                    }
+                // Only convert to grams when no variant is selected on a KG product
+                if ($isGram && empty($dbVariantId)) {
+                    $deductQty = $totalPhysicalQty * 1000;
                 }
 
                 $stockQuery = Stock::where('product_id', $product_id)
@@ -1876,8 +1883,8 @@ class SaleController extends Controller
                         ]);
                     }
 
-                    // 🔹 Sync with legacy/display stock column on variants table (only for non-kg)
-                    if ($vId && !$isGram) {
+                    // 🔹 Sync with legacy/display stock column on variants table
+                    if ($vId) {
                         $vModel = \App\Models\ProductVariant::find($vId);
                         if ($vModel) {
                             $vModel->stock_qty -= $totalPhysicalQty; // Qty here is the primary unit quantity
@@ -2393,25 +2400,11 @@ class SaleController extends Controller
                     $prodModel = \App\Models\Product::find($product_id);
                     $isGram = $prodModel && strtolower($prodModel->unit_type ?? '') === 'kg';
                     
-                    $dbVariantId = $isGram ? null : ($vId === '' ? null : $vId);
+                    $dbVariantId = ($vId === '' || $vId === null) ? null : $vId;
                     $deductQtyDiff = $qty_diff;
 
-                    if ($isGram) {
-                        if (!empty($vId)) {
-                            $vModel = \App\Models\ProductVariant::find($vId);
-                            if ($vModel) {
-                                $kgSize = floatval($vModel->size_value);
-                                if (strtolower($vModel->size_unit ?? '') === 'kg') {
-                                    $deductQtyDiff = ($kgSize * $qty_diff * 1000);
-                                } else {
-                                    $deductQtyDiff = ($kgSize * $qty_diff);
-                                }
-                            } else {
-                                $deductQtyDiff = $qty_diff * 1000;
-                            }
-                        } else {
-                            $deductQtyDiff = $qty_diff * 1000;
-                        }
+                    if ($isGram && empty($dbVariantId)) {
+                        $deductQtyDiff = $qty_diff * 1000;
                     }
 
                     $stockQuery = \App\Models\Stock::where('product_id', $product_id)
@@ -2450,25 +2443,11 @@ class SaleController extends Controller
                     $prodModel = \App\Models\Product::find($pid);
                     $isGram = $prodModel && strtolower($prodModel->unit_type ?? '') === 'kg';
                     
-                    $dbVariantId = $isGram ? null : $vid;
+                    $dbVariantId = !empty($vid) ? $vid : null;
                     $addBackQty = $old_qty;
 
-                    if ($isGram) {
-                        if (!empty($vid)) {
-                            $vModel = \App\Models\ProductVariant::find($vid);
-                            if ($vModel) {
-                                $kgSize = floatval($vModel->size_value);
-                                if (strtolower($vModel->size_unit ?? '') === 'kg') {
-                                    $addBackQty = ($kgSize * $old_qty * 1000);
-                                } else {
-                                    $addBackQty = ($kgSize * $old_qty);
-                                }
-                            } else {
-                                $addBackQty = $old_qty * 1000;
-                            }
-                        } else {
-                            $addBackQty = $old_qty * 1000;
-                        }
+                    if ($isGram && empty($dbVariantId)) {
+                        $addBackQty = $old_qty * 1000;
                     }
 
                     $stockQuery = \App\Models\Stock::where('product_id', $pid)
@@ -3254,7 +3233,7 @@ class SaleController extends Controller
                     $isKg = strtolower($foundProduct->unit_type ?? '') === 'kg';
                     $totalPhysicalReturn = $qty + $toQty;
                     $returnQtyInDb = $totalPhysicalReturn;
-                    $dbVariantId = $isKg ? null : (!empty($vId) ? $vId : null);
+                    $dbVariantId = !empty($vId) ? $vId : null;
 
                     $returnedDistributorItems[] = [
                         'product_id' => $foundProduct->id,
@@ -3262,22 +3241,8 @@ class SaleController extends Controller
                         'qty'        => $totalPhysicalReturn,
                     ];
 
-                    if ($isKg) {
-                        if (!empty($vId)) {
-                            $vModel = \App\Models\ProductVariant::find($vId);
-                            if ($vModel) {
-                                $kgSize = floatval($vModel->size_value);
-                                if (strtolower($vModel->size_unit ?? '') === 'kg') {
-                                    $returnQtyInDb = ($kgSize * $totalPhysicalReturn * 1000);
-                                } else {
-                                    $returnQtyInDb = ($kgSize * $totalPhysicalReturn);
-                                }
-                            } else {
-                                $returnQtyInDb = $totalPhysicalReturn * 1000;
-                            }
-                        } else {
-                            $returnQtyInDb = $totalPhysicalReturn * 1000;
-                        }
+                    if ($isKg && empty($dbVariantId)) {
+                        $returnQtyInDb = $totalPhysicalReturn * 1000;
                     }
 
                     if ($dbVariantId) {
@@ -3879,17 +3844,7 @@ class SaleController extends Controller
             $unit = $units[$index] ?? '';
             $price = (float)($prices[$index] ?? 0);
 
-            // WEIGHT CONVERSION LOGIC
-            if ($vModel && $productModel && strtolower($productModel->unit_type ?? '') === 'kg' && $vModel->size_value > 0) {
-                $multiplier = 1;
-                $sUnit = strtolower($vModel->size_unit ?? 'kg');
-                if ($sUnit === 'kg') $multiplier = (float)$vModel->size_value;
-                elseif (in_array($sUnit, ['gm','gram','grams'])) $multiplier = (float)$vModel->size_value / 1000;
-                
-                $qty = $qty * $multiplier;
-                if ($multiplier > 0) $price = $price / $multiplier;
-                $unit = 'KG';
-            } else if (empty($unit) || is_numeric($unit)) {
+            if (empty($unit) || is_numeric($unit)) {
                 if ($vModel && !empty($vModel->size_unit)) {
                     $unit = strtoupper($vModel->size_unit);
                 } else if ($productModel && !empty($productModel->unit_type)) {
@@ -4067,10 +4022,17 @@ class SaleController extends Controller
                     $stk = $vStockRow ? (float)$vStockRow->qty : (float)($v->stock_qty ?? 0);
                     // Include base product stock if any exists
                     if ($v->is_default || $p->variants->first()->id == $v->id) {
-                        $stk += (float) $stockMap->where('product_id', $p->id)->whereNull('variant_id')->sum('qty');
-                    }
-                    if ($isKg) {
-                        $stk = (float) $stockMap->where('product_id', $p->id)->sum('qty');
+                        $nullQty = (float) $stockMap->where('product_id', $p->id)->whereNull('variant_id')->sum('qty');
+                        if ($nullQty != 0) {
+                            if ($isKg) {
+                                $vMul = (float)$v->size_value;
+                                if ($vMul <= 0) $vMul = 1;
+                                $vGrams = in_array(strtolower($v->size_unit ?? ''), ['g', 'gm', 'gram', 'grams']) ? $vMul : ($vMul * 1000);
+                                $stk += ($nullQty / $vGrams);
+                            } else {
+                                $stk += $nullQty;
+                            }
+                        }
                     }
                     $sizeLabel = $v->size_label ?: $v->variant_name ?: '-';
                     $fullName = $p->item_name . ($sizeLabel !== '-' ? ' (' . $sizeLabel . ')' : '');
@@ -4099,6 +4061,9 @@ class SaleController extends Controller
                     $price = (float) $p->activeDiscount->final_price;
                 }
                 $stk = (float) ($p->total_stock ?? 0);
+                if ($isKg) {
+                    $stk = $stk / 1000;
+                }
 
                 $productsCatalog[] = [
                     'id'               => $p->id,
@@ -4352,25 +4317,11 @@ class SaleController extends Controller
                 // Clear from map so we know it's handled
                 unset($oldMap[$key]);
 
-                $dbVariantId = $isGram ? null : ($vId ?: null);
+                $dbVariantId = !empty($vId) ? $vId : null;
                 $deductQtyDiff = $qty_diff;
 
-                if ($isGram) {
-                    if (!empty($vId)) {
-                        $vModel = \App\Models\ProductVariant::find($vId);
-                        if ($vModel) {
-                            $kgSize = floatval($vModel->size_value);
-                            if (strtolower($vModel->size_unit ?? '') === 'kg') {
-                                $deductQtyDiff = ($kgSize * $qty_diff * 1000);
-                            } else {
-                                $deductQtyDiff = ($kgSize * $qty_diff);
-                            }
-                        } else {
-                            $deductQtyDiff = $qty_diff * 1000;
-                        }
-                    } else {
-                        $deductQtyDiff = $qty_diff * 1000;
-                    }
+                if ($isGram && empty($dbVariantId)) {
+                    $deductQtyDiff = $qty_diff * 1000;
                 }
 
                 $stockQuery = \App\Models\Stock::where('product_id', $product_id)
@@ -4414,25 +4365,11 @@ class SaleController extends Controller
                 $prodModel = \App\Models\Product::find($pid);
                 $isGram = $prodModel && strtolower($prodModel->unit_type ?? '') === 'kg';
                 
-                $dbVariantId = $isGram ? null : $vid;
+                $dbVariantId = !empty($vid) ? $vid : null;
                 $addBackQty = $old_qty;
 
-                if ($isGram) {
-                    if ($vid) {
-                        $vModel = \App\Models\ProductVariant::find($vid);
-                        if ($vModel) {
-                            $kgSize = floatval($vModel->size_value);
-                            if (strtolower($vModel->size_unit ?? '') === 'kg') {
-                                $addBackQty = ($kgSize * $old_qty * 1000);
-                            } else {
-                                $addBackQty = ($kgSize * $old_qty);
-                            }
-                        } else {
-                            $addBackQty = $old_qty * 1000;
-                        }
-                    } else {
-                        $addBackQty = $old_qty * 1000;
-                    }
+                if ($isGram && empty($dbVariantId)) {
+                    $addBackQty = $old_qty * 1000;
                 }
 
                 $stockQuery = \App\Models\Stock::where('product_id', $pid)
