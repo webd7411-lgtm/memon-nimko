@@ -892,6 +892,17 @@ function applyFilter() {
         vis = vis.filter(r => (r.item_name||'').toLowerCase().includes(q) || (r.item_code||'').toLowerCase().includes(q));
     }
     renderRows(vis);
+    if (canViewStockValues) {
+        let fgVal = 0, rmVal = 0;
+        vis.forEach(r => {
+            const rv = Math.max(0, parseFloat(r.row_value) || 0);
+            if (r.item_type === 'rm') rmVal += rv;
+            else fgVal += rv;
+        });
+        updateCards({ data: vis, fg_value: fgVal, rm_value: rmVal, grand_total: fgVal + rmVal });
+    } else {
+        updateCards({ data: vis });
+    }
 }
 
 $(document).on('change', '#only_movement', function() {
@@ -905,13 +916,13 @@ function formatVal(val, isKg, unit) {
         return fmtVal + ' ' + (unit || 'PC');
     }
     let isNegative = val < 0;
-    let grams = Math.abs(val);
+    let grams = Math.round(Math.abs(val));
     if (grams >= 1000) {
         const kg = Math.floor(grams / 1000);
-        const gm = Math.round(grams % 1000);
+        const gm = grams % 1000;
         return (isNegative ? '-' : '') + kg + 'kg' + (gm > 0 ? ' ' + gm + 'g' : '');
     } else if (grams > 0) {
-        return (isNegative ? '-' : '') + Math.round(grams) + 'g';
+        return (isNegative ? '-' : '') + grams + 'g';
     }
     return '0';
 }
@@ -919,7 +930,7 @@ function formatVal(val, isKg, unit) {
 function renderRows(rows) {
     const tbody = document.getElementById('reportBody');
     if (!rows || !rows.length) {
-        tbody.innerHTML = '<tr><td colspan="12" class="pc-empty"><i class="bi bi-inbox"></i><span>No records found</span></td></tr>';
+        tbody.innerHTML = '<tr><td colspan="15" class="pc-empty"><i class="bi bi-inbox"></i><span>No records found</span></td></tr>';
         setText('rowCount', '0');
         clearFooter();
         return;
@@ -927,8 +938,9 @@ function renderRows(rows) {
     let h = '';
     rows.forEach(function(r, i) {
         const bal = parseFloat(r.balance) || 0;
-        const rc = bal <= 0 ? 'row-out' : (bal <= 5 && !r.is_kg ? 'row-low' : '');
-        const bc = bal <= 0 ? 'bal-out' : (bal <= 5 && !r.is_kg ? 'bal-low' : 'bal-good');
+        const effBal = r.is_kg ? (bal / 1000) : bal;
+        const rc = effBal <= 0 ? 'row-out' : (effBal <= 5 ? 'row-low' : '');
+        const bc = effBal <= 0 ? 'bal-out' : (effBal <= 5 ? 'bal-low' : 'bal-good');
         const adjInc = parseFloat(r.adj_increase) || 0;
         const adjDec = parseFloat(r.adj_decrease) || 0;
 

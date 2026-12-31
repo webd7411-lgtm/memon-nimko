@@ -166,7 +166,11 @@ class ReportingController extends Controller
             ->groupBy('prmu.ingredient_product_id')
             ->get();
 
-        $currStocksQuery = DB::table('stocks')->whereIn('product_id', $productIds)->whereNull('warehouse_id');
+        $currStocksQuery = DB::table('stocks')
+            ->whereIn('product_id', $productIds)
+            ->where(function ($q) {
+                $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0);
+            });
         if (!$isAllBranches) {
             $currStocksQuery->where('branch_id', $activeBranchId);
         }
@@ -578,14 +582,23 @@ class ReportingController extends Controller
         if ($resetTime) {
             $adjInRangeQuery->where('sa.created_at', '>=', $resetTime);
         }
-        $adjInRange = $adjInRangeQuery->select('sai.product_id', 'sa.type', DB::raw('SUM(sai.qty_stock) as total_qty'))
-            ->groupBy('sai.product_id', 'sa.type')
+        $hasSaiVariantId = \Illuminate\Support\Facades\Schema::hasColumn('stock_adjustment_items', 'variant_id');
+        $adjGroupBy = $hasSaiVariantId
+            ? ['sai.product_id', 'sai.variant_id', 'sa.type']
+            : ['sai.product_id', 'sa.type'];
+        $adjInRange = $adjInRangeQuery->select(
+                'sai.product_id',
+                $hasSaiVariantId ? 'sai.variant_id' : DB::raw('NULL as variant_id'),
+                'sa.type',
+                DB::raw('SUM(sai.qty_stock) as total_qty')
+            )
+            ->groupBy($adjGroupBy)
             ->get();
 
         $mapAdjInc = []; // increase within range
         $mapAdjDec = []; // decrease within range
         foreach ($adjInRange as $adj) {
-            $k = $adj->product_id . '_0';
+            $k = $adj->product_id . '_' . ($adj->variant_id ?: 0);
             if ($adj->type === 'increase') {
                 $mapAdjInc[$k] = ($mapAdjInc[$k] ?? 0) + $adj->total_qty;
             } else {
@@ -615,14 +628,19 @@ class ReportingController extends Controller
         if ($resetTime) {
             $adjAfterQuery->where('sa.created_at', '>=', $resetTime);
         }
-        $adjAfter = $adjAfterQuery->select('sai.product_id', 'sa.type', DB::raw('SUM(sai.qty_stock) as total_qty'))
-            ->groupBy('sai.product_id', 'sa.type')
+        $adjAfter = $adjAfterQuery->select(
+                'sai.product_id',
+                $hasSaiVariantId ? 'sai.variant_id' : DB::raw('NULL as variant_id'),
+                'sa.type',
+                DB::raw('SUM(sai.qty_stock) as total_qty')
+            )
+            ->groupBy($adjGroupBy)
             ->get();
 
         $mapAdjIncAft = [];
         $mapAdjDecAft = [];
         foreach ($adjAfter as $adj) {
-            $k = $adj->product_id . '_0';
+            $k = $adj->product_id . '_' . ($adj->variant_id ?: 0);
             if ($adj->type === 'increase') {
                 $mapAdjIncAft[$k] = ($mapAdjIncAft[$k] ?? 0) + $adj->total_qty;
             } else {
@@ -815,69 +833,65 @@ class ReportingController extends Controller
             $is_kg = $p->unit_type === 'kg';
 
             if (!$is_kg && $p->variants->count() > 0) {
+                $defaultVariantObj = $p->variants->firstWhere('is_default', 1) ?? $p->variants->first();
+                $defaultVariantId  = $defaultVariantObj ? $defaultVariantObj->id : null;
+
                 foreach ($p->variants as $v) {
                     $key = $p->id . '_' . $v->id;
-                    $code = $p->item_code; 
-                    
+                    $code = $p->item_code;
+                    $isDefaultVar = ($defaultVariantId !== null && $v->id == $defaultVariantId);
+
                     $purchased = (float)($mapP[$key] ?? 0);
                     $produced  = (float)($mapProd[$key] ?? 0);
-                    
-                    // If this is the default (or first) variant, also include base product productions (without variant ID)
-                    if ($v->is_default || $p->variants->first()->id == $v->id) {
-                        $produced += (float)($mapProd[$p->id . '_0'] ?? 0);
+
+                    // Only the single canonical default variant absorbs unallocated base product records (_0)
+                    if ($isDefaultVar) {
+                        $purchased += (float)($mapP[$p->id . '_0'] ?? 0);
+                        $produced  += (float)($mapProd[$p->id . '_0'] ?? 0);
                     }
 
-                    $pReturn   = (float)($mapPR[$p->id . '_0'] ?? 0);
+                    $pReturn   = $isDefaultVar ? (float)($mapPR[$p->id . '_0'] ?? 0) : 0.0;
                     $sReturn   = (float)($retMap[$key] ?? 0);
                     $toReturn  = (float)($toRetMap[$key] ?? 0);
-                    if ($v->is_default || $p->variants->first()->id == $v->id) {
+                    if ($isDefaultVar) {
                         $sReturn  += (float)($retMap[$p->id . '_0'] ?? 0);
                         $toReturn += (float)($toRetMap[$p->id . '_0'] ?? 0);
                     }
                     $sold      = (float)($soldMap[$key] ?? 0);
                     $toSold    = (float)($toSoldMap[$key] ?? 0);
                     $balance   = (float)($mapS[$key] ?? 0);
-                    
-                    // If this is default variant, also include base product stock if any
-                    if ($v->is_default || $p->variants->first()->id == $v->id) {
+
+                    if ($isDefaultVar) {
                         $balance += (float)($mapS[$p->id . '_0'] ?? 0);
                     }
 
-                    $adjInc    = (float)($mapAdjInc[$p->id . '_0'] ?? 0);
-                    $adjDec    = (float)($mapAdjDec[$p->id . '_0'] ?? 0);
+                    $adjInc    = (float)($mapAdjInc[$key] ?? 0) + ($isDefaultVar ? (float)($mapAdjInc[$p->id . '_0'] ?? 0) : 0.0);
+                    $adjDec    = (float)($mapAdjDec[$key] ?? 0) + ($isDefaultVar ? (float)($mapAdjDec[$p->id . '_0'] ?? 0) : 0.0);
 
-                    $purchAft = (float)($mapPAft[$key] ?? 0);
-                    $prodAft  = (float)($mapProdAft[$key] ?? 0); 
-                    if ($v->is_default || $p->variants->first()->id == $v->id) {
-                        $prodAft += (float)($mapProdAft[$p->id . '_0'] ?? 0);
-                    }
-                    $prAft    = (float)($mapPRAft[$p->id . '_0'] ?? 0);
-                    $soldAft  = (float)($soldAftMap[$key] ?? 0);
+                    $purchAft  = (float)($mapPAft[$key] ?? 0) + ($isDefaultVar ? (float)($mapPAft[$p->id . '_0'] ?? 0) : 0.0);
+                    $prodAft   = (float)($mapProdAft[$key] ?? 0) + ($isDefaultVar ? (float)($mapProdAft[$p->id . '_0'] ?? 0) : 0.0);
+                    $prAft     = $isDefaultVar ? (float)($mapPRAft[$p->id . '_0'] ?? 0) : 0.0;
+                    $soldAft   = (float)($soldAftMap[$key] ?? 0);
                     $toSoldAft = (float)($toSoldAftMap[$key] ?? 0);
-                    $sRetAft  = (float)($retAftMap[$key] ?? 0);
-                    $toRetAft = (float)($toRetAftMap[$key] ?? 0);
-                    $adjIncAft = (float)($mapAdjIncAft[$p->id . '_0'] ?? 0);
-                    $adjDecAft = (float)($mapAdjDecAft[$p->id . '_0'] ?? 0);
-                    
-                    $prodUsage = (float)($mapProdUsage[$p->id . '_0'] ?? 0);
-                    $prodUsageAft = (float)($mapProdUsageAft[$p->id . '_0'] ?? 0);
-                    if ($p->variants->count() > 1 && !$v->is_default && $p->variants->first()->id != $v->id) {
-                        $prodUsage = 0;
-                        $prodUsageAft = 0;
-                    }
+                    $sRetAft   = (float)($retAftMap[$key] ?? 0) + ($isDefaultVar ? (float)($retAftMap[$p->id . '_0'] ?? 0) : 0.0);
+                    $toRetAft  = (float)($toRetAftMap[$key] ?? 0) + ($isDefaultVar ? (float)($toRetAftMap[$p->id . '_0'] ?? 0) : 0.0);
+                    $adjIncAft = (float)($mapAdjIncAft[$key] ?? 0) + ($isDefaultVar ? (float)($mapAdjIncAft[$p->id . '_0'] ?? 0) : 0.0);
+                    $adjDecAft = (float)($mapAdjDecAft[$key] ?? 0) + ($isDefaultVar ? (float)($mapAdjDecAft[$p->id . '_0'] ?? 0) : 0.0);
 
-                    $transferQty = (float)($mapTransfer[$p->id . '_0'] ?? 0);
-                    $transferInQty = (float)($mapTransferIn[$p->id . '_0'] ?? 0);
-                    $transferAft = (float)($mapTransferAft[$p->id . '_0'] ?? 0);
-                    $transferInAft = (float)($mapTransferInAft[$p->id . '_0'] ?? 0);
+                    $prodUsage    = $isDefaultVar ? (float)($mapProdUsage[$p->id . '_0'] ?? 0) : 0.0;
+                    $prodUsageAft = $isDefaultVar ? (float)($mapProdUsageAft[$p->id . '_0'] ?? 0) : 0.0;
+
+                    $transferQty   = $isDefaultVar ? (float)($mapTransfer[$p->id . '_0'] ?? 0) : 0.0;
+                    $transferInQty = $isDefaultVar ? (float)($mapTransferIn[$p->id . '_0'] ?? 0) : 0.0;
+                    $transferAft   = $isDefaultVar ? (float)($mapTransferAft[$p->id . '_0'] ?? 0) : 0.0;
+                    $transferInAft = $isDefaultVar ? (float)($mapTransferInAft[$p->id . '_0'] ?? 0) : 0.0;
 
                     // Reconcile physical closing & opening stock with Trade Offer (bonus units deducted) & Trade Offer Return (restored units)
                     $closingStock = $balance - $purchAft - $prodAft - ($sRetAft + $toRetAft) + ($soldAft + $toSoldAft) + $prAft - $adjIncAft + $adjDecAft - $transferInAft + $transferAft + $prodUsageAft;
                     $openingStock = $closingStock - $purchased - $produced - ($sReturn + $toReturn) - $transferInQty - $adjInc + ($sold + $toSold) + $pReturn + $transferQty + $adjDec + $prodUsage;
 
-                    if ($resetTime && $startDate >= substr($resetTime, 0, 10)) {
+                    if ($resetTime && $startDT <= $resetTime) {
                         $openingStock = 0;
-                        $closingStock = $balance;
                     }
 
                     $rows[] = [
@@ -1048,9 +1062,8 @@ class ReportingController extends Controller
                 $closingStock = $balance - $purchAft - $prodAft - ($sRetAft + $toRetAft) + ($soldAft + $toSoldAft) + $prAft - $adjIncAft + $adjDecAft - $transferInAft + $transferAft + $prodUsageAft;
                 $openingStock = $closingStock - $purchased - $produced - ($sReturn + $toReturn) - $transferInQty - $adjInc + ($sold + $toSold) + $pReturn + $transferQty + $adjDec + $prodUsage;
 
-                if ($resetTime && $startDate >= substr($resetTime, 0, 10)) {
+                if ($resetTime && $startDT <= $resetTime) {
                     $openingStock = 0;
-                    $closingStock = $balance;
                 }
 
                 $rows[] = [
@@ -1268,6 +1281,49 @@ class ReportingController extends Controller
                     ->pluck('total_qty', 'prmu.raw_material_id')
                     ->toArray();
 
+                // 7b. Raw Material Stock Adjustments (in period & after endDate)
+                $rmAdjIncPeriod = [];
+                $rmAdjDecPeriod = [];
+                $rmAdjIncAfter  = [];
+                $rmAdjDecAfter  = [];
+                if (\Illuminate\Support\Facades\Schema::hasColumn('stock_adjustment_items', 'raw_material_id')) {
+                    $rmAdjPeriodQ = DB::table('stock_adjustment_items as sai')
+                        ->join('stock_adjustments as sa', 'sa.id', '=', 'sai.adjustment_id')
+                        ->whereIn('sai.raw_material_id', $materialIds)
+                        ->where(function ($q) {
+                            $q->whereNull('sa.warehouse_id')->orWhere('sa.warehouse_id', 0);
+                        })
+                        ->whereBetween('sa.adjustment_date', [$startDate, $endDate]);
+                    if ($branchIdForRM) {
+                        $rmAdjPeriodQ->where('sa.branch_id', $branchIdForRM);
+                    }
+                    foreach ($rmAdjPeriodQ->select('sai.raw_material_id', 'sa.type', DB::raw('SUM(sai.qty_stock) as total_qty'))->groupBy('sai.raw_material_id', 'sa.type')->get() as $ra) {
+                        if ($ra->type === 'increase') {
+                            $rmAdjIncPeriod[$ra->raw_material_id] = ($rmAdjIncPeriod[$ra->raw_material_id] ?? 0) + (float)$ra->total_qty;
+                        } else {
+                            $rmAdjDecPeriod[$ra->raw_material_id] = ($rmAdjDecPeriod[$ra->raw_material_id] ?? 0) + (float)$ra->total_qty;
+                        }
+                    }
+
+                    $rmAdjAfterQ = DB::table('stock_adjustment_items as sai')
+                        ->join('stock_adjustments as sa', 'sa.id', '=', 'sai.adjustment_id')
+                        ->whereIn('sai.raw_material_id', $materialIds)
+                        ->where(function ($q) {
+                            $q->whereNull('sa.warehouse_id')->orWhere('sa.warehouse_id', 0);
+                        })
+                        ->where('sa.adjustment_date', '>', $endDate);
+                    if ($branchIdForRM) {
+                        $rmAdjAfterQ->where('sa.branch_id', $branchIdForRM);
+                    }
+                    foreach ($rmAdjAfterQ->select('sai.raw_material_id', 'sa.type', DB::raw('SUM(sai.qty_stock) as total_qty'))->groupBy('sai.raw_material_id', 'sa.type')->get() as $ra) {
+                        if ($ra->type === 'increase') {
+                            $rmAdjIncAfter[$ra->raw_material_id] = ($rmAdjIncAfter[$ra->raw_material_id] ?? 0) + (float)$ra->total_qty;
+                        } else {
+                            $rmAdjDecAfter[$ra->raw_material_id] = ($rmAdjDecAfter[$ra->raw_material_id] ?? 0) + (float)$ra->total_qty;
+                        }
+                    }
+                }
+
                 // 8. Latest Purchase unit price per raw material
                 $latestPrices = DB::table('raw_material_purchase_items as rmpi')
                     ->join('raw_material_purchases as rmp', 'rmp.id', '=', 'rmpi.purchase_id')
@@ -1291,8 +1347,10 @@ class ReportingController extends Controller
                     $pAfter = ((float)($rmPurchAfter[$m->id] ?? 0)) * $factor;
                     $rAfter = ((float)($rmReturnAfter[$m->id] ?? 0)) * $factor;
                     $uAfter = (float)($rmUsageAfter[$m->id] ?? 0);
+                    $adjIncAftRm = (float)($rmAdjIncAfter[$m->id] ?? 0);
+                    $adjDecAftRm = (float)($rmAdjDecAfter[$m->id] ?? 0);
 
-                    $sEnd = $sNow - $pAfter + $rAfter + $uAfter;
+                    $sEnd = $sNow - $pAfter + $rAfter + $uAfter - $adjIncAftRm + $adjDecAftRm;
 
                     $pPeriodPur = (float)($rmPurchPeriod[$m->id] ?? 0);
                     $pPeriod = $pPeriodPur * $factor;
@@ -1301,17 +1359,20 @@ class ReportingController extends Controller
                     $rPeriod = $rPeriodPur * $factor;
 
                     $uPeriod = (float)($rmUsagePeriod[$m->id] ?? 0);
+                    $adjIncPerRm = (float)($rmAdjIncPeriod[$m->id] ?? 0);
+                    $adjDecPerRm = (float)($rmAdjDecPeriod[$m->id] ?? 0);
 
                     $netPPeriod = $pPeriod - $rPeriod;
-                    $sStart = $sEnd - $netPPeriod + $uPeriod;
+                    $sStart = $sEnd - $netPPeriod + $uPeriod - $adjIncPerRm + $adjDecPerRm;
 
                     // Pricing in purchase unit
                     $purPrice = (float)($latestPrices[$m->id] ?? $m->initial_price ?? 0);
                     $costPerConsumption = ($factor > 0) ? ($purPrice / $factor) : $purPrice;
 
                     // Valuation: closing stock in consumption unit * price per consumption unit
-                    if ($sEnd > 0) {
-                        $rmGrandTotalValue += ($sEnd * $costPerConsumption);
+                    $rmRowVal = ($sEnd > 0) ? ($sEnd * $costPerConsumption) : 0;
+                    if ($rmRowVal > 0) {
+                        $rmGrandTotalValue += $rmRowVal;
                     }
 
                     // Format values in purchase unit for display
@@ -1331,15 +1392,15 @@ class ReportingController extends Controller
                         'purchase_return'    => round($rPeriodPur, 4),
                         'transfer'           => 0,
                         'transfer_in'        => 0,
-                        'adj_increase'       => 0,
-                        'adj_decrease'       => 0,
+                        'adj_increase'       => ($factor > 0) ? round($adjIncPerRm / $factor, 4) : $adjIncPerRm,
+                        'adj_decrease'       => ($factor > 0) ? round($adjDecPerRm / $factor, 4) : $adjDecPerRm,
                         'sold'               => 0,
                         'trade_offer'        => 0,
                         'sale_return'        => 0,
                         'trade_offer_return' => 0,
                         'balance'            => ($factor > 0) ? round($sEnd / $factor, 4) : $sEnd,
                         'val_price'          => $purPrice,
-                        'row_value'          => round(($sEnd / $factor) * $purPrice, 2),
+                        'row_value'          => round($rmRowVal, 2),
                     ];
                 }
             }
@@ -1407,6 +1468,7 @@ class ReportingController extends Controller
                 'product_variants.is_default   as is_default'
             )
             ->where('product_variants.is_active', true)
+            ->whereNull('products.deleted_at')
             ->orderBy('products.item_name')
             ->orderBy('product_variants.size_value');
 
@@ -1425,7 +1487,11 @@ class ReportingController extends Controller
         $variants = $query->get();
         $productIds = $variants->pluck('product_id')->unique()->toArray();
         
-        $stocksQuery = DB::table('stocks')->whereIn('product_id', $productIds)->whereNull('warehouse_id');
+        $stocksQuery = DB::table('stocks')
+            ->whereIn('product_id', $productIds)
+            ->where(function ($q) {
+                $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0);
+            });
         if (!is_all_branches()) {
             $stocksQuery->where('branch_id', active_branch_id());
         }
@@ -1499,13 +1565,7 @@ class ReportingController extends Controller
                     $stock = $varPacks;
                 }
             } else {
-                if (isset($stocksMap[$pid][$vid])) {
-                    $rawStock = (float)$stocksMap[$pid][$vid];
-                } elseif (isset($nullStocksMap[$pid])) {
-                    $rawStock = 0;
-                } else {
-                    $rawStock = (float)$v->stock_qty;
-                }
+                $rawStock = isset($stocksMap[$pid][$vid]) ? (float)$stocksMap[$pid][$vid] : 0.0;
 
                 if ($isDefault && isset($nullStocksMap[$pid])) {
                     $rawStock += (float)$nullStocksMap[$pid];
@@ -3320,9 +3380,17 @@ class ReportingController extends Controller
                     || (float)($r->adj_increase ?? 0) != 0
                     || (float)($r->adj_decrease ?? 0) != 0
                     || (float)($r->sold ?? 0) != 0
-                    || (float)($r->sale_return ?? 0) != 0;
+                    || (float)($r->trade_offer ?? 0) != 0
+                    || (float)($r->sale_return ?? 0) != 0
+                    || (float)($r->trade_offer_return ?? 0) != 0;
                 return $hasMovement;
             }));
+            if (can_view_stock_values()) {
+                $grandTotal = array_reduce($rows, function ($carry, $r) {
+                    $r = (object)$r;
+                    return $carry + max(0, (float)($r->row_value ?? 0));
+                }, 0.0);
+            }
         }
 
         $total = count($rows);
@@ -3397,6 +3465,9 @@ class ReportingController extends Controller
             $catName = $p->category_relation->name ?? '-';
 
             if (!$is_kg && $p->variants->count() > 0) {
+                $defaultVarObj = $p->variants->firstWhere('is_default', 1) ?? $p->variants->first();
+                $defaultVarId  = $defaultVarObj ? $defaultVarObj->id : null;
+
                 foreach ($p->variants as $v) {
                     $key = $p->id . '_' . $v->id;
                     $branchStocks = [];
@@ -3404,7 +3475,7 @@ class ReportingController extends Controller
 
                     foreach ($branches as $b) {
                         $qty = (float)($stockMap[$key][$b->id] ?? 0);
-                        if ($v->is_default || $p->variants->first()->id == $v->id) {
+                        if ($defaultVarId !== null && $v->id == $defaultVarId) {
                             $qty += (float)($stockMap[$p->id . '_0'][$b->id] ?? 0);
                         }
                         $branchStocks[$b->id] = $qty;

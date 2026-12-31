@@ -870,10 +870,10 @@ class DistributorPortalController extends Controller
 
                 $totalPhysicalQty = $qty + $tradeOffer;
 
-                // Check distributor stock
+                // Check distributor stock (strictly match variant_id or NULL for non-variant products)
                 $distStock = DistributorStock::where('distributor_id', $distributor->id)
                     ->where('product_id', $productId)
-                    ->when($variantId, fn($q) => $q->where('variant_id', $variantId))
+                    ->when($variantId, fn($q) => $q->where('variant_id', $variantId), fn($q) => $q->whereNull('variant_id'))
                     ->first();
 
                 if (!$distStock || (float)$distStock->qty < $totalPhysicalQty) {

@@ -159,6 +159,49 @@ class RawMaterialController extends Controller
             ->pluck('total_qty', 'prmu.raw_material_id')
             ->toArray();
 
+        // 6. Stock Adjustments (in period & after endDate)
+        $rmAdjIncPeriod = [];
+        $rmAdjDecPeriod = [];
+        $rmAdjIncAfter  = [];
+        $rmAdjDecAfter  = [];
+        if (\Illuminate\Support\Facades\Schema::hasColumn('stock_adjustment_items', 'raw_material_id') && !empty($materialIds)) {
+            $rmAdjPeriodQ = DB::table('stock_adjustment_items as sai')
+                ->join('stock_adjustments as sa', 'sa.id', '=', 'sai.adjustment_id')
+                ->whereIn('sai.raw_material_id', $materialIds)
+                ->where(function ($q) {
+                    $q->whereNull('sa.warehouse_id')->orWhere('sa.warehouse_id', 0);
+                })
+                ->whereBetween('sa.adjustment_date', [$startDate, $endDate]);
+            if ($branchId) {
+                $rmAdjPeriodQ->where('sa.branch_id', $branchId);
+            }
+            foreach ($rmAdjPeriodQ->select('sai.raw_material_id', 'sa.type', DB::raw('SUM(sai.qty_stock) as total_qty'))->groupBy('sai.raw_material_id', 'sa.type')->get() as $ra) {
+                if ($ra->type === 'increase') {
+                    $rmAdjIncPeriod[$ra->raw_material_id] = ($rmAdjIncPeriod[$ra->raw_material_id] ?? 0) + (float)$ra->total_qty;
+                } else {
+                    $rmAdjDecPeriod[$ra->raw_material_id] = ($rmAdjDecPeriod[$ra->raw_material_id] ?? 0) + (float)$ra->total_qty;
+                }
+            }
+
+            $rmAdjAfterQ = DB::table('stock_adjustment_items as sai')
+                ->join('stock_adjustments as sa', 'sa.id', '=', 'sai.adjustment_id')
+                ->whereIn('sai.raw_material_id', $materialIds)
+                ->where(function ($q) {
+                    $q->whereNull('sa.warehouse_id')->orWhere('sa.warehouse_id', 0);
+                })
+                ->where('sa.adjustment_date', '>', $endDate);
+            if ($branchId) {
+                $rmAdjAfterQ->where('sa.branch_id', $branchId);
+            }
+            foreach ($rmAdjAfterQ->select('sai.raw_material_id', 'sa.type', DB::raw('SUM(sai.qty_stock) as total_qty'))->groupBy('sai.raw_material_id', 'sa.type')->get() as $ra) {
+                if ($ra->type === 'increase') {
+                    $rmAdjIncAfter[$ra->raw_material_id] = ($rmAdjIncAfter[$ra->raw_material_id] ?? 0) + (float)$ra->total_qty;
+                } else {
+                    $rmAdjDecAfter[$ra->raw_material_id] = ($rmAdjDecAfter[$ra->raw_material_id] ?? 0) + (float)$ra->total_qty;
+                }
+            }
+        }
+
         // Attach calculated stock metrics to each material
         foreach ($materials as $m) {
             $factor = (float)($m->conversion_factor ?? 1);
@@ -173,8 +216,13 @@ class RawMaterialController extends Controller
 
             $uAfter = (float)($usageAfter[$m->id] ?? 0); // consumption unit
 
-            // Live stock minus net purchases after + usage after
-            $sEnd = $sNow - $pAfter + $rAfter + $uAfter; // closing / current stock of the period
+            $adjIncAfterRm  = (float)($rmAdjIncAfter[$m->id] ?? 0);
+            $adjDecAfterRm  = (float)($rmAdjDecAfter[$m->id] ?? 0);
+            $adjIncPeriodRm = (float)($rmAdjIncPeriod[$m->id] ?? 0);
+            $adjDecPeriodRm = (float)($rmAdjDecPeriod[$m->id] ?? 0);
+
+            // Live stock minus net purchases after + usage after - net adjustments after
+            $sEnd = $sNow - $pAfter + $rAfter + $uAfter - $adjIncAfterRm + $adjDecAfterRm; // closing / current stock of the period
 
             $pPeriodPur = (float)($purchPeriod[$m->id] ?? 0); // purchase unit
             $pPeriod = $pPeriodPur * $factor; // consumption unit
@@ -185,7 +233,7 @@ class RawMaterialController extends Controller
             $uPeriod = (float)($usagePeriod[$m->id] ?? 0); // consumption unit
 
             $netPPeriod = $pPeriod - $rPeriod;
-            $sStart = $sEnd - $netPPeriod + $uPeriod; // opening stock of the period
+            $sStart = $sEnd - $netPPeriod + $uPeriod - $adjIncPeriodRm + $adjDecPeriodRm; // opening stock of the period
 
             $m->calc_opening_stock_consumption = $sStart;
             $m->calc_opening_stock_purchase = $sStart / $factor;
@@ -250,12 +298,14 @@ class RawMaterialController extends Controller
 
         $productsWithBom = \App\Models\Product::has('bom')->with(['bom.rawMaterial'])->orderBy('item_name')->get();
 
-        // Warehouse stocks for raw materials (strictly warehouse inventory)
-        $warehouseStocks = RawMaterialStock::with(['rawMaterial', 'warehouse'])
+        // Warehouse stocks for raw materials (strictly warehouse inventory, branch-scoped)
+        $whStocksQ = RawMaterialStock::with(['rawMaterial', 'warehouse'])
             ->whereNotNull('warehouse_id')
-            ->where('warehouse_id', '>', 0)
-            ->orderBy('warehouse_id')
-            ->get();
+            ->where('warehouse_id', '>', 0);
+        if (!is_all_branches()) {
+            $whStocksQ->where('branch_id', active_branch_id());
+        }
+        $warehouseStocks = $whStocksQ->orderBy('warehouse_id')->get();
 
         $paymentAccounts = \App\Models\Account::whereNull('distributor_id')->where('status', 1)->with('head')->orderBy('title')->get();
 
@@ -290,6 +340,8 @@ class RawMaterialController extends Controller
             $msg = ['success' => 'Raw Material Created Successfully', 'reload' => true];
         }
 
+        $oldFactor = $isEdit && (float)($material->conversion_factor ?? 1) > 0 ? (float)$material->conversion_factor : 1;
+
         $material->name = $request->name;
         $material->urdu_name = $request->urdu_name;
         $material->unit = strtolower(trim($request->unit));
@@ -300,44 +352,23 @@ class RawMaterialController extends Controller
         $material->notes = $request->notes;
         $material->save();
 
-        // Also update latest purchase item price if it exists, so purchase history / cost reflection stays updated
-        if ($request->has('initial_price')) {
-            $newPrice = (float)$request->initial_price;
-            $latestPurchaseItem = RawMaterialPurchaseItem::where('raw_material_id', $material->id)
-                ->whereHas('purchase', function($q) {
-                    $q->where('invoice_no', 'not like', 'INIT-%')
-                      ->where('vendor_name', '!=', 'Initial Cost Setup');
-                })
-                ->latest('id')
-                ->first();
-            if ($latestPurchaseItem) {
-                $latestPurchaseItem->price_per_unit = $newPrice;
-                $latestPurchaseItem->save();
-            }
-        }
-
         // Ensure stock record exists with opening stock (converted to consumption units)
-        $branchId = is_all_branches() ? null : active_branch_id();
+        // Always scope to active_branch_id() to prevent creating a duplicate branch_id = NULL row in All Branches mode
+        $branchId = active_branch_id();
         $openingQty = (float)($request->opening_stock ?? 0);
         $factor = (float)($material->conversion_factor ?? 1);
         if ($factor <= 0) $factor = 1;
         $openingQtyInConsumptionUnit = $openingQty * $factor;
 
         $stockRecord = RawMaterialStock::where('raw_material_id', $material->id)
-            ->where(function($q) use ($branchId) {
-                if ($branchId) {
-                    $q->where('branch_id', $branchId);
-                } else {
-                    $q->whereNull('branch_id');
-                }
-            })
+            ->where('branch_id', $branchId)
             ->where(function($q) {
                 $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0);
             })
             ->first();
 
         $oldQtyInConsumptionUnit = $stockRecord ? (float)$stockRecord->qty : 0;
-        $oldQtyInPurchaseUnit = $factor > 0 ? ($oldQtyInConsumptionUnit / $factor) : $oldQtyInConsumptionUnit;
+        $oldQtyInPurchaseUnit = $oldFactor > 0 ? ($oldQtyInConsumptionUnit / $oldFactor) : $oldQtyInConsumptionUnit;
 
         if (!$stockRecord) {
             $stockRecord = new RawMaterialStock();
@@ -347,15 +378,15 @@ class RawMaterialController extends Controller
             $stockRecord->qty = $openingQtyInConsumptionUnit;
             $stockRecord->save();
         } else {
-            if ($request->has('opening_stock') && $request->opening_stock !== null && $request->opening_stock !== '') {
+            if ($request->has('opening_stock') && $request->opening_stock !== null && $request->opening_stock !== '' && !is_all_branches()) {
                 $stockRecord->qty = $openingQtyInConsumptionUnit;
                 $stockRecord->branch_id = $branchId;
                 $stockRecord->save();
             }
         }
 
-        // Auto create Stock Adjustment for the difference when editing
-        if ($isEdit && $request->has('opening_stock') && $request->opening_stock !== null && $request->opening_stock !== '') {
+        // Auto create Stock Adjustment for the difference when editing (branch-specific mode only)
+        if ($isEdit && !is_all_branches() && $request->has('opening_stock') && $request->opening_stock !== null && $request->opening_stock !== '') {
             $diffPurchase = $openingQty - $oldQtyInPurchaseUnit;
             if (abs($diffPurchase) > 0.0001) {
                 $adjType = $diffPurchase > 0 ? 'increase' : 'decrease';

@@ -368,7 +368,9 @@
         if ($ws->rawMaterial) {
           $f = (float)($ws->rawMaterial->conversion_factor ?? 1);
           $pQty = $f > 0 ? ((float)$ws->qty / $f) : (float)$ws->qty;
-          $totalWarehouseStockValue += $pQty * (float)$ws->rawMaterial->lastPurchaseCost();
+          if ($pQty > 0) {
+            $totalWarehouseStockValue += $pQty * (float)$ws->rawMaterial->lastPurchaseCost();
+          }
         }
       }
 

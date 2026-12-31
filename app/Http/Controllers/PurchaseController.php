@@ -219,10 +219,29 @@ class PurchaseController extends Controller
                           str_contains($prodName, 'gram') || str_contains($prodName, ' gm') || 
                           $productRecord->unit_type === 'kg';
                 
-                $qtyStock = $isGram ? ($qty * 1000) : $qty;
-                
+                $variantId = !empty($validated['variant_id'][$index]) ? $validated['variant_id'][$index] : null;
                 if ($isGram) {
-                    $variantId = null; // Force null variant for main product stock
+                    if (!empty($variantId)) {
+                        if ($validated['purchase_to'] === 'shop') {
+                            // Shop stock with variant is tracked in variant units (e.g. bags / packs)
+                            $qtyStock = $qty;
+                        } else {
+                            // Warehouse stock stores grams for KG items
+                            $gramPerUnit = 1000;
+                            $variantRec = \App\Models\ProductVariant::find($variantId);
+                            if ($variantRec && (float)$variantRec->size_value > 0) {
+                                $gramPerUnit = ($variantRec->size_unit === 'kg')
+                                    ? ((float)$variantRec->size_value * 1000)
+                                    : (float)$variantRec->size_value;
+                            }
+                            $qtyStock = $qty * $gramPerUnit;
+                        }
+                    } else {
+                        $qtyStock = $qty * 1000;
+                        $variantId = null;
+                    }
+                } else {
+                    $qtyStock = $qty;
                 }
 
                 /* ================= STOCK UPDATE ================= */
@@ -232,8 +251,16 @@ class PurchaseController extends Controller
                     // ➕ SHOP STOCK
                     $stockQuery = Stock::where('branch_id', $currentBranchId)
                         ->where('product_id', $productId)
-                        ->where('variant_id', $variantId)
-                        ->whereNull('warehouse_id');
+                        ->where(function ($q) {
+                            $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0);
+                        });
+                    if ($variantId) {
+                        $stockQuery->where('variant_id', $variantId);
+                    } else {
+                        $stockQuery->where(function ($q) {
+                            $q->whereNull('variant_id')->orWhere('variant_id', 0);
+                        });
+                    }
                     $stock = $stockQuery->first();
 
                     if ($stock) {
@@ -241,11 +268,11 @@ class PurchaseController extends Controller
                         $stock->save();
                     } else {
                         Stock::create([
-                            'branch_id'     => $currentBranchId,
+                            'branch_id'    => $currentBranchId,
                             'warehouse_id' => null,
-                            'product_id'  => $productId,
-                            'variant_id'  => $variantId,
-                            'qty'         => $qtyStock,
+                            'product_id'   => $productId,
+                            'variant_id'   => $variantId,
+                            'qty'          => $qtyStock,
                         ]);
                     }
                 } else {
@@ -253,8 +280,10 @@ class PurchaseController extends Controller
                     // ➕ WAREHOUSE STOCK
                     $warehouseId = $validated['warehouse_id'];
 
-                    $warehouseStock = WarehouseStock::where('warehouse_id', $warehouseId)
+                    $warehouseStock = WarehouseStock::where('branch_id', $currentBranchId)
+                        ->where('warehouse_id', $warehouseId)
                         ->where('product_id', $productId)
+                        ->when($variantId, fn($q) => $q->where('variant_id', $variantId), fn($q) => $q->whereNull('variant_id'))
                         ->first();
 
                     if ($warehouseStock) {
@@ -262,8 +291,10 @@ class PurchaseController extends Controller
                         $warehouseStock->save();
                     } else {
                         WarehouseStock::create([
+                            'branch_id'    => $currentBranchId,
                             'warehouse_id' => $warehouseId,
                             'product_id'   => $productId,
+                            'variant_id'   => $variantId,
                             'quantity'     => $qtyStock,
                             'remarks'      => 'Purchase Entry',
                         ]);
@@ -718,29 +749,94 @@ class PurchaseController extends Controller
         ]);
 
         DB::transaction(function () use ($validated, $request, $id) {
-            $purchase = Purchase::findOrFail($id);
+            $purchase = Purchase::with('items')->findOrFail($id);
+            $oldVendorId = $purchase->vendor_id;
+            $oldCustomerId = $purchase->customer_id;
+            $oldNetAmount = (float) $purchase->net_amount;
+            $paidAmount = (float) $purchase->paid_amount;
+            $purchaseBranchId = $purchase->branch_id ?? active_branch_id();
+            $oldWarehouseId = $purchase->warehouse_id;
+            $newWarehouseId = $validated['warehouse_id'] ?? null;
 
-            // Pehle purchase ke purane items delete karenge
+            // 1. Reverse OLD stock before deleting old items
+            foreach ($purchase->items as $oldItem) {
+                $oldProd = Product::with('unit')->find($oldItem->product_id);
+                $oldUnitName = strtolower($oldProd->unit->name ?? '');
+                $oldProdName = strtolower($oldProd->item_name ?? '');
+                $oldIsGram = $oldProd && (
+                    str_contains($oldUnitName, 'gram') || str_contains($oldUnitName, 'gm') ||
+                    str_contains($oldProdName, 'gram') || str_contains($oldProdName, ' gm') ||
+                    $oldProd->unit_type === 'kg'
+                );
+                $oldVarId = $oldItem->variant_id ?: null;
+                $oldQty = (float) $oldItem->qty;
+                if ($oldIsGram) {
+                    if ($oldVarId && empty($oldWarehouseId)) {
+                        $oldStockQty = $oldQty;
+                    } elseif ($oldVarId && !empty($oldWarehouseId)) {
+                        $vRec = \App\Models\ProductVariant::find($oldVarId);
+                        $gPerUnit = ($vRec && (float)$vRec->size_value > 0)
+                            ? ($vRec->size_unit === 'kg' ? (float)$vRec->size_value * 1000 : (float)$vRec->size_value)
+                            : 1000;
+                        $oldStockQty = $oldQty * $gPerUnit;
+                    } else {
+                        $oldStockQty = $oldQty * 1000;
+                    }
+                } else {
+                    $oldStockQty = $oldQty;
+                }
+
+                if (empty($oldWarehouseId)) {
+                    $stQ = Stock::where('branch_id', $purchaseBranchId)
+                        ->where('product_id', $oldItem->product_id)
+                        ->where(function ($q) { $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0); });
+                    if ($oldVarId) {
+                        $stQ->where('variant_id', $oldVarId);
+                    } else {
+                        $stQ->where(function ($q) { $q->whereNull('variant_id')->orWhere('variant_id', 0); });
+                    }
+                    if ($st = $stQ->first()) {
+                        $st->qty -= $oldStockQty;
+                        $st->save();
+                    }
+                } else {
+                    $ws = WarehouseStock::where('warehouse_id', $oldWarehouseId)
+                        ->where('product_id', $oldItem->product_id)
+                        ->where('branch_id', $purchaseBranchId)
+                        ->when($oldVarId, fn($q) => $q->where('variant_id', $oldVarId), fn($q) => $q->whereNull('variant_id'))
+                        ->first()
+                        ?? WarehouseStock::where('warehouse_id', $oldWarehouseId)->where('product_id', $oldItem->product_id)->first();
+                    if ($ws) {
+                        $ws->quantity -= $oldStockQty;
+                        $ws->save();
+                    }
+                }
+            }
+
+            // 2. Delete old items
             $purchase->items()->delete();
 
             $subtotal = 0;
+            $reqVariantIds = $request->input('variant_id', []);
 
-            // Naye items insert karna
+            // 3. Insert new items and ADD new stock
             foreach ($validated['product_id'] as $index => $productId) {
-                $qty   = $validated['qty'][$index]   ?? 0;
-                $price = $validated['price'][$index] ?? 0;
+                $qty   = (float) ($validated['qty'][$index]   ?? 0);
+                $price = (float) ($validated['price'][$index] ?? 0);
 
-                if (empty($productId) || empty($qty) || empty($price)) {
+                if (empty($productId) || $qty <= 0 || $price <= 0) {
                     continue;
                 }
 
-                $disc = $validated['item_disc'][$index] ?? 0;
+                $disc = (float) ($validated['item_disc'][$index] ?? 0);
                 $unit = $validated['unit'][$index] ?? null;
-                $lineTotal = ($price * $qty) - $disc;
+                $variantId = !empty($reqVariantIds[$index]) ? $reqVariantIds[$index] : null;
+                $lineTotal = max(0, ($price - $disc)) * $qty;
 
                 PurchaseItem::create([
                     'purchase_id'   => $purchase->id,
                     'product_id'    => $productId,
+                    'variant_id'    => $variantId,
                     'unit'          => $unit,
                     'price'         => $price,
                     'item_discount' => $disc,
@@ -749,6 +845,73 @@ class PurchaseController extends Controller
                 ]);
 
                 $subtotal += $lineTotal;
+
+                $newProd = Product::with('unit')->find($productId);
+                $newUnitName = strtolower($newProd->unit->name ?? '');
+                $newProdName = strtolower($newProd->item_name ?? '');
+                $newIsGram = $newProd && (
+                    str_contains($newUnitName, 'gram') || str_contains($newUnitName, 'gm') ||
+                    str_contains($newProdName, 'gram') || str_contains($newProdName, ' gm') ||
+                    $newProd->unit_type === 'kg'
+                );
+                if ($newIsGram) {
+                    if ($variantId && empty($newWarehouseId)) {
+                        $newStockQty = $qty;
+                    } elseif ($variantId && !empty($newWarehouseId)) {
+                        $vRec = \App\Models\ProductVariant::find($variantId);
+                        $gPerUnit = ($vRec && (float)$vRec->size_value > 0)
+                            ? ($vRec->size_unit === 'kg' ? (float)$vRec->size_value * 1000 : (float)$vRec->size_value)
+                            : 1000;
+                        $newStockQty = $qty * $gPerUnit;
+                    } else {
+                        $newStockQty = $qty * 1000;
+                    }
+                } else {
+                    $newStockQty = $qty;
+                }
+
+                if (empty($newWarehouseId)) {
+                    $stQ = Stock::where('branch_id', $purchaseBranchId)
+                        ->where('product_id', $productId)
+                        ->where(function ($q) { $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0); });
+                    if ($variantId) {
+                        $stQ->where('variant_id', $variantId);
+                    } else {
+                        $stQ->where(function ($q) { $q->whereNull('variant_id')->orWhere('variant_id', 0); });
+                    }
+                    $st = $stQ->first();
+                    if ($st) {
+                        $st->qty += $newStockQty;
+                        $st->save();
+                    } else {
+                        Stock::create([
+                            'branch_id'    => $purchaseBranchId,
+                            'warehouse_id' => null,
+                            'product_id'   => $productId,
+                            'variant_id'   => $variantId,
+                            'qty'          => $newStockQty,
+                        ]);
+                    }
+                } else {
+                    $ws = WarehouseStock::where('branch_id', $purchaseBranchId)
+                        ->where('warehouse_id', $newWarehouseId)
+                        ->where('product_id', $productId)
+                        ->when($variantId, fn($q) => $q->where('variant_id', $variantId), fn($q) => $q->whereNull('variant_id'))
+                        ->first();
+                    if ($ws) {
+                        $ws->quantity += $newStockQty;
+                        $ws->save();
+                    } else {
+                        WarehouseStock::create([
+                            'branch_id'    => $purchaseBranchId,
+                            'warehouse_id' => $newWarehouseId,
+                            'product_id'   => $productId,
+                            'variant_id'   => $variantId,
+                            'quantity'     => $newStockQty,
+                            'remarks'      => 'Purchase Entry (Updated)',
+                        ]);
+                    }
+                }
             }
 
             // Final calculations
@@ -794,6 +957,35 @@ class PurchaseController extends Controller
         return redirect()->route('Purchase.home')->with('success', 'Purchase updated successfully!');
     }
 
+    private function adjustPurchasePartyLedger(?int $vendorId, ?int $customerId, float $purchaseBalanceChange): void
+    {
+        if ($vendorId) {
+            $ledger = VendorLedger::firstOrNew(['vendor_id' => $vendorId]);
+            if (!$ledger->exists) {
+                $openingBalance = (float) (Vendor::find($vendorId)?->opening_balance ?? 0);
+                $ledger->opening_balance = $openingBalance;
+                $ledger->closing_balance = $openingBalance;
+                $ledger->previous_balance = 0;
+            }
+        } elseif ($customerId) {
+            $ledger = CustomerLedger::firstOrNew(['customer_id' => $customerId]);
+            if (!$ledger->exists) {
+                $openingBalance = (float) (Customer::find($customerId)?->opening_balance ?? 0);
+                $ledger->opening_balance = $openingBalance;
+                $ledger->closing_balance = $openingBalance;
+                $ledger->previous_balance = 0;
+            }
+        } else {
+            return;
+        }
+
+        $ledger->admin_or_user_id = auth()->id();
+        $ledger->previous_balance = (float) $ledger->closing_balance;
+        $ledger->closing_balance = (float) $ledger->closing_balance
+            + ($customerId ? -$purchaseBalanceChange : $purchaseBalanceChange);
+        $ledger->save();
+    }
+
     public function Invoice($id)
     {
         $purchase = Purchase::with('items.product')->findOrFail($id);
@@ -806,8 +998,73 @@ class PurchaseController extends Controller
 
     public function destroy($id)
     {
-        $purchase = Purchase::findOrFail($id);
-        $purchase->delete();
+        DB::transaction(function () use ($id) {
+            $purchase = Purchase::with('items')->findOrFail($id);
+            $branchId = $purchase->branch_id ?? active_branch_id();
+            $warehouseId = $purchase->warehouse_id;
+
+            foreach ($purchase->items as $item) {
+                $prod = Product::with('unit')->find($item->product_id);
+                $uName = strtolower($prod->unit->name ?? '');
+                $pName = strtolower($prod->item_name ?? '');
+                $isGram = $prod && (
+                    str_contains($uName, 'gram') || str_contains($uName, 'gm') ||
+                    str_contains($pName, 'gram') || str_contains($pName, ' gm') ||
+                    $prod->unit_type === 'kg'
+                );
+                $varId = $item->variant_id ?: null;
+                $qty = (float) $item->qty;
+
+                if ($isGram) {
+                    if ($varId && empty($warehouseId)) {
+                        $revQty = $qty;
+                    } elseif ($varId && !empty($warehouseId)) {
+                        $vRec = \App\Models\ProductVariant::find($varId);
+                        $gPerUnit = ($vRec && (float)$vRec->size_value > 0)
+                            ? ($vRec->size_unit === 'kg' ? (float)$vRec->size_value * 1000 : (float)$vRec->size_value)
+                            : 1000;
+                        $revQty = $qty * $gPerUnit;
+                    } else {
+                        $revQty = $qty * 1000;
+                    }
+                } else {
+                    $revQty = $qty;
+                }
+
+                if (empty($warehouseId)) {
+                    $stQ = Stock::where('branch_id', $branchId)
+                        ->where('product_id', $item->product_id)
+                        ->where(function ($q) { $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0); });
+                    if ($varId) {
+                        $stQ->where('variant_id', $varId);
+                    } else {
+                        $stQ->where(function ($q) { $q->whereNull('variant_id')->orWhere('variant_id', 0); });
+                    }
+                    if ($st = $stQ->first()) {
+                        $st->qty -= $revQty;
+                        $st->save();
+                    }
+                } else {
+                    $ws = WarehouseStock::where('warehouse_id', $warehouseId)
+                        ->where('product_id', $item->product_id)
+                        ->where('branch_id', $branchId)
+                        ->when($varId, fn($q) => $q->where('variant_id', $varId), fn($q) => $q->whereNull('variant_id'))
+                        ->first()
+                        ?? WarehouseStock::where('warehouse_id', $warehouseId)->where('product_id', $item->product_id)->first();
+                    if ($ws) {
+                        $ws->quantity -= $revQty;
+                        $ws->save();
+                    }
+                }
+            }
+
+            $unpaidChange = (float)$purchase->net_amount - (float)$purchase->paid_amount;
+            if ($unpaidChange != 0) {
+                $this->adjustPurchasePartyLedger($purchase->vendor_id, $purchase->customer_id, -$unpaidChange);
+            }
+
+            $purchase->delete();
+        });
 
         return redirect()->back()->with('success', 'Purchase deleted successfully.');
     }
@@ -932,22 +1189,47 @@ class PurchaseController extends Controller
                 $isGram   = str_contains($unitName, 'gram') || str_contains($unitName, 'gm') || 
                             str_contains($prodName, 'gram') || str_contains($prodName, ' gm') || 
                             ($productRecord->unit_type ?? '') === 'kg';
-                
-                $qtyDeductStock = $isGram ? ($qty * 1000) : $qty;
+
+                $origItem = $originalPurchase->items()->where('product_id', $productId)->first();
+                $retVariantId = $request->input("variant_id.$index") ?: ($origItem ? $origItem->variant_id : null);
+
+                if ($isGram) {
+                    if ($retVariantId && !$isWarehousePurchase) {
+                        // Shop stock with variant is tracked in pack units
+                        $qtyDeductStock = $qty;
+                    } elseif ($retVariantId && $isWarehousePurchase) {
+                        $vRec = \App\Models\ProductVariant::find($retVariantId);
+                        $gPerUnit = ($vRec && (float)$vRec->size_value > 0)
+                            ? ($vRec->size_unit === 'kg' ? (float)$vRec->size_value * 1000 : (float)$vRec->size_value)
+                            : 1000;
+                        $qtyDeductStock = $qty * $gPerUnit;
+                    } else {
+                        $qtyDeductStock = $qty * 1000;
+                    }
+                } else {
+                    $qtyDeductStock = $qty;
+                }
 
                 if ($isWarehousePurchase) {
-
                     $stock = \App\Models\WarehouseStock::where('warehouse_id', $originalPurchase->warehouse_id)
                         ->where('product_id', $productId)
                         ->where('branch_id', $originalPurchase->branch_id)
-                        ->first();
+                        ->when($retVariantId, fn($q) => $q->where('variant_id', $retVariantId), fn($q) => $q->whereNull('variant_id'))
+                        ->first()
+                        ?? \App\Models\WarehouseStock::where('warehouse_id', $originalPurchase->warehouse_id)
+                            ->where('product_id', $productId)
+                            ->first();
                 } else {
-
-                    // SHOP stock
-                    $stock = Stock::whereNull('warehouse_id')
+                    // SHOP stock (variant-scoped)
+                    $stQ = Stock::where(function ($q) { $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0); })
                         ->where('product_id', $productId)
-                        ->where('branch_id', $originalPurchase->branch_id)
-                        ->first();
+                        ->where('branch_id', $originalPurchase->branch_id);
+                    if ($retVariantId) {
+                        $stQ->where('variant_id', $retVariantId);
+                    } else {
+                        $stQ->where(function ($q) { $q->whereNull('variant_id')->orWhere('variant_id', 0); });
+                    }
+                    $stock = $stQ->first();
                 }
 
 
