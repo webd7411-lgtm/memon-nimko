@@ -118,69 +118,99 @@ class Product extends Model
     /**
      * Get real branch stock for a product or specific variant,
      * unifying base stock (variant_id IS NULL) with default variant stock consistently.
+     * - For KG products:
+     *   - When $variantId is specified: returns pack count for that variant.
+     *   - When $variantId is null: returns total stock in grams (base grams + sum of variant packs * variant grams).
+     * - For non-KG products: returns unit/pack count for the requested (or default) variant.
      */
     public function getBranchStock($variantId = null, $branchId = null, $warehouseId = null)
     {
         $branchId = $branchId ?? active_branch_id();
         $isKg = strtolower($this->unit_type ?? '') === 'kg';
 
-        if ($isKg) {
-            $q = Stock::where('product_id', $this->id)
-                ->where('branch_id', $branchId);
+        $applyWarehouseFilter = function ($q) use ($warehouseId) {
             if ($warehouseId) {
                 $q->where('warehouse_id', $warehouseId);
             } else {
-                $q->whereNull('warehouse_id');
+                $q->where(function ($wq) {
+                    $wq->whereNull('warehouse_id')->orWhere('warehouse_id', 0);
+                });
             }
-            return (float) $q->sum('qty');
-        }
+        };
 
         $variants = $this->relationLoaded('variants') ? $this->variants : $this->variants()->get();
+
+        if ($isKg) {
+            if ($variantId) {
+                $q = Stock::where('product_id', $this->id)
+                    ->where('branch_id', $branchId)
+                    ->where('variant_id', $variantId);
+                $applyWarehouseFilter($q);
+                return (float) $q->sum('qty');
+            }
+
+            // Return total KG stock in grams (base grams + variant packs converted to grams)
+            $baseQ = Stock::where('product_id', $this->id)
+                ->where('branch_id', $branchId)
+                ->where(function ($sq) {
+                    $sq->whereNull('variant_id')->orWhere('variant_id', 0);
+                });
+            $applyWarehouseFilter($baseQ);
+            $totalGrams = (float) $baseQ->sum('qty');
+
+            if ($variants && $variants->isNotEmpty()) {
+                $varRowsQ = Stock::where('product_id', $this->id)
+                    ->where('branch_id', $branchId)
+                    ->whereNotNull('variant_id')
+                    ->where('variant_id', '>', 0);
+                $applyWarehouseFilter($varRowsQ);
+                $varMap = $varRowsQ->selectRaw('variant_id, SUM(qty) as total_qty')
+                    ->groupBy('variant_id')
+                    ->pluck('total_qty', 'variant_id');
+
+                foreach ($variants as $v) {
+                    $vQty = (float) ($varMap[$v->id] ?? 0);
+                    if ($vQty == 0) continue;
+                    $vSize = (float) ($v->size_value ?? 0);
+                    $vGrams = in_array(strtolower($v->size_unit ?? ''), ['g', 'gm', 'gram', 'grams'], true)
+                        ? ($vSize > 0 ? $vSize : 1000)
+                        : ($vSize > 0 ? $vSize * 1000 : 1000);
+                    $totalGrams += $vQty * $vGrams;
+                }
+            }
+
+            return $totalGrams;
+        }
 
         if (!$variants || $variants->isEmpty()) {
             $q = Stock::where('product_id', $this->id)
                 ->where('branch_id', $branchId);
-            if ($warehouseId) {
-                $q->where('warehouse_id', $warehouseId);
-            } else {
-                $q->whereNull('warehouse_id');
-            }
+            $applyWarehouseFilter($q);
             return (float) $q->sum('qty');
         }
 
-        // Product has variants
-        $variant = $variantId ? $variants->firstWhere('id', $variantId) : null;
-        if (!$variant) {
-            $variant = $variants->firstWhere('is_default', 1) ?? $variants->first();
-        }
+        // Non-KG product with variants
+        $defaultVariant = $variants->firstWhere('is_default', 1) ?? $variants->first();
+        $variant = $variantId ? $variants->firstWhere('id', $variantId) : $defaultVariant;
 
         if (!$variant) {
-            return 0;
+            return 0.0;
         }
 
         $vStockQ = Stock::where('product_id', $this->id)
             ->where('branch_id', $branchId)
             ->where('variant_id', $variant->id);
-        if ($warehouseId) {
-            $vStockQ->where('warehouse_id', $warehouseId);
-        } else {
-            $vStockQ->whereNull('warehouse_id');
-        }
-        $vStock = $vStockQ->first();
-        $stock = $vStock ? (float)$vStock->qty : (float)($variant->stock_qty ?? 0);
+        $applyWarehouseFilter($vStockQ);
+        $stock = (float) $vStockQ->sum('qty');
 
-        // Always merge unallocated base product stock (variant_id IS NULL or 0) into default/first variant
-        if ($variant->is_default || ($variants->first() && $variants->first()->id == $variant->id)) {
+        // Merge unallocated base product stock (variant_id IS NULL or 0) ONLY into the single canonical default variant
+        if ($defaultVariant && $variant->id == $defaultVariant->id) {
             $baseStockQ = Stock::where('product_id', $this->id)
                 ->where('branch_id', $branchId)
-                ->where(function($sq) {
+                ->where(function ($sq) {
                     $sq->whereNull('variant_id')->orWhere('variant_id', 0);
                 });
-            if ($warehouseId) {
-                $baseStockQ->where('warehouse_id', $warehouseId);
-            } else {
-                $baseStockQ->whereNull('warehouse_id');
-            }
+            $applyWarehouseFilter($baseStockQ);
             $stock += (float) $baseStockQ->sum('qty');
         }
 
@@ -188,18 +218,24 @@ class Product extends Model
     }
 
     /**
-     * Automatically sync any unsynced base stocks into default variants.
-     * Runs seamlessly on web requests without needing CLI commands.
+     * Automatically sync any unsynced base stocks into default variants (NON-KG products only).
+     * KG products store bulk grams under variant_id IS NULL and must NEVER be merged into pack-count variant rows.
      */
     public static function autoSyncVariantStocks(): void
     {
         try {
-            $hasUnsynced = Stock::where(function($q) {
+            $hasUnsynced = Stock::where(function ($q) {
                     $q->whereNull('variant_id')->orWhere('variant_id', 0);
                 })
                 ->where('qty', '!=', 0)
-                ->whereIn('product_id', function($sq) {
-                    $sq->select('product_id')->from('product_variants');
+                ->whereIn('product_id', function ($sq) {
+                    $sq->select('pv.product_id')
+                        ->from('product_variants as pv')
+                        ->join('products as p', 'p.id', '=', 'pv.product_id')
+                        ->whereNull('p.deleted_at')
+                        ->where(function ($uq) {
+                            $uq->whereNull('p.unit_type')->orWhere('p.unit_type', '!=', 'kg');
+                        });
                 })
                 ->exists();
 
@@ -214,11 +250,16 @@ class Product extends Model
     }
 
     /**
-     * Merge legacy/base product stocks (variant_id is null/0) into default variants.
+     * Merge legacy/base product stocks (variant_id is null/0) into default variants for NON-KG products only.
      */
     public static function runVariantStockSync(): void
     {
-        $productsWithVariants = self::whereHas('variants')->with('variants')->get();
+        $productsWithVariants = self::whereHas('variants')
+            ->where(function ($q) {
+                $q->whereNull('unit_type')->orWhere('unit_type', '!=', 'kg');
+            })
+            ->with('variants')
+            ->get();
 
         foreach ($productsWithVariants as $product) {
             $defaultVariant = $product->variants->where('is_default', 1)->first() ?? $product->variants->first();

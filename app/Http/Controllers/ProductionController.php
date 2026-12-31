@@ -194,29 +194,60 @@ class ProductionController extends Controller
             $oldBranchId = $oldEntryHeader ? ($oldEntryHeader->branch_id ?? $currentBranchId) : $currentBranchId;
 
             // 1. Reverse old finished goods stock from OLD warehouse/branch location
-            $oldItems = DB::table('production_entry_items')->where('production_entry_id', $id)->get();
-            foreach ($oldItems as $oi) {
-                $stockQuery = Stock::where('product_id', $oi->product_id)
-                    ->where('branch_id', $oldBranchId);
-
-                if (!empty($oldWarehouseId)) {
-                    $stockQuery->where('warehouse_id', $oldWarehouseId);
-                } else {
-                    $stockQuery->whereNull('warehouse_id');
+            // Only reverse quantities that actually entered stock (respecting WIP production_batches)
+            $oldBatches = DB::table('production_batches')->where('production_entry_id', $id)->get();
+            if ($oldBatches->isNotEmpty()) {
+                foreach ($oldBatches as $ob) {
+                    $movedQty = (float) ($ob->qty_warehouse ?? 0);
+                    if ($movedQty <= 0) {
+                        continue;
+                    }
+                    $bWhId = $ob->warehouse_id ?? $oldWarehouseId;
+                    $bBrId = $ob->branch_id ?? $oldBranchId;
+                    $stockQuery = Stock::where('product_id', $ob->product_id)
+                        ->where('branch_id', $bBrId);
+                    if (!empty($bWhId)) {
+                        $stockQuery->where('warehouse_id', $bWhId);
+                    } else {
+                        $stockQuery->where(function ($q) { $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0); });
+                    }
+                    if (!empty($ob->variant_id)) {
+                        $stockQuery->where('variant_id', $ob->variant_id);
+                    } else {
+                        $stockQuery->where(function ($q) { $q->whereNull('variant_id')->orWhere('variant_id', 0); });
+                    }
+                    if ($stock = $stockQuery->first()) {
+                        $stock->qty -= $movedQty;
+                        $stock->save();
+                    }
                 }
+                // Remove old WIP batches so they cannot be transitioned later and double-add stock
+                DB::table('production_batches')->where('production_entry_id', $id)->delete();
+            } else {
+                $oldItems = DB::table('production_entry_items')->where('production_entry_id', $id)->get();
+                foreach ($oldItems as $oi) {
+                    $stockQuery = Stock::where('product_id', $oi->product_id)
+                        ->where('branch_id', $oldBranchId);
 
-                if ($oi->variant_id) {
-                    $stockQuery->where('variant_id', $oi->variant_id);
-                    $deductStock = (float)$oi->qty_entered;
-                } else {
-                    $stockQuery->whereNull('variant_id');
-                    $deductStock = (float)$oi->qty_stock;
-                }
+                    if (!empty($oldWarehouseId)) {
+                        $stockQuery->where('warehouse_id', $oldWarehouseId);
+                    } else {
+                        $stockQuery->where(function ($q) { $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0); });
+                    }
 
-                $stock = $stockQuery->first();
-                if ($stock) {
-                    $stock->qty -= $deductStock;
-                    $stock->save();
+                    if ($oi->variant_id) {
+                        $stockQuery->where('variant_id', $oi->variant_id);
+                        $deductStock = (float)$oi->qty_entered;
+                    } else {
+                        $stockQuery->where(function ($q) { $q->whereNull('variant_id')->orWhere('variant_id', 0); });
+                        $deductStock = (float)$oi->qty_stock;
+                    }
+
+                    $stock = $stockQuery->first();
+                    if ($stock) {
+                        $stock->qty -= $deductStock;
+                        $stock->save();
+                    }
                 }
             }
 
@@ -285,8 +316,9 @@ class ProductionController extends Controller
             // 4. Re-insert items, RM consumption & compute RM + Labour costs
             $costs = $this->syncProductionItemsAndMaterials((int)$id, $request, $currentBranchId, $targetWarehouseId);
 
-            // 5. Update entry header
+            // 5. Update entry header (including branch_id so subsequent edits reverse from the right branch)
             DB::table('production_entries')->where('id', $id)->update([
+                'branch_id' => $currentBranchId,
                 'production_date' => $request->production_date,
                 'source' => $request->source ?? 'kitchen',
                 'warehouse_id' => $targetWarehouseId,

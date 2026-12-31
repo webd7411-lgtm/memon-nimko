@@ -12,7 +12,7 @@ use App\Models\DistributorPayment;
 use App\Models\Account;
 use App\Models\AccountHead;
 use App\Models\DistributorSale;
-use App\Models\DistributorCustomer;
+use App\Models\DistributorCustomer;
 use App\Models\DistributorCustomerTier;
 use App\Models\DistributorCustomerLedger;
 use App\Models\User;
@@ -328,34 +328,47 @@ class DistributorAdminController extends Controller
                 $totalAmount += $subtotal;
 
                 // 1. Deduct from Company Warehouse
+                $prodObj = Product::find($productId);
+                $isKgProd = $prodObj && strtolower($prodObj->unit_type ?? '') === 'kg';
+                $branchIdNow = active_branch_id();
+                $deductWhQty = $isKgProd ? ($qty * 1000) : $qty;
+                $deductShopQty = ($isKgProd && empty($variantId)) ? ($qty * 1000) : $qty;
+
                 if ($warehouseId !== 'shop') {
                     $whStock = WarehouseStock::firstOrCreate([
+                        'branch_id'    => $branchIdNow,
                         'warehouse_id' => $warehouseId,
                         'product_id'   => $productId,
-                        'variant_id'   => $variantId,
+                        'variant_id'   => $variantId ?: null,
                     ], ['quantity' => 0, 'price' => 0]);
 
-                    $whStock->quantity = max(0, (float)$whStock->quantity - $qty);
+                    $whStock->quantity = (float)$whStock->quantity - $deductWhQty;
                     $whStock->save();
                 } else {
                     $shopStock = Stock::firstOrCreate([
+                        'branch_id'    => $branchIdNow,
                         'product_id'   => $productId,
-                        'variant_id'   => $variantId,
+                        'variant_id'   => $variantId ?: null,
                         'warehouse_id' => null,
                     ], ['qty' => 0]);
-                    $shopStock->qty = max(0, (float)$shopStock->qty - $qty);
+                    $shopStock->qty = (float)$shopStock->qty - $deductShopQty;
                     $shopStock->save();
                 }
 
-                // 2. Add to Distributor Custody Stock
+                // 2. Add to Distributor Custody Stock (weighted average price)
                 $distStock = DistributorStock::firstOrCreate([
                     'distributor_id' => $distributor->id,
                     'product_id'     => $productId,
-                    'variant_id'     => $variantId,
+                    'variant_id'     => $variantId ?: null,
                 ], ['qty' => 0, 'avg_price' => $price]);
 
-                $distStock->qty += $qty;
-                $distStock->avg_price = $price;
+                $oldQty = max(0, (float)$distStock->qty);
+                $oldAvg = (float)($distStock->avg_price ?? 0);
+                $newQty = $oldQty + $qty;
+                if ($newQty > 0 && $price > 0) {
+                    $distStock->avg_price = round((($oldQty * $oldAvg) + ($qty * $price)) / $newQty, 4);
+                }
+                $distStock->qty = $newQty;
                 $distStock->save();
 
                 $itemsData[] = [
@@ -530,36 +543,49 @@ class DistributorAdminController extends Controller
                     $totalQty += $approvedQty;
                     $totalAmount += $subtotal;
 
+                    $itemProd = $item->product ?: Product::find($item->product_id);
+                    $isKgItem = $itemProd && strtolower($itemProd->unit_type ?? '') === 'kg';
+                    $branchIdNow = active_branch_id();
+                    $deductWhQty = $isKgItem ? ($approvedQty * 1000) : $approvedQty;
+                    $deductShopQty = ($isKgItem && empty($item->variant_id)) ? ($approvedQty * 1000) : $approvedQty;
+
                     // 1. Deduct from Warehouse Stock if warehouse selected
                     if ($warehouseId !== 'shop') {
                         $whStock = WarehouseStock::firstOrCreate([
+                            'branch_id'    => $branchIdNow,
                             'warehouse_id' => $warehouseId,
                             'product_id'   => $item->product_id,
-                            'variant_id'   => $item->variant_id,
+                            'variant_id'   => $item->variant_id ?: null,
                         ], ['quantity' => 0, 'price' => 0]);
 
-                        $whStock->quantity = max(0, (float)$whStock->quantity - $approvedQty);
+                        $whStock->quantity = (float)$whStock->quantity - $deductWhQty;
                         $whStock->save();
                     } else {
                         // Shop stock
                         $shopStock = Stock::firstOrCreate([
+                            'branch_id'    => $branchIdNow,
                             'product_id'   => $item->product_id,
-                            'variant_id'   => $item->variant_id,
+                            'variant_id'   => $item->variant_id ?: null,
                             'warehouse_id' => null,
                         ], ['qty' => 0]);
-                        $shopStock->qty = max(0, (float)$shopStock->qty - $approvedQty);
+                        $shopStock->qty = (float)$shopStock->qty - $deductShopQty;
                         $shopStock->save();
                     }
 
-                    // 2. Add to Distributor's Custody Stock
+                    // 2. Add to Distributor's Custody Stock (weighted average price)
                     $distStock = DistributorStock::firstOrCreate([
                         'distributor_id' => $order->distributor_id,
                         'product_id'     => $item->product_id,
-                        'variant_id'     => $item->variant_id,
+                        'variant_id'     => $item->variant_id ?: null,
                     ], ['qty' => 0, 'avg_price' => $unitPrice]);
 
-                    $distStock->qty += $approvedQty;
-                    $distStock->avg_price = $unitPrice;
+                    $oldQty = max(0, (float)$distStock->qty);
+                    $oldAvg = (float)($distStock->avg_price ?? 0);
+                    $newQty = $oldQty + $approvedQty;
+                    if ($newQty > 0 && $unitPrice > 0) {
+                        $distStock->avg_price = round((($oldQty * $oldAvg) + ($approvedQty * $unitPrice)) / $newQty, 4);
+                    }
+                    $distStock->qty = $newQty;
                     $distStock->save();
                 }
             }
@@ -979,48 +1005,48 @@ class DistributorAdminController extends Controller
     /**
      * Central audit view of secondary market sales made by distributors.
      */
-    public function secondarySales(Request $request)
-    {
-        $query = DistributorSale::with(['distributor', 'customer', 'items.product', 'items.variant']);
-
-        if ($request->filled('distributor_id')) {
-            $query->where('distributor_id', $request->distributor_id);
-        }
-
-        if ($request->filled('month')) {
-            $carbonMonth = \Carbon\Carbon::parse($request->month . '-01');
-            $query->whereBetween('sale_date', [
-                $carbonMonth->copy()->startOfMonth()->format('Y-m-d'),
-                $carbonMonth->copy()->endOfMonth()->format('Y-m-d')
-            ]);
-        } elseif ($request->filled('start_date') && $request->filled('end_date')) {
-            $query->whereBetween('sale_date', [$request->start_date, $request->end_date]);
-        } elseif ($request->filled('start_date')) {
-            $query->whereDate('sale_date', '>=', $request->start_date);
-        } elseif ($request->filled('end_date')) {
-            $query->whereDate('sale_date', '<=', $request->end_date);
-        }
-
-        $filteredSaleIds = (clone $query)->pluck('id');
-
-        $totalMarketSales = (float) (clone $query)->sum('grand_total');
-        $totalMarketCollected = (float) (clone $query)->sum('paid_amount');
-        $totalMarketDue = (float) (clone $query)->sum('due_amount');
-        $totalTradeOfferPcs = (float) \App\Models\DistributorSaleItem::whereIn('distributor_sale_id', $filteredSaleIds)->sum('trade_offer');
-        $totalSoldPcs = (float) \App\Models\DistributorSaleItem::whereIn('distributor_sale_id', $filteredSaleIds)->sum('qty');
-
-        $sales = $query->latest('sale_date')->latest('id')->paginate(20)->withQueryString();
-        $distributors = Distributor::where('status', 'active')->orderBy('name')->get();
-
-        return view('admin_panel.distributors.secondary_sales', compact(
-            'sales',
-            'distributors',
-            'totalMarketSales',
-            'totalMarketCollected',
-            'totalMarketDue',
-            'totalTradeOfferPcs',
-            'totalSoldPcs'
-        ));
+    public function secondarySales(Request $request)
+    {
+        $query = DistributorSale::with(['distributor', 'customer', 'items.product', 'items.variant']);
+
+        if ($request->filled('distributor_id')) {
+            $query->where('distributor_id', $request->distributor_id);
+        }
+
+        if ($request->filled('month')) {
+            $carbonMonth = \Carbon\Carbon::parse($request->month . '-01');
+            $query->whereBetween('sale_date', [
+                $carbonMonth->copy()->startOfMonth()->format('Y-m-d'),
+                $carbonMonth->copy()->endOfMonth()->format('Y-m-d')
+            ]);
+        } elseif ($request->filled('start_date') && $request->filled('end_date')) {
+            $query->whereBetween('sale_date', [$request->start_date, $request->end_date]);
+        } elseif ($request->filled('start_date')) {
+            $query->whereDate('sale_date', '>=', $request->start_date);
+        } elseif ($request->filled('end_date')) {
+            $query->whereDate('sale_date', '<=', $request->end_date);
+        }
+
+        $filteredSaleIds = (clone $query)->pluck('id');
+
+        $totalMarketSales = (float) (clone $query)->sum('grand_total');
+        $totalMarketCollected = (float) (clone $query)->sum('paid_amount');
+        $totalMarketDue = (float) (clone $query)->sum('due_amount');
+        $totalTradeOfferPcs = (float) \App\Models\DistributorSaleItem::whereIn('distributor_sale_id', $filteredSaleIds)->sum('trade_offer');
+        $totalSoldPcs = (float) \App\Models\DistributorSaleItem::whereIn('distributor_sale_id', $filteredSaleIds)->sum('qty');
+
+        $sales = $query->latest('sale_date')->latest('id')->paginate(20)->withQueryString();
+        $distributors = Distributor::where('status', 'active')->orderBy('name')->get();
+
+        return view('admin_panel.distributors.secondary_sales', compact(
+            'sales',
+            'distributors',
+            'totalMarketSales',
+            'totalMarketCollected',
+            'totalMarketDue',
+            'totalTradeOfferPcs',
+            'totalSoldPcs'
+        ));
     }
 
     /**
@@ -1527,16 +1553,16 @@ class DistributorAdminController extends Controller
         }])->where('status', 'active')->orderBy('name')->get();
         $accounts = Account::where('status', 1)->with('head')->orderBy('title')->get();
 
-        $tiers = DistributorCustomerTier::orderBy('id', 'asc')->get();
-
-        return view('admin_panel.distributors.customers', compact(
-            'customers',
-            'distributors',
-            'accounts',
-            'tiers',
-            'totalCustomers',
-            'totalMarketDue',
-            'customersWithDueCount'
+        $tiers = DistributorCustomerTier::orderBy('id', 'asc')->get();
+
+        return view('admin_panel.distributors.customers', compact(
+            'customers',
+            'distributors',
+            'accounts',
+            'tiers',
+            'totalCustomers',
+            'totalMarketDue',
+            'customersWithDueCount'
         ));
     }
 
@@ -1607,10 +1633,10 @@ class DistributorAdminController extends Controller
             'area'              => 'nullable|string|max:100',
             'address'           => 'nullable|string',
             'opening_balance'   => 'nullable|numeric|min:0',
-            'approved_discount' => 'nullable|numeric|min:0|max:100',
-            'tier_id'           => 'nullable|exists:distributor_customer_tiers,id',
-            'trade_offer_buy_qty' => 'nullable|numeric|min:0',
-            'trade_offer_free_qty'=> 'nullable|numeric|min:0',
+            'approved_discount' => 'nullable|numeric|min:0|max:100',
+            'tier_id'           => 'nullable|exists:distributor_customer_tiers,id',
+            'trade_offer_buy_qty' => 'nullable|numeric|min:0',
+            'trade_offer_free_qty'=> 'nullable|numeric|min:0',
         ]);
 
         $openingBalance = (float) ($request->opening_balance ?? 0);
@@ -1618,27 +1644,27 @@ class DistributorAdminController extends Controller
 
         DB::beginTransaction();
         try {
-            $tierId = $request->tier_id ?: null;
-            $tier = $tierId ? DistributorCustomerTier::find($tierId) : null;
-            $finalDiscount = $request->filled('approved_discount') ? (float)$request->approved_discount : ($tier ? (float)$tier->discount_percentage : 0);
-            $toBuy = $request->filled('trade_offer_buy_qty') ? (float)$request->trade_offer_buy_qty : ($tier ? (float)$tier->trade_offer_buy_qty : 0);
-            $toFree = $request->filled('trade_offer_free_qty') ? (float)$request->trade_offer_free_qty : ($tier ? (float)$tier->trade_offer_free_qty : 0);
-
-            $customer = DistributorCustomer::create([
-                'distributor_id'       => $request->distributor_id,
-                'booker_user_id'       => $request->booker_user_id ?: null,
-                'tier_id'              => $tierId,
-                'shop_name'            => $request->shop_name,
-                'owner_name'           => $request->owner_name,
-                'phone'                => $request->phone,
-                'area'                 => $request->area,
-                'address'              => $request->address,
-                'approved_discount'    => $finalDiscount,
-                'trade_offer_buy_qty'  => $toBuy,
-                'trade_offer_free_qty' => $toFree,
-                'opening_balance'      => $openingBalance,
-                'current_balance'      => $openingBalance,
-                'status'               => 'active',
+            $tierId = $request->tier_id ?: null;
+            $tier = $tierId ? DistributorCustomerTier::find($tierId) : null;
+            $finalDiscount = $request->filled('approved_discount') ? (float)$request->approved_discount : ($tier ? (float)$tier->discount_percentage : 0);
+            $toBuy = $request->filled('trade_offer_buy_qty') ? (float)$request->trade_offer_buy_qty : ($tier ? (float)$tier->trade_offer_buy_qty : 0);
+            $toFree = $request->filled('trade_offer_free_qty') ? (float)$request->trade_offer_free_qty : ($tier ? (float)$tier->trade_offer_free_qty : 0);
+
+            $customer = DistributorCustomer::create([
+                'distributor_id'       => $request->distributor_id,
+                'booker_user_id'       => $request->booker_user_id ?: null,
+                'tier_id'              => $tierId,
+                'shop_name'            => $request->shop_name,
+                'owner_name'           => $request->owner_name,
+                'phone'                => $request->phone,
+                'area'                 => $request->area,
+                'address'              => $request->address,
+                'approved_discount'    => $finalDiscount,
+                'trade_offer_buy_qty'  => $toBuy,
+                'trade_offer_free_qty' => $toFree,
+                'opening_balance'      => $openingBalance,
+                'current_balance'      => $openingBalance,
+                'status'               => 'active',
             ]);
 
             if ($openingBalance > 0) {
@@ -1678,32 +1704,32 @@ class DistributorAdminController extends Controller
             'phone'             => 'nullable|string|max:20',
             'area'              => 'nullable|string|max:100',
             'address'           => 'nullable|string',
-            'approved_discount' => 'nullable|numeric|min:0|max:100',
-            'tier_id'           => 'nullable|exists:distributor_customer_tiers,id',
-            'trade_offer_buy_qty' => 'nullable|numeric|min:0',
-            'trade_offer_free_qty'=> 'nullable|numeric|min:0',
-            'status'            => 'nullable|string|in:active,inactive',
+            'approved_discount' => 'nullable|numeric|min:0|max:100',
+            'tier_id'           => 'nullable|exists:distributor_customer_tiers,id',
+            'trade_offer_buy_qty' => 'nullable|numeric|min:0',
+            'trade_offer_free_qty'=> 'nullable|numeric|min:0',
+            'status'            => 'nullable|string|in:active,inactive',
         ]);
 
-        $tierId = $request->filled('tier_id') ? $request->tier_id : null;
-        $tier = $tierId ? DistributorCustomerTier::find($tierId) : null;
-        $approvedDiscount = $request->filled('approved_discount') ? (float)$request->approved_discount : ($tier ? (float)$tier->discount_percentage : 0);
-        $toBuy = $request->filled('trade_offer_buy_qty') ? (float)$request->trade_offer_buy_qty : ($tier ? (float)$tier->trade_offer_buy_qty : 0);
-        $toFree = $request->filled('trade_offer_free_qty') ? (float)$request->trade_offer_free_qty : ($tier ? (float)$tier->trade_offer_free_qty : 0);
-
-        $customer->update([
-            'distributor_id'       => $request->distributor_id,
-            'booker_user_id'       => $request->booker_user_id ?: null,
-            'tier_id'              => $tierId,
-            'shop_name'            => $request->shop_name,
-            'owner_name'           => $request->owner_name,
-            'phone'                => $request->phone,
-            'area'                 => $request->area,
-            'address'              => $request->address,
-            'approved_discount'    => $approvedDiscount,
-            'trade_offer_buy_qty'  => $toBuy,
-            'trade_offer_free_qty' => $toFree,
-            'status'               => $request->status ?? 'active',
+        $tierId = $request->filled('tier_id') ? $request->tier_id : null;
+        $tier = $tierId ? DistributorCustomerTier::find($tierId) : null;
+        $approvedDiscount = $request->filled('approved_discount') ? (float)$request->approved_discount : ($tier ? (float)$tier->discount_percentage : 0);
+        $toBuy = $request->filled('trade_offer_buy_qty') ? (float)$request->trade_offer_buy_qty : ($tier ? (float)$tier->trade_offer_buy_qty : 0);
+        $toFree = $request->filled('trade_offer_free_qty') ? (float)$request->trade_offer_free_qty : ($tier ? (float)$tier->trade_offer_free_qty : 0);
+
+        $customer->update([
+            'distributor_id'       => $request->distributor_id,
+            'booker_user_id'       => $request->booker_user_id ?: null,
+            'tier_id'              => $tierId,
+            'shop_name'            => $request->shop_name,
+            'owner_name'           => $request->owner_name,
+            'phone'                => $request->phone,
+            'area'                 => $request->area,
+            'address'              => $request->address,
+            'approved_discount'    => $approvedDiscount,
+            'trade_offer_buy_qty'  => $toBuy,
+            'trade_offer_free_qty' => $toFree,
+            'status'               => $request->status ?? 'active',
         ]);
 
         return back()->with('success', "Customer '{$customer->shop_name}' details updated successfully!");
@@ -1926,53 +1952,53 @@ class DistributorAdminController extends Controller
     /**
      * Record a new claim directly from Admin Panel on behalf of a distributor.
      */
-
-    /**
-     * AJAX endpoint: Calculate unclaimed retail discounts for a distributor & date range.
-     */
-    public function calculateDiscountForClaim(Request $request)
-    {
-        $request->validate([
-            'distributor_id' => 'required|exists:distributors,id',
-            'from_date'      => 'required|date',
-            'to_date'        => 'required|date|after_or_equal:from_date',
-        ]);
-
-        $sales = DistributorSale::where('distributor_id', $request->distributor_id)
-            ->whereBetween('sale_date', [$request->from_date, $request->to_date])
-            ->where('discount', '>', 0)
-            ->whereNull('claim_id')
-            ->with('customer:id,shop_name,owner_name,phone,approved_discount')
-            ->orderBy('sale_date', 'asc')
-            ->get();
-
-        $totalDiscount = (float) $sales->sum('discount');
-        $totalSubtotal = (float) $sales->sum('subtotal');
-
-        $salesList = $sales->map(function ($s) {
-            return [
-                'id'          => $s->id,
-                'invoice_no'  => $s->invoice_no,
-                'sale_date'   => $s->sale_date ? \Carbon\Carbon::parse($s->sale_date)->format('d M Y') : '-',
-                'shop_name'   => $s->customer->shop_name ?? 'Retail Shop',
-                'owner_name'  => $s->customer->owner_name ?? '',
-                'phone'       => $s->customer->phone ?? '',
-                'approved_pct'=> (float)($s->customer->approved_discount ?? 0),
-                'subtotal'    => (float) $s->subtotal,
-                'discount'    => (float) $s->discount,
-                'grand_total' => (float) $s->grand_total,
-            ];
-        });
-
-        return response()->json([
-            'status'         => true,
-            'count'          => $sales->count(),
-            'total_discount' => $totalDiscount,
-            'total_subtotal' => $totalSubtotal,
-            'sales'          => $salesList,
-        ]);
-    }
-
+
+    /**
+     * AJAX endpoint: Calculate unclaimed retail discounts for a distributor & date range.
+     */
+    public function calculateDiscountForClaim(Request $request)
+    {
+        $request->validate([
+            'distributor_id' => 'required|exists:distributors,id',
+            'from_date'      => 'required|date',
+            'to_date'        => 'required|date|after_or_equal:from_date',
+        ]);
+
+        $sales = DistributorSale::where('distributor_id', $request->distributor_id)
+            ->whereBetween('sale_date', [$request->from_date, $request->to_date])
+            ->where('discount', '>', 0)
+            ->whereNull('claim_id')
+            ->with('customer:id,shop_name,owner_name,phone,approved_discount')
+            ->orderBy('sale_date', 'asc')
+            ->get();
+
+        $totalDiscount = (float) $sales->sum('discount');
+        $totalSubtotal = (float) $sales->sum('subtotal');
+
+        $salesList = $sales->map(function ($s) {
+            return [
+                'id'          => $s->id,
+                'invoice_no'  => $s->invoice_no,
+                'sale_date'   => $s->sale_date ? \Carbon\Carbon::parse($s->sale_date)->format('d M Y') : '-',
+                'shop_name'   => $s->customer->shop_name ?? 'Retail Shop',
+                'owner_name'  => $s->customer->owner_name ?? '',
+                'phone'       => $s->customer->phone ?? '',
+                'approved_pct'=> (float)($s->customer->approved_discount ?? 0),
+                'subtotal'    => (float) $s->subtotal,
+                'discount'    => (float) $s->discount,
+                'grand_total' => (float) $s->grand_total,
+            ];
+        });
+
+        return response()->json([
+            'status'         => true,
+            'count'          => $sales->count(),
+            'total_discount' => $totalDiscount,
+            'total_subtotal' => $totalSubtotal,
+            'sales'          => $salesList,
+        ]);
+    }
+
     public function storeClaim(Request $request)
     {
         $request->validate([
@@ -2222,58 +2248,58 @@ class DistributorAdminController extends Controller
 
         return back()->with('success', "Claim deleted successfully.");
     }
-
-    /**
-     * Store new Customer Tier with discount % & trade offer scheme
-     */
-    public function storeCustomerTier(Request $request)
-    {
-        $request->validate([
-            'name'                => 'required|string|max:100',
-            'discount_percentage' => 'required|numeric|min:0|max:100',
-            'trade_offer_buy_qty' => 'nullable|numeric|min:0',
-            'trade_offer_free_qty'=> 'nullable|numeric|min:0',
-            'description'         => 'nullable|string|max:255',
-        ]);
-
-        DistributorCustomerTier::create([
-            'name'                => $request->name,
-            'discount_percentage' => (float)$request->discount_percentage,
-            'trade_offer_buy_qty' => (float)($request->trade_offer_buy_qty ?? 0),
-            'trade_offer_free_qty'=> (float)($request->trade_offer_free_qty ?? 0),
-            'description'         => $request->description,
-            'status'              => 'active',
-        ]);
-
-        return back()->with('success', "Customer Tier '{$request->name}' created successfully with assigned discount & trade offer policy!");
-    }
-
-    /**
-     * Update Customer Tier policy
-     */
-    public function updateCustomerTier(Request $request, $id)
-    {
-        $tier = DistributorCustomerTier::findOrFail($id);
-
-        $request->validate([
-            'name'                => 'required|string|max:100',
-            'discount_percentage' => 'required|numeric|min:0|max:100',
-            'trade_offer_buy_qty' => 'nullable|numeric|min:0',
-            'trade_offer_free_qty'=> 'nullable|numeric|min:0',
-            'description'         => 'nullable|string|max:255',
-            'status'              => 'nullable|in:active,inactive',
-        ]);
-
-        $tier->update([
-            'name'                => $request->name,
-            'discount_percentage' => (float)$request->discount_percentage,
-            'trade_offer_buy_qty' => (float)($request->trade_offer_buy_qty ?? 0),
-            'trade_offer_free_qty'=> (float)($request->trade_offer_free_qty ?? 0),
-            'description'         => $request->description,
-            'status'              => $request->status ?? 'active',
-        ]);
-
-        return back()->with('success', "Customer Tier '{$tier->name}' policy updated successfully!");
-    }
-
-}
+
+    /**
+     * Store new Customer Tier with discount % & trade offer scheme
+     */
+    public function storeCustomerTier(Request $request)
+    {
+        $request->validate([
+            'name'                => 'required|string|max:100',
+            'discount_percentage' => 'required|numeric|min:0|max:100',
+            'trade_offer_buy_qty' => 'nullable|numeric|min:0',
+            'trade_offer_free_qty'=> 'nullable|numeric|min:0',
+            'description'         => 'nullable|string|max:255',
+        ]);
+
+        DistributorCustomerTier::create([
+            'name'                => $request->name,
+            'discount_percentage' => (float)$request->discount_percentage,
+            'trade_offer_buy_qty' => (float)($request->trade_offer_buy_qty ?? 0),
+            'trade_offer_free_qty'=> (float)($request->trade_offer_free_qty ?? 0),
+            'description'         => $request->description,
+            'status'              => 'active',
+        ]);
+
+        return back()->with('success', "Customer Tier '{$request->name}' created successfully with assigned discount & trade offer policy!");
+    }
+
+    /**
+     * Update Customer Tier policy
+     */
+    public function updateCustomerTier(Request $request, $id)
+    {
+        $tier = DistributorCustomerTier::findOrFail($id);
+
+        $request->validate([
+            'name'                => 'required|string|max:100',
+            'discount_percentage' => 'required|numeric|min:0|max:100',
+            'trade_offer_buy_qty' => 'nullable|numeric|min:0',
+            'trade_offer_free_qty'=> 'nullable|numeric|min:0',
+            'description'         => 'nullable|string|max:255',
+            'status'              => 'nullable|in:active,inactive',
+        ]);
+
+        $tier->update([
+            'name'                => $request->name,
+            'discount_percentage' => (float)$request->discount_percentage,
+            'trade_offer_buy_qty' => (float)($request->trade_offer_buy_qty ?? 0),
+            'trade_offer_free_qty'=> (float)($request->trade_offer_free_qty ?? 0),
+            'description'         => $request->description,
+            'status'              => $request->status ?? 'active',
+        ]);
+
+        return back()->with('success', "Customer Tier '{$tier->name}' policy updated successfully!");
+    }
+
+}

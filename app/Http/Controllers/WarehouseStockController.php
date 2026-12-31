@@ -12,6 +12,7 @@ class WarehouseStockController extends Controller
 {
     public function index(Request $request)
     {
+        $isAllBranches = is_all_branches();
         $branchId  = active_branch_id();
         $type      = $request->stock_type ?? 'all';
         $startDate = $request->start_date;
@@ -21,18 +22,22 @@ class WarehouseStockController extends Controller
         /* ======================================================
        1️⃣ PRODUCTS
     ====================================================== */
-        $products = Product::with('unit', 'brand')->get();
+        $products = Product::with('unit', 'brand', 'variants')->get();
+        $variantsById = $products->pluck('variants')->flatten()->keyBy('id');
 
         // Helper to convert stocks rows into KG / PC units
-        $calcStockTotal = function($rows, $isKg) {
+        $calcStockTotal = function($rows, $isKg) use ($variantsById) {
             $total = 0;
             foreach ($rows as $st) {
                 $qty = (float)$st->qty;
                 if ($isKg) {
                     if (!empty($st->variant_id)) {
-                        $variant = \App\Models\ProductVariant::find($st->variant_id);
+                        $variant = $variantsById->get($st->variant_id) ?? \App\Models\ProductVariant::find($st->variant_id);
                         if ($variant && floatval($variant->size_value) > 0) {
-                            $factor = ($variant->size_unit === 'kg') ? floatval($variant->size_value) : (floatval($variant->size_value) / 1000);
+                            $su = strtolower(trim($variant->size_unit ?? ''));
+                            $factor = in_array($su, ['g', 'gm', 'gram', 'grams'], true)
+                                ? (floatval($variant->size_value) / 1000)
+                                : floatval($variant->size_value);
                             $total += ($qty * $factor);
                         } else {
                             $total += $qty;
@@ -49,17 +54,25 @@ class WarehouseStockController extends Controller
         };
 
         /* ======================================================
-       2️⃣ SHOP STOCK — from stocks table (where warehouse_id is null)
+       2️⃣ SHOP STOCK — from stocks table (where warehouse_id is null or 0)
     ====================================================== */
         $shopStocksQuery = DB::table('stocks')
-            ->where('branch_id', $branchId)
-            ->whereNull('warehouse_id');
+            ->where(function ($q) {
+                $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0);
+            });
+        if (!$isAllBranches) {
+            $shopStocksQuery->where('branch_id', $branchId);
+        }
 
         $shopStockRowsByProduct = $shopStocksQuery->get()->groupBy('product_id');
 
         $warehouses = Warehouse::all()->keyBy('id');
-        $currentBranch = \App\Models\Branch::find($branchId);
-        $currentBranchName = $currentBranch ? $currentBranch->name : 'Shop';
+        if ($isAllBranches) {
+            $currentBranchName = 'All Branches';
+        } else {
+            $currentBranch = \App\Models\Branch::find($branchId);
+            $currentBranchName = $currentBranch ? $currentBranch->name : 'Shop';
+        }
 
         /* ======================================================
        3️⃣ WAREHOUSE STOCK
@@ -68,8 +81,10 @@ class WarehouseStockController extends Controller
         $warehouseByProduct    = [];
 
         // A. From warehouse_stocks table
-        $warehouseQuery = WarehouseStock::with('warehouse')
-            ->where('branch_id', $branchId);
+        $warehouseQuery = WarehouseStock::with('warehouse');
+        if (!$isAllBranches) {
+            $warehouseQuery->where('branch_id', $branchId);
+        }
 
         if ($warehouseFilter) {
             $warehouseQuery->where('warehouse_id', $warehouseFilter);
@@ -81,15 +96,18 @@ class WarehouseStockController extends Controller
             $pid = $ws->product_id;
             $qty = (float) $ws->quantity;
             $warehouseQtyByProduct[$pid] = ($warehouseQtyByProduct[$pid] ?? 0) + $qty;
-            if ($qty > 0 && !isset($warehouseByProduct[$pid])) {
+            if ($qty != 0 && !isset($warehouseByProduct[$pid])) {
                 $warehouseByProduct[$pid] = $ws->warehouse;
             }
         }
 
-        // B. From stocks table (where warehouse_id is not null)
+        // B. From stocks table (where warehouse_id > 0)
         $stocksWhQuery = DB::table('stocks')
-            ->where('branch_id', $branchId)
-            ->whereNotNull('warehouse_id');
+            ->whereNotNull('warehouse_id')
+            ->where('warehouse_id', '>', 0);
+        if (!$isAllBranches) {
+            $stocksWhQuery->where('branch_id', $branchId);
+        }
 
         if ($warehouseFilter) {
             $stocksWhQuery->where('warehouse_id', $warehouseFilter);
@@ -99,7 +117,7 @@ class WarehouseStockController extends Controller
 
         foreach ($stocksWhRowsByProduct as $pid => $whRows) {
             foreach ($whRows as $sw) {
-                if ($sw->qty > 0 && !isset($warehouseByProduct[$pid])) {
+                if ($sw->qty != 0 && !isset($warehouseByProduct[$pid])) {
                     $warehouseByProduct[$pid] = $warehouses->get($sw->warehouse_id);
                 }
             }
@@ -128,7 +146,7 @@ class WarehouseStockController extends Controller
             $productWhStocksRows = $stocksWhRowsByProduct->get($pid) ?? collect();
             $whFromStocks = $calcStockTotal($productWhStocksRows, $isKg);
             $whFromTable  = (float)($warehouseQtyByProduct[$pid] ?? 0);
-            if ($isKg && $whFromTable > 0) {
+            if ($isKg && $whFromTable != 0) {
                 $whFromTable = $whFromTable / 1000;
             }
             $warehouseQty = round($whFromStocks + $whFromTable, 3);
@@ -149,11 +167,11 @@ class WarehouseStockController extends Controller
             $row->total_stock     = $shopQty + $warehouseQty;
             $row->quantity        = $warehouseQty;
 
-            if ($warehouseQty > 0 && $shopQty > 0) {
+            if ($warehouseQty != 0 && $shopQty != 0) {
                 $row->remarks = 'Shop & Warehouse';
-            } elseif ($warehouseQty > 0 && $shopQty == 0) {
+            } elseif ($warehouseQty != 0 && $shopQty == 0) {
                 $row->remarks = 'Warehouse Only';
-            } elseif ($shopQty > 0 && $warehouseQty == 0) {
+            } elseif ($shopQty != 0 && $warehouseQty == 0) {
                 $row->remarks = 'Shop Only';
             } else {
                 $row->remarks = '—';
@@ -180,11 +198,39 @@ class WarehouseStockController extends Controller
     {
         $request->validate([
             'warehouse_id' => 'required',
-            'product_id' => 'required',
-            'quantity' => 'required|integer|min:0'
+            'product_id'   => 'required',
+            'quantity'     => 'required|numeric|min:0'
         ]);
 
-        WarehouseStock::create($request->all());
+        $product = Product::find($request->product_id);
+        $isKg = $product && strtolower($product->unit_type ?? '') === 'kg';
+        $storedQty = $isKg ? round((float)$request->quantity * 1000) : (float)$request->quantity;
+        $branchId = active_branch_id();
+        $variantId = $request->variant_id ?: null;
+
+        $existing = WarehouseStock::where('branch_id', $branchId)
+            ->where('warehouse_id', $request->warehouse_id)
+            ->where('product_id', $request->product_id)
+            ->when($variantId, fn($q) => $q->where('variant_id', $variantId), fn($q) => $q->whereNull('variant_id'))
+            ->first();
+
+        if ($existing) {
+            $existing->quantity += $storedQty;
+            if ($request->filled('price')) $existing->price = $request->price;
+            if ($request->filled('remarks')) $existing->remarks = $request->remarks;
+            $existing->save();
+        } else {
+            WarehouseStock::create([
+                'branch_id'    => $branchId,
+                'warehouse_id' => $request->warehouse_id,
+                'product_id'   => $request->product_id,
+                'variant_id'   => $variantId,
+                'quantity'     => $storedQty,
+                'price'        => $request->price ?? 0,
+                'remarks'      => $request->remarks,
+            ]);
+        }
+
         return redirect()->route('warehouse_stocks.index')->with('success', 'Stock added successfully.');
     }
 
@@ -199,11 +245,22 @@ class WarehouseStockController extends Controller
     {
         $request->validate([
             'warehouse_id' => 'required',
-            'product_id' => 'required',
-            'quantity' => 'required|integer|min:0'
+            'product_id'   => 'required',
+            'quantity'     => 'required|numeric|min:0'
         ]);
 
-        $warehouseStock->update($request->all());
+        $product = Product::find($request->product_id);
+        $isKg = $product && strtolower($product->unit_type ?? '') === 'kg';
+        $storedQty = $isKg ? round((float)$request->quantity * 1000) : (float)$request->quantity;
+
+        $warehouseStock->update([
+            'warehouse_id' => $request->warehouse_id,
+            'product_id'   => $request->product_id,
+            'variant_id'   => $request->variant_id ?: $warehouseStock->variant_id,
+            'quantity'     => $storedQty,
+            'price'        => $request->price ?? $warehouseStock->price,
+            'remarks'      => $request->remarks ?? $warehouseStock->remarks,
+        ]);
         return redirect()->route('warehouse_stocks.index')->with('success', 'Stock updated successfully.');
     }
 

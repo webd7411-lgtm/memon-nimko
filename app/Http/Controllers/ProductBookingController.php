@@ -110,8 +110,9 @@ class ProductBookingController extends Controller
         DB::beginTransaction();
 
         try {
-            $product_ids     = $request->product_id;
-            $product_names   = $request->product_id;
+            $product_ids     = $request->product_id ?? [];
+            $variant_ids     = $request->variant_id ?? [];
+            $product_names   = $request->product_id ?? [];
             $product_codes   = $request->item_code;
             $brands          = $request->uom;
             $units           = $request->unit;
@@ -121,15 +122,16 @@ class ProductBookingController extends Controller
             $totals          = $request->total;
             $colors          = $request->color;
 
-            $combined_products   = [];
-            $combined_codes      = [];
-            $combined_brands     = [];
-            $combined_units      = [];
-            $combined_prices     = [];
-            $combined_discounts  = [];
-            $combined_qtys       = [];
-            $combined_totals     = [];
-            $combined_colors     = [];
+            $combined_products    = [];
+            $combined_variant_ids = [];
+            $combined_codes       = [];
+            $combined_brands      = [];
+            $combined_units       = [];
+            $combined_prices      = [];
+            $combined_discounts   = [];
+            $combined_qtys        = [];
+            $combined_totals      = [];
+            $combined_colors      = [];
 
             $total_items = 0;
 
@@ -141,14 +143,15 @@ class ProductBookingController extends Controller
                     continue;
                 }
 
-                $combined_products[]   = $product_names[$index] ?? '';
-                $combined_codes[]      = $product_codes[$index] ?? '';
-                $combined_brands[]     = $brands[$index] ?? '';
-                $combined_units[]      = $units[$index] ?? '';
-                $combined_prices[]     = $prices[$index] ?? 0;
-                $combined_discounts[]  = $discounts[$index] ?? 0;
-                $combined_qtys[]       = $quantities[$index] ?? 0;
-                $combined_totals[]     = $totals[$index] ?? 0;
+                $combined_products[]    = $product_names[$index] ?? '';
+                $combined_variant_ids[] = $variant_ids[$index] ?? '';
+                $combined_codes[]       = $product_codes[$index] ?? '';
+                $combined_brands[]      = $brands[$index] ?? '';
+                $combined_units[]       = $units[$index] ?? '';
+                $combined_prices[]      = $prices[$index] ?? 0;
+                $combined_discounts[]   = $discounts[$index] ?? 0;
+                $combined_qtys[]        = $quantities[$index] ?? 0;
+                $combined_totals[]      = $totals[$index] ?? 0;
 
                 $combined_colors[] = $colors[$index] ?? '';
 
@@ -156,9 +159,15 @@ class ProductBookingController extends Controller
             }
 
             $booking = new ProductBooking();
+            if (\Illuminate\Support\Facades\Schema::hasColumn('product_bookings', 'branch_id')) {
+                $booking->branch_id = active_branch_id();
+            }
             $booking->customer            = $request->customer;
             $booking->reference           = $request->reference;
             $booking->product             = implode(',', $combined_products);
+            if (\Illuminate\Support\Facades\Schema::hasColumn('product_bookings', 'variant_id')) {
+                $booking->variant_id = implode(',', $combined_variant_ids);
+            }
             $booking->product_code        = implode(',', $combined_codes);
             $booking->brand               = implode(',', $combined_brands);
             $booking->unit                = implode(',', $combined_units);
@@ -190,8 +199,43 @@ class ProductBookingController extends Controller
 
     public function destroy($id)
     {
-        $booking = ProductBooking::findOrFail($id);
-        $booking->delete();
+        DB::transaction(function () use ($id) {
+            $booking = ProductBooking::findOrFail($id);
+
+            // If booking was already converted to a sale (sale_date set), reverse deducted stock
+            if (!empty($booking->sale_date) && !empty($booking->product)) {
+                $bBranchId = $booking->branch_id ?? active_branch_id();
+                $pids = explode(',', $booking->product);
+                $vids = explode(',', $booking->variant_id ?? '');
+                $qtys = explode(',', $booking->qty ?? '');
+
+                foreach ($pids as $idx => $pid) {
+                    $pid = trim($pid);
+                    $qty = (float) ($qtys[$idx] ?? 0);
+                    if (!$pid || !is_numeric($pid) || $qty == 0) continue;
+
+                    $prod = \App\Models\Product::find($pid);
+                    $isKg = $prod && strtolower($prod->unit_type ?? '') === 'kg';
+                    $vId = !empty(trim($vids[$idx] ?? '')) ? trim($vids[$idx]) : null;
+                    $restoreQty = ($isKg && empty($vId)) ? ($qty * 1000) : $qty;
+
+                    $stQ = \App\Models\Stock::where('product_id', $pid)
+                        ->where('branch_id', $bBranchId)
+                        ->where(function ($q) { $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0); });
+                    if ($vId) {
+                        $stQ->where('variant_id', $vId);
+                    } else {
+                        $stQ->where(function ($q) { $q->whereNull('variant_id')->orWhere('variant_id', 0); });
+                    }
+                    if ($st = $stQ->first()) {
+                        $st->qty += $restoreQty;
+                        $st->save();
+                    }
+                }
+            }
+
+            $booking->delete();
+        });
 
         return redirect()->back()->with('success', 'Booking deleted successfully.');
     }

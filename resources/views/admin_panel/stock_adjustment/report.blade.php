@@ -368,7 +368,8 @@
                                 } elseif ($isRm) {
                                     $qtyFmt = (floor($qty) == $qty ? number_format($qty, 0) : number_format($qty, 2)) . ' ' . $row->unit;
                                     $stockQty = (float)$row->qty_stock;
-                                    $sFmt = (floor($stockQty) == $stockQty ? number_format($stockQty, 0) : number_format($stockQty, 2)) . ' ' . $row->unit;
+                                    $rmCUnit = $row->consumption_unit ?? $row->unit;
+                                    $sFmt = (floor($stockQty) == $stockQty ? number_format($stockQty, 0) : number_format($stockQty, 2)) . ' ' . $rmCUnit;
                                 } else {
                                     $qtyFmt = (floor($qty) == $qty ? number_format($qty, 0) : number_format($qty, 2)) . ' ' . $row->unit;
                                     $sFmt = number_format($row->qty_stock, 0) . ' ' . $row->unit;
@@ -420,17 +421,22 @@
                 <div class="sak-cards">
                     @foreach($rows as $i => $row)
                     @php
-                        $isKg = $row->unit_type === 'kg';
+                        $isRm = !empty($row->raw_material_id);
+                        $isKg = !$isRm && $row->unit_type === 'kg';
                         $qty = (float)$row->qty;
                         if ($isKg) {
                             $kg = floor($qty); $gm = round(($qty - $kg) * 1000);
                             $qtyFmt = ($kg > 0 ? $kg.'kg ' : '') . ($gm > 0 ? $gm.'g' : ($kg > 0 ? '' : '0g'));
+                            $sFmt = number_format($row->qty_stock, 0) . 'g';
+                        } elseif ($isRm) {
+                            $qtyFmt = (floor($qty) == $qty ? number_format($qty, 0) : number_format($qty, 2)) . ' ' . $row->unit;
+                            $stockQty = (float)$row->qty_stock;
+                            $rmCUnit = $row->consumption_unit ?? $row->unit;
+                            $sFmt = (floor($stockQty) == $stockQty ? number_format($stockQty, 0) : number_format($stockQty, 2)) . ' ' . $rmCUnit;
                         } else {
-                            $qtyFmt = number_format($qty, 0) . ' ' . $row->unit;
+                            $qtyFmt = (floor($qty) == $qty ? number_format($qty, 0) : number_format($qty, 2)) . ' ' . $row->unit;
+                            $sFmt = number_format($row->qty_stock, 0) . ' ' . $row->unit;
                         }
-                        $sFmt = $isKg
-                            ? number_format($row->qty_stock, 0) . 'g'
-                            : number_format($row->qty_stock, 0) . ' ' . $row->unit;
                     @endphp
                     <div class="sak-card">
                         <div class="sak-head">

@@ -2123,7 +2123,7 @@ class SaleController extends Controller
                             foreach ($combined_product_ids as $idx => $pId) {
                                 $lineQty = isset($combined_qtys[$idx]) ? floatval($combined_qtys[$idx]) : 0;
                                 $lineTo = isset($combined_trade_offers[$idx]) ? floatval($combined_trade_offers[$idx]) : 0;
-                                $lineTotalQty = $lineQty + ($lineQty > 0 ? $lineTo : -$lineTo);
+                                $lineTotalQty = $lineQty >= 0 ? ($lineQty + $lineTo) : ($lineQty - $lineTo);
                                 $linePrice = isset($combined_prices[$idx]) ? floatval($combined_prices[$idx]) : 0;
                                 $lineVarId = !empty($combined_variant_ids[$idx]) ? $combined_variant_ids[$idx] : null;
 
@@ -2135,10 +2135,13 @@ class SaleController extends Controller
                                     'variant_id'     => $lineVarId,
                                 ], ['qty' => 0, 'avg_price' => $linePrice]);
 
-                                $distStock->qty = max(0, (float)$distStock->qty + $lineTotalQty);
-                                if ($linePrice > 0) {
-                                    $distStock->avg_price = $linePrice;
+                                $oldDistQty = (float) $distStock->qty;
+                                $oldDistAvg = (float) ($distStock->avg_price ?? 0);
+                                $newDistQty = max(0, $oldDistQty + $lineTotalQty);
+                                if ($lineTotalQty > 0 && $linePrice > 0 && $newDistQty > 0) {
+                                    $distStock->avg_price = round((($oldDistQty * $oldDistAvg) + ($lineQty * $linePrice)) / $newDistQty, 4);
                                 }
+                                $distStock->qty = $newDistQty;
                                 $distStock->save();
                             }
                         }
@@ -3218,60 +3221,67 @@ class SaleController extends Controller
 
                 $itemCondition = isset($conditions[$i]) ? trim($conditions[$i]) : 'restockable';
 
-                if ($foundProduct && $itemCondition !== 'damaged') {
-                    // Update stock: find stock row for product in same branch/warehouse
-                    $saleBranchId = $targetBranchId;
-                    $stockQuery = \App\Models\Stock::where('product_id', $foundProduct->id)
-                                                    ->where('branch_id', $saleBranchId);
-
-                    if (!empty($targetWarehouseId)) {
-                        $stockQuery->where('warehouse_id', $targetWarehouseId);
-                    } else {
-                        $stockQuery->whereNull('warehouse_id');
-                    }
-
+                if ($foundProduct) {
                     $isKg = strtolower($foundProduct->unit_type ?? '') === 'kg';
                     $totalPhysicalReturn = $qty + $toQty;
-                    $returnQtyInDb = $totalPhysicalReturn;
                     $dbVariantId = !empty($vId) ? $vId : null;
 
+                    if (!$isKg && empty($dbVariantId) && $foundProduct->variants && $foundProduct->variants->count() > 0) {
+                        $defV = $foundProduct->variants->firstWhere('is_default', 1) ?? $foundProduct->variants->first();
+                        if ($defV) $dbVariantId = $defV->id;
+                    }
+
+                    // Always deduct returned goods from distributor custody stock (including damaged returns)
                     $returnedDistributorItems[] = [
                         'product_id' => $foundProduct->id,
-                        'variant_id' => !empty($vId) ? $vId : null,
+                        'variant_id' => $dbVariantId,
                         'qty'        => $totalPhysicalReturn,
                     ];
 
-                    if ($isKg && empty($dbVariantId)) {
-                        $returnQtyInDb = $totalPhysicalReturn * 1000;
-                    }
+                    if ($itemCondition !== 'damaged') {
+                        // Update stock: find stock row for product in same branch/warehouse
+                        $saleBranchId = $targetBranchId;
+                        $stockQuery = \App\Models\Stock::where('product_id', $foundProduct->id)
+                                                        ->where('branch_id', $saleBranchId);
 
-                    if ($dbVariantId) {
-                        $stockQuery->where('variant_id', $dbVariantId);
-                    } else {
-                        $stockQuery->whereNull('variant_id');
-                    }
+                        if (!empty($targetWarehouseId)) {
+                            $stockQuery->where('warehouse_id', $targetWarehouseId);
+                        } else {
+                            $stockQuery->where(function ($q) { $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0); });
+                        }
 
-                    $stock = $stockQuery->first();
-                    if ($stock) {
-                        $stock->qty = $stock->qty + $returnQtyInDb;
-                        $stock->save();
-                    } else {
-                        // Create if not exists (defensive)
-                        \App\Models\Stock::create([
-                            'product_id'   => $foundProduct->id,
-                            'variant_id'   => $dbVariantId,
-                            'branch_id'    => $targetBranchId,
-                            'warehouse_id' => $targetWarehouseId,
-                            'qty'          => $returnQtyInDb
-                        ]);
-                    }
+                        $returnQtyInDb = $totalPhysicalReturn;
+                        if ($isKg && empty($dbVariantId)) {
+                            $returnQtyInDb = $totalPhysicalReturn * 1000;
+                        }
 
-                    // Also sync back to variants table display column if applicable
-                    if (!empty($vId) && !$isKg) {
-                        $vModel = \App\Models\ProductVariant::find($vId);
-                        if ($vModel) {
-                            $vModel->stock_qty += $qty;
-                            $vModel->save();
+                        if ($dbVariantId) {
+                            $stockQuery->where('variant_id', $dbVariantId);
+                        } else {
+                            $stockQuery->where(function ($q) { $q->whereNull('variant_id')->orWhere('variant_id', 0); });
+                        }
+
+                        $stock = $stockQuery->first();
+                        if ($stock) {
+                            $stock->qty = $stock->qty + $returnQtyInDb;
+                            $stock->save();
+                        } else {
+                            \App\Models\Stock::create([
+                                'product_id'   => $foundProduct->id,
+                                'variant_id'   => $dbVariantId,
+                                'branch_id'    => $targetBranchId,
+                                'warehouse_id' => $targetWarehouseId,
+                                'qty'          => $returnQtyInDb
+                            ]);
+                        }
+
+                        // Sync back to variants table display column (including trade offer & KG variants)
+                        if (!empty($dbVariantId)) {
+                            $vModel = \App\Models\ProductVariant::find($dbVariantId);
+                            if ($vModel) {
+                                $vModel->stock_qty += $totalPhysicalReturn;
+                                $vModel->save();
+                            }
                         }
                     }
                 }
@@ -4251,11 +4261,12 @@ class SaleController extends Controller
             // --- Get old sale to update stock differences ---
             $sale = Sale::findOrFail($id);
             $saleBranchId = $sale->branch_id ?? active_branch_id();
-            $old_quantities = explode(',', $sale->qty);
+            $old_quantities = explode(',', $sale->qty ?? '');
+            $old_trade_offers = explode(',', $sale->trade_offer ?? '');
             $old_variant_ids = explode(',', $sale->variant_id ?? '');
-            $old_product_ids = explode(',', $sale->product);
+            $old_product_ids = explode(',', $sale->product ?? '');
 
-            // Create a map of existing items for easy diff: key = pid_vid
+            // Create a map of existing items for easy diff: key = pid_vid (including trade_offer physical units)
             $oldMap = [];
             $distStockDiffs = [];
             foreach ($old_product_ids as $idx => $pid) {
@@ -4272,17 +4283,22 @@ class SaleController extends Controller
                     }
                 }
 
+                $oQty = floatval($old_quantities[$idx] ?? 0);
+                $oTo  = floatval($old_trade_offers[$idx] ?? 0);
+                $oPhys = $oQty >= 0 ? ($oQty + $oTo) : ($oQty - $oTo);
+
                 $key = $pid . '_' . ($vid ?: '0');
-                $oldMap[$key] = ($oldMap[$key] ?? 0) + floatval($old_quantities[$idx] ?? 0);
+                $oldMap[$key] = ($oldMap[$key] ?? 0) + $oPhys;
             }
 
             foreach ($product_ids as $index => $product_id) {
                 $product_id = trim($product_id);
                 $vId   = trim($variant_ids[$index] ?? '');
                 $qty   = isset($quantities[$index]) ? floatval($quantities[$index]) : 0;
+                $toQty = isset($trade_offers[$index]) ? floatval($trade_offers[$index]) : 0;
                 $price = isset($prices[$index]) ? floatval($prices[$index]) : 0;
 
-                if (!$product_id || $qty <= 0 || $price <= 0) continue;
+                if (!$product_id || ($qty == 0 && $toQty <= 0) || ($qty > 0 && $price <= 0)) continue;
 
                 $prodModel = \App\Models\Product::with('variants')->find($product_id);
                 $isGram = $prodModel && strtolower($prodModel->unit_type ?? '') === 'kg';
@@ -4301,17 +4317,17 @@ class SaleController extends Controller
                 $combined_units[]       = $units[$index] ?? '';
                 $combined_prices[]      = $prices[$index];
                 $combined_discounts[]   = $discounts[$index] ?? 0;
-                $toQty = isset($trade_offers[$index]) ? floatval($trade_offers[$index]) : 0;
                 $combined_trade_offers[] = $toQty;
                 $combined_qtys[]        = $qty;
                 $combined_totals[]      = $totals[$index] ?? 0;
                 $combined_colors[]      = $colors[$index] ?? '';
 
-                $total_items += $qty;
+                $newPhys = $qty >= 0 ? ($qty + $toQty) : ($qty - $toQty);
+                $total_items += $newPhys;
 
-                // --- Update stock ---
+                // --- Update stock (including trade offer diff) ---
                 $old_qty = $oldMap[$key] ?? 0;
-                $qty_diff = $qty - $old_qty;
+                $qty_diff = $newPhys - $old_qty;
                 $distStockDiffs[] = ['product_id' => $product_id, 'variant_id' => $vId ?: null, 'diff' => $qty_diff, 'price' => $prices[$index] ?? 0];
                 
                 // Clear from map so we know it's handled
@@ -4322,6 +4338,14 @@ class SaleController extends Controller
 
                 if ($isGram && empty($dbVariantId)) {
                     $deductQtyDiff = $qty_diff * 1000;
+                }
+
+                if ($dbVariantId && $qty_diff != 0) {
+                    $vModel = \App\Models\ProductVariant::find($dbVariantId);
+                    if ($vModel) {
+                        $vModel->stock_qty -= $qty_diff;
+                        $vModel->save();
+                    }
                 }
 
                 $stockQuery = \App\Models\Stock::where('product_id', $product_id)

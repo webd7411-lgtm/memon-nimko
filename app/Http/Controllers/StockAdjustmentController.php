@@ -118,22 +118,22 @@ class StockAdjustmentController extends Controller
                      'notes'         => $request->item_note[$idx] ?? null,
                  ]);
  
-                  // Apply stock adjustment
-                  $stockQuery = Stock::where('product_id', $productId)
-                      ->where('branch_id', active_branch_id());
-                  if ($request->warehouse_id) {
-                      $stockQuery->where('warehouse_id', $request->warehouse_id);
-                  } else {
-                      $stockQuery->whereNull('warehouse_id');
-                  }
- 
+                 // Apply stock adjustment
+                 $stockQuery = Stock::where('product_id', $productId)
+                     ->where('branch_id', active_branch_id());
+                 if ($request->warehouse_id) {
+                     $stockQuery->where('warehouse_id', $request->warehouse_id);
+                 } else {
+                     $stockQuery->where(function ($q) { $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0); });
+                 }
+
                  if ($dbVariantId) {
                      $stockQuery->where('variant_id', $dbVariantId);
                  } else {
-                     $stockQuery->whereNull('variant_id');
+                     $stockQuery->where(function ($q) { $q->whereNull('variant_id')->orWhere('variant_id', 0); });
                  }
                  $stock = $stockQuery->first();
- 
+
                  if ($stock) {
                      if ($request->type === 'increase') {
                          $stock->qty += $qtyStock;
@@ -141,14 +141,14 @@ class StockAdjustmentController extends Controller
                          $stock->qty -= $qtyStock;
                      }
                      $stock->save();
-                 } elseif ($request->type === 'increase') {
-Stock::create([
-                           'branch_id'    => active_branch_id(),
-                           'warehouse_id' => $request->warehouse_id ?: null,
-                           'product_id'   => $productId,
-                           'variant_id'   => $dbVariantId,
-                           'qty'          => $qtyStock,
-                       ]);
+                 } else {
+                     Stock::create([
+                         'branch_id'    => active_branch_id(),
+                         'warehouse_id' => $request->warehouse_id ?: null,
+                         'product_id'   => $productId,
+                         'variant_id'   => $dbVariantId,
+                         'qty'          => $request->type === 'increase' ? $qtyStock : -$qtyStock,
+                     ]);
                  }
             }
 
@@ -179,6 +179,10 @@ Stock::create([
                     $unitPrice = 0;
                     if ($v && floatval($v->cost_price) > 0) {
                         $unitPrice = floatval($v->cost_price);
+                    } elseif ($v && floatval($v->wholesale_price) > 0) {
+                        $unitPrice = floatval($v->wholesale_price);
+                    } elseif ($p && floatval($p->wholesale_price) > 0) {
+                        $unitPrice = floatval($p->wholesale_price);
                     } elseif ($v && floatval($v->price) > 0) {
                         $unitPrice = floatval($v->price);
                     } elseif ($p && floatval($p->price) > 0) {
@@ -265,6 +269,22 @@ Stock::create([
 
             // 1. Revert previous stock adjustment
             foreach ($adjustment->items as $oldItem) {
+                if (!empty($oldItem->raw_material_id)) {
+                    $rmStockQ = \App\Models\RawMaterialStock::where('raw_material_id', $oldItem->raw_material_id);
+                    if ($oldWarehouseId) {
+                        $rmStockQ->where('warehouse_id', $oldWarehouseId);
+                    } else {
+                        $rmStockQ->where(function ($q) { $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0); });
+                    }
+                    $rmStock = (clone $rmStockQ)->where('branch_id', $oldBranchId)->first()
+                        ?? $rmStockQ->whereNull('branch_id')->first();
+                    if ($rmStock) {
+                        $rmStock->qty += ($oldType === 'increase' ? -$oldItem->qty_stock : $oldItem->qty_stock);
+                        $rmStock->save();
+                    }
+                    continue;
+                }
+
                 $oldProduct = $oldItem->product ?: Product::with('unit')->find($oldItem->product_id);
 
                 $unitName = strtolower($oldProduct->unit->name ?? '');
@@ -282,13 +302,13 @@ Stock::create([
                 if ($oldWarehouseId) {
                     $stockQuery->where('warehouse_id', $oldWarehouseId);
                 } else {
-                    $stockQuery->whereNull('warehouse_id');
+                    $stockQuery->where(function ($q) { $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0); });
                 }
 
                 if ($oldDbVariantId) {
                     $stockQuery->where('variant_id', $oldDbVariantId);
                 } else {
-                    $stockQuery->whereNull('variant_id');
+                    $stockQuery->where(function ($q) { $q->whereNull('variant_id')->orWhere('variant_id', 0); });
                 }
 
                 $stock = $stockQuery->first();
@@ -309,6 +329,12 @@ Stock::create([
                         'qty'          => $oldItem->qty_stock,
                     ]);
                 }
+            }
+
+            // If type changed from decrease to increase, remove stale linked expense voucher
+            if ($adjustment->expense_voucher_id && $request->type !== 'decrease') {
+                \App\Models\ExpenseVoucher::where('id', $adjustment->expense_voucher_id)->delete();
+                $adjustment->expense_voucher_id = null;
             }
 
             // 2. Delete old items
@@ -528,7 +554,7 @@ Stock::create([
                 'sai.qty', 'sai.qty_stock', 'sai.unit', 'sai.notes as item_note',
                 'sa.notes as adj_note', 'u.name as user_name',
                 'pv.size_label', 'pv.variant_name',
-                'sai.raw_material_id'
+                'sai.raw_material_id', 'rm.consumption_unit'
             )
             ->orderBy('sa.adjustment_date', 'desc')
             ->orderBy('sa.id', 'desc');

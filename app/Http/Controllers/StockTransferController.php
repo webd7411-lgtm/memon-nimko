@@ -119,14 +119,22 @@ class StockTransferController extends Controller
                     continue;
                 }
 
+                if ($transferTo === 'warehouse' && empty($toWarehouse)) {
+                    DB::rollBack();
+                    return back()->withErrors('Please select a destination warehouse.');
+                }
+
                 $prodObj = Product::with('unit')->find($productId);
                 $unitStr = strtolower($prodObj->unit->name ?? '');
-                $prodNameStr = strtolower($prodObj->item_name ?? '');
-                $isKgItem = $prodObj && ($prodObj->unit_type === 'kg' || str_contains($unitStr, 'kg') || str_contains($unitStr, 'gram') || str_contains($prodNameStr, 'gram'));
+                $isKgItem = $prodObj && (strtolower($prodObj->unit_type ?? '') === 'kg' || $unitStr === 'kg' || $unitStr === 'kilogram');
                 if ($isKgItem) {
                     $variantId = null;
                 }
                 $stockQtyToApply = $isKgItem ? ($qty * 1000) : $qty;
+
+                $savedProductIds[] = $productId;
+                $savedVariantIds[] = $variantId;
+                $savedQuantities[] = $qty;
 
                 // ---------- SENDER DEDUCTION ----------
                 if ($fromWarehouse !== 'Shop') {
@@ -195,9 +203,9 @@ class StockTransferController extends Controller
                 'to_warehouse_id'   => $transferTo === 'warehouse' ? $toWarehouse : null,
                 'to_branch_id'      => $transferTo === 'branch' ? $toBranchId : null,
                 'shop_name'         => $transferTo === 'shop' ? ($request->shop_name ?? 'Shop') : null,
-                'product_id'        => json_encode(array_values(array_filter($productIds ?? []))),
-                'variant_id'        => json_encode(array_values($variantIds ?? [])),
-                'quantity'          => json_encode(array_values(array_filter($quantities ?? []))),
+                'product_id'        => json_encode($savedProductIds ?? []),
+                'variant_id'        => json_encode($savedVariantIds ?? []),
+                'quantity'          => json_encode($savedQuantities ?? []),
                 'remarks'           => $remarks,
                 'status'            => $status,
                 'admin_notified'    => 0,
