@@ -3934,6 +3934,13 @@ $(document).ready(function() {
     });
 
     function resetSaleScreen() {
+        if (window.IS_EDIT_MODE) {
+            window.IS_EDIT_MODE = false;
+            $('#saleScreenForm').attr('action', "{{ route('sales.store') }}");
+            $('#saleScreenForm').find('input[name="_method"], #editSaleId').remove();
+            window.location.href = "{{ route('sale.screen') }}";
+            return;
+        }
         $('#saleGridBody').empty();
         $('#remarksInput').val('');
         $('#walkinNameInput').val('');
