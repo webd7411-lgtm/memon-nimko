@@ -216,6 +216,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/add/Purchase', [PurchaseController::class, 'add_purchase'])->name('add_purchase');
     Route::post('/Purchase/store', [PurchaseController::class, 'store'])->name('store.Purchase');
     Route::get('/purchase/{id}/edit', [PurchaseController::class, 'edit'])->name('purchase.edit');
+    Route::post('/purchase/{id}/verify-edit-password', [PurchaseController::class, 'verifyEditPassword'])->name('purchase.verify_edit_password');
     Route::put('/purchase/{id}', [PurchaseController::class, 'update'])->name('purchase.update');
     Route::delete('/purchase/{id}', [PurchaseController::class, 'destroy'])->name('purchase.destroy');
     Route::post('/purchase/toggle-check', [PurchaseController::class, 'toggleCheck'])->name('purchase.toggle_check')->middleware('permission:Check Purchase');

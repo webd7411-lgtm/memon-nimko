@@ -706,8 +706,53 @@ class PurchaseController extends Controller
     //     return redirect()->route('InwardGatepass.home')->with('success', 'Purchase has been successfully added');
     // }
 
+    private function isSuperAdminUser(): bool
+    {
+        $user = auth()->user();
+        if (!$user) {
+            return false;
+        }
+        return $user->id === 1
+            || $user->email === 'admin@admin.com'
+            || (method_exists($user, 'hasRole') && $user->hasRole(['Super Admin', 'super-admin', 'Admin']));
+    }
+
+    private function hasPurchaseEditUnlock($id): bool
+    {
+        $ts = session('purchase_edit_unlocked_' . $id);
+        return $ts && (now()->timestamp - (int) $ts) <= 1800;
+    }
+
+    public function verifyEditPassword(Request $request, $id)
+    {
+        if (!$this->isSuperAdminUser()) {
+            return response()->json(['success' => false, 'message' => 'Only Super Admin can edit purchases.'], 403);
+        }
+
+        $request->validate(['password' => 'required|string']);
+
+        $expectedPassword = (string) env('PURCHASE_EDIT_PASSWORD', env('DISTRIBUTOR_SALE_EDIT_PASSWORD', 'faisal15'));
+        if (!hash_equals($expectedPassword, (string) $request->password)) {
+            return response()->json(['success' => false, 'message' => 'Incorrect password.'], 422);
+        }
+
+        session(['purchase_edit_unlocked_' . $id => now()->timestamp]);
+
+        return response()->json([
+            'success'  => true,
+            'redirect' => route('purchase.edit', $id),
+        ]);
+    }
+
     public function edit($id)
     {
+        if (!$this->isSuperAdminUser()) {
+            abort(403, 'Only Super Admin can edit purchases.');
+        }
+        if (!$this->hasPurchaseEditUnlock($id)) {
+            return redirect()->route('Purchase.home')->with('error', 'Please enter Super Admin password to edit this purchase.');
+        }
+
         $purchase   = Purchase::with('items.product')->findOrFail($id);
         $Vendor     = Vendor::all();
         $Warehouse  = Warehouse::all();
@@ -718,6 +763,12 @@ class PurchaseController extends Controller
 
     public function update(Request $request, $id)
     {
+        if (!$this->isSuperAdminUser()) {
+            abort(403, 'Only Super Admin can edit purchases.');
+        }
+        if (!$this->hasPurchaseEditUnlock($id)) {
+            return redirect()->route('Purchase.home')->with('error', 'Super Admin password verification expired or required.');
+        }
         $validated = $request->validate([
             'invoice_no'      => 'nullable|string',
             'vendor_id'       => 'nullable|exists:vendors,id',
@@ -752,7 +803,7 @@ class PurchaseController extends Controller
             $subtotal = 0;
 
             // Naye items insert karna
-            foreach ($validated['product_id'] as $index => $productId) {
+            foreach (($validated['product_id'] ?? []) as $index => $productId) {
                 $qty   = $validated['qty'][$index]   ?? 0;
                 $price = $validated['price'][$index] ?? 0;
 
@@ -816,6 +867,8 @@ class PurchaseController extends Controller
             );
             }
         });
+
+        session()->forget('purchase_edit_unlocked_' . $id);
 
         return redirect()->route('Purchase.home')->with('success', 'Purchase updated successfully!');
     }

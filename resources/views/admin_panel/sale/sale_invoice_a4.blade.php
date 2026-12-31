@@ -83,14 +83,14 @@
             margin-top: 2px;
         }
         .bill-datetime {
-            font-size: 11.5px;
+            font-size: 12px;
             color: #000;
-            font-weight: 700;
+            font-weight: 900;
         }
         .bill-submeta {
-            font-size: 10.5px;
+            font-size: 11px;
             color: #000;
-            font-weight: 700;
+            font-weight: 900;
             margin-top: 1px;
         }
 
@@ -141,27 +141,22 @@
         .table-bill th {
             background: #e2e8f0;
             color: #000;
-            font-size: 11.5px;
-            font-weight: 800;
+            font-size: 12px;
+            font-weight: 900;
             padding: 3px 4px;
             border: 1.5px solid #000;
             white-space: nowrap;
         }
         .table-bill td {
             padding: 3px 4px;
-            font-size: 12.5px;
-            font-weight: 700;
-            line-height: 1.18;
+            font-size: 13px;
+            font-weight: 800;
+            line-height: 1.2;
             border: 1px solid #334155;
             vertical-align: middle;
             overflow: hidden;
             word-wrap: break-word;
             color: #000;
-        }
-        .invoice-half-portrait.extra-compact .table-bill td {
-            padding: 2px 3.5px;
-            font-size: 11.5px;
-            line-height: 1.12;
         }
         .table-bill tbody tr:nth-child(even) {
             background-color: #f8fafc;
@@ -194,8 +189,8 @@
             font-size: 13px;
         }
         .totals-box td {
-            padding: 3px 5px;
-            line-height: 1.25;
+            padding: 2px 5px;
+            line-height: 1.2;
         }
         .totals-box td.lbl {
             text-align: right;
@@ -221,7 +216,8 @@
         /* Signatures pinned to bottom */
         .sig-footer {
             margin-top: auto;
-            padding-top: 18px;
+            padding-top: 32px;
+            padding-bottom: 10px;
             display: flex;
             justify-content: space-between;
             gap: 12px;
@@ -270,7 +266,8 @@
             }
             .sig-footer {
                 margin-top: auto !important;
-                padding-top: 10mm !important;
+                padding-top: 16mm !important;
+                padding-bottom: 4mm !important;
             }
             .table-bill th,
             .table-bill tfoot td,
@@ -285,6 +282,10 @@
                 print-color-adjust: exact !important;
             }
 
+            .invoice-half-portrait.page-break {
+                page-break-after: always !important;
+                break-after: page !important;
+            }
             /* A4 Half (Prints in top 210x148mm of A4 Portrait so Epson L3250 on A4 prints without scaling/auto-rotating) */
             body.print-a4-half {
                 width: 210mm !important;
@@ -292,6 +293,18 @@
                 margin: 0 !important;
                 padding: 0 !important;
                 overflow: hidden !important;
+            }
+            body.print-a4-half.multi-page {
+                height: auto !important;
+                overflow: visible !important;
+            }
+            body.print-a4-half.multi-page .invoice-half-portrait {
+                position: relative !important;
+                margin-bottom: 0 !important;
+            }
+            body.print-a4-half.multi-page .invoice-half-portrait.page-break {
+                page-break-after: always !important;
+                break-after: page !important;
             }
             body.print-a4-half .invoice-half-portrait {
                 position: fixed !important;
@@ -321,22 +334,20 @@
                 padding-bottom: 0 !important;
             }
             body.print-a4-half .table-bill th {
-                font-size: 9.5px !important;
-                padding: 2px 3px !important;
+                font-size: 10px !important;
+                font-weight: 900 !important;
+                padding: 2.5px 3px !important;
             }
             body.print-a4-half .table-bill td {
-                font-size: 9.5px !important;
-                padding: 1.5px 3px !important;
+                font-size: 10.5px !important;
+                font-weight: 800 !important;
+                padding: 2px 3px !important;
                 line-height: 1.15 !important;
             }
             body.print-a4-half .table-bill tfoot td {
-                font-size: 10px !important;
-                padding: 2px 3px !important;
-            }
-            body.print-a4-half .invoice-half-portrait.extra-compact .table-bill td {
-                font-size: 8.5px !important;
-                padding: 1px 2.5px !important;
-                line-height: 1.08 !important;
+                font-size: 10.5px !important;
+                font-weight: 900 !important;
+                padding: 2.5px 3px !important;
             }
         }
     </style>
@@ -422,7 +433,16 @@
     </div>
 </div>
 
-<div class="invoice-half-portrait {{ count($saleItems ?? []) > 25 ? 'extra-compact' : '' }}">
+@php
+    $itemChunks = count($saleItems ?? []) > 0 ? array_chunk($saleItems, 25, true) : [[]];
+    $totalPages = count($itemChunks);
+@endphp
+
+@foreach($itemChunks as $pageIdx => $pageItems)
+@php
+    $isLastPage = ($pageIdx === $totalPages - 1);
+@endphp
+<div class="invoice-half-portrait {{ !$isLastPage ? 'page-break' : '' }}">
     <!-- Top Header: Brand + Address + Phone Centered, Date/Time/Big Invoice # Right -->
     <div class="bill-top-bar">
         <div class="bill-brand-col">
@@ -465,8 +485,8 @@
         <thead>
             <tr>
                 <th style="width: 6%;" class="text-center">Sr</th>
-                <th style="width: 12%;" class="text-center">Code</th>
-                <th style="width: {{ $hasAnyDiscount ? '37%' : '48%' }};">Item</th>
+                <th style="width: 14%;" class="text-center">Code</th>
+                <th style="width: {{ $hasAnyDiscount ? '35%' : '46%' }};">Item</th>
                 <th style="width: 8%;" class="text-center">Qty</th>
                 <th style="width: 11%;" class="text-end">Rate</th>
                 @if($hasAnyDiscount)
@@ -476,7 +496,7 @@
             </tr>
         </thead>
         <tbody>
-            @foreach($saleItems as $idx => $item)
+            @foreach($pageItems as $idx => $item)
             @php
                 $qty = (float)($item['qty'] ?? 0);
                 $price = (float)($item['price'] ?? 0);
@@ -486,8 +506,8 @@
                 $qtyDisplay = rtrim(rtrim(number_format($qty, 2, '.', ''), '0'), '.');
             @endphp
             <tr>
-                <td class="text-center" style="font-size: 10px;">{{ $idx + 1 }}</td>
-                <td class="text-center" style="font-size: 9.5px;">{{ $item['item_code'] ?: '-' }}</td>
+                <td class="text-center">{{ $idx + 1 }}</td>
+                <td class="text-center" style="white-space: nowrap; font-size: 11px;">{{ $item['item_code'] ?: '-' }}</td>
                 <td>
                     {{ $item['item_name'] }}
                     @if($qty < 0)
@@ -497,15 +517,16 @@
                         <span style="font-size: 9px; font-weight: 700; color: #0f766e;"> +{{ (float)$to }}F</span>
                     @endif
                 </td>
-                <td class="text-center fw-bold">{{ $qtyDisplay }}</td>
+                <td class="text-center">{{ $qtyDisplay }}</td>
                 <td class="text-end">{{ fmod($price, 1) == 0 ? number_format($price, 0) : number_format($price, 2) }}</td>
                 @if($hasAnyDiscount)
                     <td class="text-end">{{ $itemDiscount > 0 ? (fmod($itemDiscount, 1) == 0 ? number_format($itemDiscount, 0) : number_format($itemDiscount, 2)) : '-' }}</td>
                 @endif
-                <td class="text-end fw-semibold">{{ number_format($lineTotal, 0) }}</td>
+                <td class="text-end">{{ number_format($lineTotal, 0) }}</td>
             </tr>
             @endforeach
         </tbody>
+        @if($isLastPage)
         <tfoot>
             <tr>
                 <td colspan="3" class="text-end">Total:</td>
@@ -517,8 +538,10 @@
                 <td class="text-end">{{ number_format($grossTotal, 0) }}</td>
             </tr>
         </tfoot>
+        @endif
     </table>
 
+    @if($isLastPage)
     <!-- Totals Section -->
     <div class="totals-wrap">
         <div class="totals-notes">
@@ -594,22 +617,30 @@
             <div class="sig-sub">{{ $partyName }}</div>
         </div>
     </div>
+    @else
+    <div style="margin-top: auto; padding-top: 6px; text-align: right; font-size: 11px; font-weight: 800; color: #000;">
+        Page {{ $pageIdx + 1 }} of {{ $totalPages }} &mdash; Continued on next page...
+    </div>
+    @endif
 </div>
+@endforeach
 
 <script>
+    const INVOICE_TOTAL_PAGES = {{ $totalPages }};
     function setPrintPageRule(css) {
         const el = document.getElementById('dynamicPageRule');
         if (el) el.textContent = css;
     }
 
     function printA4Full() {
-        document.body.classList.remove('print-a4-half');
+        document.body.classList.remove('print-a4-half', 'multi-page');
         setPrintPageRule('@page { size: A4 portrait; margin: 5mm 8mm; }');
         setTimeout(() => window.print(), 60);
     }
 
     function printA4Half() {
         document.body.classList.add('print-a4-half');
+        document.body.classList.toggle('multi-page', INVOICE_TOTAL_PAGES > 1);
         setPrintPageRule('@page { size: A4 portrait; margin: 0mm; }');
         setTimeout(() => window.print(), 60);
     }

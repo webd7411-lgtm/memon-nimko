@@ -483,6 +483,15 @@
   border-color: #dde4f7;
   color: #3b5bb3;
 }
+.pi-act-warn {
+  background: #fef3c7;
+  border-color: #fde68a;
+  color: #92400e;
+}
+.pi-act-warn:hover {
+  background: #fde68a;
+  color: #78350f;
+}
 
 .pi-act-info:hover { background: #dde4f7; color: #2a4a9e; text-decoration: none; }
 
@@ -899,6 +908,13 @@
                   @endcan
                 </td>
 
+                @php
+                  $isSuperAdminPurchase = auth()->check() && (
+                    auth()->id() === 1
+                    || auth()->user()->email === 'admin@admin.com'
+                    || (method_exists(auth()->user(), 'hasRole') && auth()->user()->hasRole(['Super Admin', 'super-admin', 'Admin']))
+                  );
+                @endphp
                 <td data-label="Actions">
                   <div class="pi-actions">
                     @if($purchase instanceof \App\Models\InwardGatepass)
@@ -906,6 +922,11 @@
                       <i class="bi bi-file-text"></i>Invoice
                     </a>
                     @else
+                    @if($isSuperAdminPurchase)
+                    <button type="button" class="pi-act pi-act-warn btn-edit-purchase-pw" data-id="{{ $purchase->id }}" data-inv="{{ $purchase->invoice_no }}" title="Edit Purchase (Super Admin Password)">
+                      <i class="bi bi-pencil-square"></i>Edit
+                    </button>
+                    @endif
                     <a href="{{ route('purchase.return.show', $purchase->id) }}" class="pi-act pi-act-danger">
                       <i class="bi bi-arrow-return-left"></i>Return
                     </a>
@@ -928,6 +949,30 @@
           </table>
         </div>
 
+      </div>
+    </div>
+
+    {{-- ═══ SUPER ADMIN PASSWORD MODAL FOR PURCHASE EDIT ═══ --}}
+    <div class="modal fade" id="purchaseEditPasswordModal" tabindex="-1" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content">
+          <div class="modal-header bg-warning-subtle">
+            <h6 class="modal-title fw-bold mb-0"><i class="bi bi-shield-lock-fill me-1 text-warning"></i> Super Admin Password</h6>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <form id="purchaseEditPasswordForm">
+            <div class="modal-body">
+              <div class="small text-muted mb-2">Enter your password to edit Purchase <strong id="pwEditInvNo"></strong>:</div>
+              <input type="hidden" id="pwEditPurchaseId" value="">
+              <input type="password" id="pwEditPasswordInput" class="form-control" placeholder="Enter password..." required autocomplete="current-password">
+              <div id="pwEditError" class="text-danger small mt-2" style="display:none;"></div>
+            </div>
+            <div class="modal-footer py-2">
+              <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Cancel</button>
+              <button type="submit" class="btn btn-sm btn-warning fw-bold" id="btnVerifyPurchaseEditPw">Verify &amp; Edit</button>
+            </div>
+          </form>
+        </div>
       </div>
     </div>
 
@@ -1072,6 +1117,50 @@
       });
     });
     @endcan
+
+    // Super Admin Password-Gated Purchase Edit
+    $(document).on('click', '.btn-edit-purchase-pw', function() {
+      var id = $(this).data('id');
+      var inv = $(this).data('inv') || ('#' + id);
+      $('#pwEditPurchaseId').val(id);
+      $('#pwEditInvNo').text(inv);
+      $('#pwEditPasswordInput').val('');
+      $('#pwEditError').hide().text('');
+      var modal = new bootstrap.Modal(document.getElementById('purchaseEditPasswordModal'));
+      modal.show();
+      setTimeout(function() { $('#pwEditPasswordInput').focus(); }, 250);
+    });
+
+    $('#purchaseEditPasswordForm').on('submit', function(e) {
+      e.preventDefault();
+      var id = $('#pwEditPurchaseId').val();
+      var pw = $('#pwEditPasswordInput').val();
+      var $btn = $('#btnVerifyPurchaseEditPw');
+      $('#pwEditError').hide().text('');
+      $btn.prop('disabled', true).text('Verifying...');
+
+      $.ajax({
+        url: "{{ url('/purchase') }}/" + id + "/verify-edit-password",
+        type: 'POST',
+        data: {
+          _token: "{{ csrf_token() }}",
+          password: pw
+        },
+        success: function(res) {
+          if (res.success && res.redirect) {
+            window.location.href = res.redirect;
+          } else {
+            $('#pwEditError').text(res.message || 'Verification failed.').show();
+            $btn.prop('disabled', false).text('Verify & Edit');
+          }
+        },
+        error: function(xhr) {
+          var msg = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Incorrect password.';
+          $('#pwEditError').text(msg).show();
+          $btn.prop('disabled', false).text('Verify & Edit');
+        }
+      });
+    });
   });
 </script>
 @endsection
