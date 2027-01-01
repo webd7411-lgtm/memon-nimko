@@ -475,38 +475,69 @@
         </div>
       </div>
 
-      {{-- Self Packing Box --}}
+      {{-- Self Packing Box (Multiple Brands + Recipe Selection) --}}
       <div id="selfPackingBox" style="display:none;">
-        <div class="row g-3">
-          <div class="col-md-3">
-            <label class="pc-label">Select Brand</label>
-            <select name="sp_brand_id" id="cSpBrand" class="pc-select">
-              <option value="">-- Select Brand --</option>
-              @foreach($brands ?? [] as $br)
-                <option value="{{ $br->id }}">{{ $br->name }}</option>
-              @endforeach
-            </select>
-          </div>
-          <div class="col-md-2">
-            <label class="pc-label">1 Bag Weight (KG)</label>
-            <input type="number" step="any" min="0.001" name="sp_bag_weight_kg" id="cSpBagWeight" class="pc-input fw-bold text-center" placeholder="e.g. 1">
-          </div>
-          <div class="col-md-2">
-            <label class="pc-label">Bags Ready (Qty)</label>
-            <input type="number" step="1" min="0" name="sp_bags_count" id="cSpBagsCount" class="pc-input fw-bold text-center" placeholder="e.g. 45">
-          </div>
-          <div class="col-md-2">
-            <label class="pc-label">Damage / Kharab (KG)</label>
-            <input type="number" step="any" min="0" name="sp_damage_qty" id="cSpDamageQty" class="pc-input fw-bold text-danger text-center" value="0" placeholder="0">
-          </div>
-          <div class="col-md-3">
-            <div class="p-2 rounded-3 h-100 d-flex flex-column justify-content-center" style="background:#f8fafc; border:1px solid #cbd5e1; font-size:0.82rem;">
-              <div class="d-flex justify-content-between"><span class="text-muted">Packed:</span><strong class="text-success" id="cSpPacked">0 KG</strong></div>
-              <div class="d-flex justify-content-between"><span class="text-muted">Damage:</span><strong class="text-danger" id="cSpDamage">0 KG</strong></div>
-              <div class="d-flex justify-content-between border-top pt-1 mt-1"><span class="fw-bold">Remaining (Leftover):</span><strong class="text-primary" id="cSpRemaining">0 KG</strong></div>
-            </div>
+        <div class="table-responsive mb-2">
+          <table class="pc-table" id="selfPackingTable">
+            <thead>
+              <tr>
+                <th class="text-start" style="width:24%;">Select Brand</th>
+                <th class="text-start" style="width:26%;">Select Recipe (From Above)</th>
+                <th style="width:12%;">1 Bag (KG)</th>
+                <th style="width:12%;">Bags Ready</th>
+                <th style="width:12%;">Damage (KG)</th>
+                <th style="width:10%;">Packed</th>
+                <th style="width:44px;">Action</th>
+              </tr>
+            </thead>
+            <tbody id="selfPackingBody">
+              <tr class="sp-entry-row">
+                <td>
+                  <select name="sp_brand_id[]" class="pc-select sp-brand-select">
+                    <option value="">-- Select Brand --</option>
+                    @foreach($brands ?? [] as $br)
+                      <option value="{{ $br->id }}">{{ $br->name }}</option>
+                    @endforeach
+                  </select>
+                </td>
+                <td>
+                  <select name="sp_recipe_ref[]" class="pc-select sp-recipe-select">
+                    <option value="all">All Recipes Combined</option>
+                  </select>
+                </td>
+                <td>
+                  <input type="number" step="any" min="0.001" name="sp_bag_weight_kg[]" class="pc-input sp-bag-weight fw-bold text-center" placeholder="e.g. 1">
+                </td>
+                <td>
+                  <input type="number" step="1" min="0" name="sp_bags_count[]" class="pc-input sp-bags-count fw-bold text-center" placeholder="e.g. 45">
+                </td>
+                <td>
+                  <input type="number" step="any" min="0" name="sp_damage_qty[]" class="pc-input sp-damage-qty fw-bold text-danger text-center" value="0" placeholder="0">
+                </td>
+                <td class="text-center fw-bold text-success sp-row-packed">0 KG</td>
+                <td class="text-center">
+                  <button type="button" class="btn btn-danger btn-sm remove-sp-row" style="background:#ef4444;border:none;border-radius:6px;width:30px;height:30px;" title="Remove row">
+                    <i class="bi bi-trash-fill text-white"></i>
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mt-2">
+          <button type="button" class="btn btn-outline-primary btn-sm fw-bold px-3 py-2" id="addSpRowBtn" style="border-radius:6px;">
+            <i class="bi bi-plus-lg me-1"></i> Add Another Brand Packing
+          </button>
+
+          <div class="p-2 px-3 rounded-3" style="background:#f8fafc; border:1px solid #cbd5e1; font-size:0.84rem; min-width:270px;">
+            <div class="d-flex justify-content-between gap-3"><span class="text-muted">Total Available:</span><strong class="text-dark" id="cSpAvailable">0 KG</strong></div>
+            <div class="d-flex justify-content-between gap-3"><span class="text-muted">Total Packed:</span><strong class="text-success" id="cSpPacked">0 KG</strong></div>
+            <div class="d-flex justify-content-between gap-3"><span class="text-muted">Total Damage:</span><strong class="text-danger" id="cSpDamage">0 KG</strong></div>
+            <div class="d-flex justify-content-between gap-3 border-top pt-1 mt-1"><span class="fw-bold">Remaining (Leftover):</span><strong class="text-primary" id="cSpRemaining">0 KG</strong></div>
           </div>
         </div>
+        <div id="spPerRecipeBreakdown" class="mt-2 d-flex flex-wrap gap-2"></div>
       </div>
     </div>
 
@@ -1086,6 +1117,8 @@ $(document).ready(function() {
     });
 
     if (typeof calcTotalCost === 'function') calcTotalCost();
+    syncSelfPackingRecipeDropdowns();
+    recalcCreateSelfPacking();
   }
 
   $('#addRecipeRowBtn').on('click', function() {
@@ -1111,27 +1144,141 @@ $(document).ready(function() {
   $(document).on('change', '.recipe-row-select', applyRecipesToForm);
   $(document).on('input change', '.recipe-batch-input', applyRecipesToForm);
 
+  // ── Sync Self Packing Recipe Dropdowns from Above Recipes ──
+  function getActiveRecipeOptions() {
+    const list = [];
+    $('#recipesBody .recipe-entry-row').each(function(idx) {
+      const $r = $(this);
+      const rid = $r.find('.recipe-row-select').val();
+      const batches = Math.max(0, parseFloat($r.find('.recipe-batch-input').val()) || 0);
+      if (!rid || !recipesData[rid] || batches <= 0) return;
+      const rcp = recipesData[rid];
+      const kg = Number((rcp.batch_weight_kg * batches).toFixed(3));
+      list.push({
+        key: 'row_' + idx + '_' + rid,
+        recipeId: rid,
+        label: 'Row #' + (idx + 1) + ': ' + rcp.name + ' (' + kg + ' KG)',
+        shortName: rcp.name,
+        kg: kg,
+      });
+    });
+    if ((window.selectedLeftoverKg || 0) > 0) {
+      list.push({
+        key: 'leftover',
+        recipeId: '',
+        label: 'Reused Leftover (' + Number(window.selectedLeftoverKg.toFixed(3)) + ' KG)',
+        shortName: 'Reused Leftover',
+        kg: Number(window.selectedLeftoverKg.toFixed(3)),
+      });
+    }
+    return list;
+  }
+
+  function buildSpRecipeOptionsHtml(selectedVal) {
+    const opts = getActiveRecipeOptions();
+    const totalKg = Number((parseFloat(window.grandTotalRecipeKg) || 0).toFixed(3));
+    let html = '<option value="all">All Recipes Combined (' + totalKg + ' KG)</option>';
+    opts.forEach(function(o) {
+      const sel = (String(selectedVal) === String(o.key)) ? ' selected' : '';
+      html += '<option value="' + o.key + '" data-kg="' + o.kg + '" data-name="' + $('<div>').text(o.shortName).html() + '"' + sel + '>' + $('<div>').text(o.label).html() + '</option>';
+    });
+    return html;
+  }
+
+  function syncSelfPackingRecipeDropdowns() {
+    $('#selfPackingBody .sp-recipe-select').each(function() {
+      const $sel = $(this);
+      const prev = $sel.val() || 'all';
+      $sel.html(buildSpRecipeOptionsHtml(prev));
+      if (!$sel.val()) $sel.val('all');
+    });
+  }
+
   // ── Toggle Transfer Stock vs Self Packing ──
   function recalcCreateSelfPacking() {
     const availKg = parseFloat(window.grandTotalRecipeKg) || 0;
-    const bagWt = parseFloat($('#cSpBagWeight').val()) || 0;
-    const bags = parseInt($('#cSpBagsCount').val(), 10) || 0;
-    const dmg = parseFloat($('#cSpDamageQty').val()) || 0;
-    const packed = bagWt * bags;
-    const rem = availKg - packed - dmg;
+    let totalPacked = 0;
+    let totalDamage = 0;
+    const usedByKey = {};
 
-    $('#cSpPacked').text(Number(packed.toFixed(3)) + ' KG');
-    $('#cSpDamage').text(Number(dmg.toFixed(3)) + ' KG');
+    $('#selfPackingBody .sp-entry-row').each(function() {
+      const $r = $(this);
+      const bagWt = parseFloat($r.find('.sp-bag-weight').val()) || 0;
+      const bags = parseInt($r.find('.sp-bags-count').val(), 10) || 0;
+      const dmg = parseFloat($r.find('.sp-damage-qty').val()) || 0;
+      const packed = bagWt * bags;
+      const refKey = $r.find('.sp-recipe-select').val() || 'all';
+
+      $r.find('.sp-row-packed').text(Number(packed.toFixed(3)) + ' KG');
+      totalPacked += packed;
+      totalDamage += dmg;
+
+      if (refKey !== 'all') {
+        usedByKey[refKey] = (usedByKey[refKey] || 0) + packed + dmg;
+      }
+    });
+
+    const rem = availKg - totalPacked - totalDamage;
+
+    $('#cSpAvailable').text(Number(availKg.toFixed(3)) + ' KG');
+    $('#cSpPacked').text(Number(totalPacked.toFixed(3)) + ' KG');
+    $('#cSpDamage').text(Number(totalDamage.toFixed(3)) + ' KG');
     $('#cSpRemaining')
       .text(Number(rem.toFixed(3)) + ' KG')
       .toggleClass('text-danger', rem < 0)
       .toggleClass('text-primary', rem >= 0);
+
+    // Show per-recipe remaining badges when specific recipes are selected
+    const $brk = $('#spPerRecipeBreakdown');
+    const activeOpts = getActiveRecipeOptions();
+    if (Object.keys(usedByKey).length > 0 && activeOpts.length > 0) {
+      let bHtml = '';
+      activeOpts.forEach(function(o) {
+        if (usedByKey[o.key] !== undefined) {
+          const rRem = Number((o.kg - usedByKey[o.key]).toFixed(3));
+          const cls = rRem < 0 ? 'bg-danger-subtle text-danger border-danger' : 'bg-info-subtle text-dark border-info';
+          bHtml += '<span class="badge border px-2 py-1 ' + cls + '" style="font-size:0.76rem;">' +
+            $('<div>').text(o.label).html() + ' &rarr; Remaining: <strong>' + rRem + ' KG</strong></span>';
+        }
+      });
+      $brk.html(bHtml);
+    } else {
+      $brk.empty();
+    }
   }
+
+  $('#addSpRowBtn').on('click', function() {
+    const $first = $('#selfPackingBody .sp-entry-row:first').clone();
+    $first.find('.sp-brand-select').val('');
+    $first.find('.sp-recipe-select').html(buildSpRecipeOptionsHtml('all'));
+    $first.find('.sp-bag-weight').val('');
+    $first.find('.sp-bags-count').val('');
+    $first.find('.sp-damage-qty').val('0');
+    $first.find('.sp-row-packed').text('0 KG');
+    $('#selfPackingBody').append($first);
+    recalcCreateSelfPacking();
+  });
+
+  $(document).on('click', '.remove-sp-row', function() {
+    if ($('#selfPackingBody .sp-entry-row').length > 1) {
+      $(this).closest('.sp-entry-row').remove();
+    } else {
+      const $r = $(this).closest('.sp-entry-row');
+      $r.find('.sp-brand-select').val('');
+      $r.find('.sp-recipe-select').val('all');
+      $r.find('.sp-bag-weight').val('');
+      $r.find('.sp-bags-count').val('');
+      $r.find('.sp-damage-qty').val('0');
+      $r.find('.sp-row-packed').text('0 KG');
+    }
+    recalcCreateSelfPacking();
+  });
 
   $('input[name="batch_action_mode"]').on('change', function() {
     if (this.value === 'self_packing') {
       $('#transferStockBox').hide();
       $('#selfPackingBox').slideDown(150);
+      syncSelfPackingRecipeDropdowns();
       recalcCreateSelfPacking();
     } else {
       $('#selfPackingBox').hide();
@@ -1139,7 +1286,7 @@ $(document).ready(function() {
     }
   });
 
-  $(document).on('input change', '#cSpBagWeight, #cSpBagsCount, #cSpDamageQty, .recipe-row-select, .recipe-batch-input', recalcCreateSelfPacking);
+  $(document).on('input change', '.sp-bag-weight, .sp-bags-count, .sp-damage-qty, .sp-recipe-select, .recipe-row-select, .recipe-batch-input', recalcCreateSelfPacking);
 
   // ── Leftover Batches Modal Logic ──
   function recalcLeftoverModal() {

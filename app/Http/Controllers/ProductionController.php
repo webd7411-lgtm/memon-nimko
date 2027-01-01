@@ -214,17 +214,60 @@ class ProductionController extends Controller
                 }
                 $totalAvailableKg = $totalRecipeKg + $totalUsedLeftoverKg;
 
-                $bagWeight = max(0, (float) $request->input('sp_bag_weight_kg', 0));
-                $bagsCount = max(0, (int) $request->input('sp_bags_count', 0));
-                $packedKg = round($bagWeight * $bagsCount, 3);
-                $damageKg = max(0, round((float) $request->input('sp_damage_qty', 0), 3));
-                $remainingKg = max(0, round($totalAvailableKg - $packedKg - $damageKg, 3));
+                // Support both multi-row array inputs (sp_brand_id[], sp_recipe_ref[], ...) and legacy single inputs
+                $spBrands   = is_array($request->sp_brand_id) ? $request->sp_brand_id : [$request->input('sp_brand_id')];
+                $spRecipes  = is_array($request->sp_recipe_ref) ? $request->sp_recipe_ref : [$request->input('sp_recipe_ref', 'all')];
+                $spBagWts   = is_array($request->sp_bag_weight_kg) ? $request->sp_bag_weight_kg : [$request->input('sp_bag_weight_kg', 0)];
+                $spBagCnts  = is_array($request->sp_bags_count) ? $request->sp_bags_count : [$request->input('sp_bags_count', 0)];
+                $spDamages  = is_array($request->sp_damage_qty) ? $request->sp_damage_qty : [$request->input('sp_damage_qty', 0)];
 
-                $brandName = '';
-                if ($request->filled('sp_brand_id')) {
-                    $brandObj = \App\Models\Brand::find((int) $request->sp_brand_id);
-                    $brandName = $brandObj ? $brandObj->name : '';
+                $packedKg = 0.0;
+                $damageKg = 0.0;
+                $spSummaryParts = [];
+                $spDamageParts  = [];
+
+                $brandIdsClean = array_values(array_filter(array_map('intval', $spBrands)));
+                $brandsMap = !empty($brandIdsClean)
+                    ? \App\Models\Brand::whereIn('id', $brandIdsClean)->pluck('name', 'id')
+                    : collect();
+
+                $recipeIdsClean = array_values(array_filter(array_map('intval', $recipeIds)));
+                $recipesMap = !empty($recipeIdsClean)
+                    ? \App\Models\Recipe::whereIn('id', $recipeIdsClean)->pluck('name', 'id')
+                    : collect();
+
+                $rowCount = max(count($spBrands), count($spBagWts), count($spBagCnts), count($spDamages));
+                for ($si = 0; $si < $rowCount; $si++) {
+                    $bWt   = max(0, (float) ($spBagWts[$si] ?? 0));
+                    $bCnt  = max(0, (int) ($spBagCnts[$si] ?? 0));
+                    $rDmg  = max(0, round((float) ($spDamages[$si] ?? 0), 3));
+                    $rPack = round($bWt * $bCnt, 3);
+                    if ($rPack <= 0 && $rDmg <= 0) continue;
+
+                    $bId   = (int) ($spBrands[$si] ?? 0);
+                    $bName = $bId ? ($brandsMap[$bId] ?? '') : '';
+                    $ref   = (string) ($spRecipes[$si] ?? 'all');
+                    $rLabel = 'All Recipes';
+                    if ($ref === 'leftover') {
+                        $rLabel = 'Reused Leftover';
+                    } elseif (preg_match('/^row_\d+_(\d+)$/', $ref, $m)) {
+                        $rLabel = $recipesMap[(int)$m[1]] ?? ('Recipe #' . $m[1]);
+                    }
+
+                    $packedKg += $rPack;
+                    $damageKg += $rDmg;
+
+                    if ($rPack > 0) {
+                        $spSummaryParts[] = ($bName ?: 'No Brand') . " [{$rLabel}]: {$bCnt} bags x {$bWt} KG";
+                    }
+                    if ($rDmg > 0) {
+                        $spDamageParts[] = ($bName ?: 'No Brand') . " [{$rLabel}]: {$rDmg} KG";
+                    }
                 }
+
+                $packedKg    = round($packedKg, 3);
+                $damageKg    = round($damageKg, 3);
+                $remainingKg = max(0, round($totalAvailableKg - $packedKg - $damageKg, 3));
 
                 $fallbackProductId = null;
                 $firstRecipeId = collect($recipeIds)->filter()->first();
@@ -251,7 +294,7 @@ class ProductionController extends Controller
                         'qty_stock'           => $damageKg,
                         'reason'              => 'wastage',
                         'status'              => \App\Models\ProductionLeftover::STATUS_DISPOSED,
-                        'notes'               => "Self Packing Damage ({$entryNo}" . ($brandName ? " • {$brandName}" : '') . ")",
+                        'notes'               => "Self Packing Damage ({$entryNo}" . (!empty($spDamageParts) ? ' • ' . implode('; ', $spDamageParts) : '') . ")",
                         'created_by'          => Auth::id(),
                     ]);
                 }
@@ -269,7 +312,7 @@ class ProductionController extends Controller
                         'qty_stock'           => $remainingKg,
                         'reason'              => 'packing_remaining',
                         'status'              => \App\Models\ProductionLeftover::STATUS_AVAILABLE,
-                        'notes'               => "Self Packing Remaining ({$entryNo}" . ($brandName ? " • {$brandName}" : '') . ($packedKg > 0 ? " • {$bagsCount} bags x {$bagWeight} KG" : '') . ")",
+                        'notes'               => "Self Packing Remaining ({$entryNo}" . (!empty($spSummaryParts) ? ' • ' . implode('; ', $spSummaryParts) : '') . ")",
                         'created_by'          => Auth::id(),
                     ]);
                     $leftoverSavedMsg = " Remaining {$remainingKg} KG saved to Leftover ({$newLo->leftover_no}).";
