@@ -109,6 +109,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/get-all-products-for-search', [ProductController::class, 'getAllProductsForSearch'])->name('get-all-products-for-search');
     Route::post('/products/reset-stock', [ProductController::class, 'resetStock'])->name('products.reset_stock');
     Route::get('/products/all-ids', [ProductController::class, 'getAllProductIds'])->name('products.all-ids');
+    Route::post('/products/export', [ProductController::class, 'export'])->name('products.export')->middleware('permission:Products');
     Route::post('/products/bulk-edit-store', [ProductController::class, 'bulkEditStore'])->name('products.bulk-edit-store');
     Route::get('/products/bulk-edit', [ProductController::class, 'bulkEdit'])->name('products.bulk-edit');
     Route::post('/products/bulk-update', [ProductController::class, 'bulkUpdate'])->name('products.bulk-update');

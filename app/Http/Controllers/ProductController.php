@@ -1448,4 +1448,356 @@ class ProductController extends Controller
             return redirect()->back()->with('error', 'Failed to reset stock: ' . $e->getMessage());
         }
     }
+
+    public function export(Request $request)
+    {
+        $ids = $request->input('ids');
+        $search = trim((string) $request->input('search', ''));
+
+        $query = Product::with([
+            'category_relation',
+            'sub_category_relation',
+            'unit',
+            'brand',
+            'discountProduct',
+            'defaultVariant',
+            'bom.rawMaterial',
+            'bom.ingredientProduct',
+            'variants' => function ($q) {
+                $q->withSum(['stocks as variant_stock' => function ($sq) {
+                    if (!is_all_branches()) {
+                        $sq->where('branch_id', active_branch_id());
+                    }
+                    $sq->where(function ($w) {
+                        $w->whereNull('warehouse_id')->orWhere('warehouse_id', 0);
+                    });
+                }], 'qty');
+            },
+        ])
+            ->withSum(['stocks as total_stock' => function ($q) {
+                if (!is_all_branches()) {
+                    $q->where('branch_id', active_branch_id());
+                }
+                $q->where(function ($sq) {
+                    $sq->whereNull('warehouse_id')->orWhere('warehouse_id', 0);
+                });
+            }], 'qty')
+            ->withSum(['stocks as base_stock' => function ($q) {
+                if (!is_all_branches()) {
+                    $q->where('branch_id', active_branch_id());
+                }
+                $q->whereNull('variant_id');
+                $q->where(function ($sq) {
+                    $sq->whereNull('warehouse_id')->orWhere('warehouse_id', 0);
+                });
+            }], 'qty');
+
+        if (is_array($ids) && count($ids) > 0) {
+            $query->whereIn('id', array_map('intval', $ids));
+        } elseif ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('item_name', 'like', "%{$search}%")
+                    ->orWhere('item_code', 'like', "%{$search}%")
+                    ->orWhere('barcode_path', 'like', "%{$search}%")
+                    ->orWhereHas('brand', function ($b) use ($search) {
+                        $b->where('name', 'like', "%{$search}%");
+                    })
+                    ->orWhereHas('category_relation', function ($c) use ($search) {
+                        $c->where('name', 'like', "%{$search}%");
+                    });
+            });
+        }
+
+        $products = $query
+            ->orderByRaw("CASE WHEN item_code LIKE 'ITEM-%' THEN CAST(SUBSTRING(item_code, 6) AS UNSIGNED) ELSE id END ASC")
+            ->get();
+
+        $detailedHeaders = [
+            'Item Code',
+            'Item Name',
+            'Category',
+            'Sub-Category',
+            'Brand',
+            'Unit',
+            'Unit Type',
+            'Product Barcode',
+            'Variant Name',
+            'Variant Barcode',
+            'Size Label',
+            'Size Value',
+            'Size Unit',
+            'Is Default',
+            'Sale Price',
+            'Cost Price',
+            'Wholesale Price',
+            'Discount %',
+            'Discounted Price',
+            'Default Labour Cost',
+            'Variant Labour Cost',
+            'Variant Stock',
+            'Total Product Stock',
+            'Stock Unit',
+            'Alert Quantity',
+            'Expiry Date',
+            'Recipe Batch Yield',
+            'BOM / Recipe',
+            'Note',
+            'Created At',
+        ];
+
+        $summaryHeaders = [
+            'Item Code',
+            'Item Name',
+            'Product Barcode',
+            'Category',
+            'Sub-Category',
+            'Brand',
+            'Unit',
+            'Unit Type',
+            'Variant Count',
+            'Variants Details',
+            'Base / Default Price',
+            'Discount %',
+            'Discounted Price',
+            'Total Stock',
+            'Stock Unit',
+            'Alert Quantity',
+            'Default Labour Cost',
+            'Recipe Batch Yield',
+            'BOM / Recipe',
+            'Note',
+            'Created At',
+        ];
+
+        $detailedRows = [];
+        $summaryRows = [];
+
+        foreach ($products as $product) {
+            $category = $product->category_relation->name ?? '';
+            $subCategory = $product->sub_category_relation->name ?? '';
+            $brand = $product->brand->name ?? '';
+            $unitName = $product->unit->name ?? '';
+            $unitType = strtolower($product->unit_type ?? 'piece');
+            $stockUnit = $unitType === 'kg' ? 'KG' : ($unitType === 'pound' ? 'Pound' : 'Piece');
+            $isKgProduct = $unitType === 'kg';
+
+            $variants = $product->variants ?? collect();
+            $variantCount = $variants->count();
+            $defaultVar = $product->defaultVariant ?? ($variantCount > 0 ? ($variants->firstWhere('is_default', true) ?? $variants->first()) : null);
+            $defaultVarId = $defaultVar ? $defaultVar->id : null;
+            $baseStockRaw = (float) ($product->base_stock ?? 0);
+
+            // Total product stock (matches product index page logic)
+            if ($variantCount > 1) {
+                $totalStock = 0.0;
+                foreach ($variants as $v) {
+                    $vQty = (float) ($v->variant_stock ?? 0);
+                    if ($isKgProduct) {
+                        $mul = (float) $v->size_value;
+                        if (in_array(strtolower($v->size_unit ?? ''), ['g', 'gm', 'gram', 'grams'], true)) {
+                            $mul /= 1000;
+                        }
+                        $totalStock += $vQty * ($mul > 0 ? $mul : 1);
+                    } else {
+                        $totalStock += $vQty;
+                    }
+                }
+                $totalStock += $isKgProduct ? ($baseStockRaw / 1000) : $baseStockRaw;
+            } else {
+                $rawStock = (float) ($product->total_stock ?? 0);
+                $totalStock = $isKgProduct ? ($rawStock / 1000) : $rawStock;
+            }
+            $totalStock = round($totalStock, 3);
+
+            // Discount info
+            $discount = $product->discountProduct;
+            $discountPct = $discount ? (float) $discount->discount_percentage : '';
+
+            $baseSalePrice = $defaultVar ? (float) $defaultVar->price : (float) ($product->price ?? 0);
+            $baseDiscountedPrice = $discount
+                ? round(max(0, $baseSalePrice - ($baseSalePrice * ($discountPct / 100))), 2)
+                : '';
+
+            // BOM summary
+            $recipeYield = (float) ($product->recipe_batch_yield ?? 1);
+            $bomParts = [];
+            if ($product->bom && $product->bom->count() > 0) {
+                foreach ($product->bom as $bomItem) {
+                    $qty = (float) ($bomItem->qty_per_unit ?? 0);
+                    $qtyBatch = $recipeYield > 0 ? round($qty * $recipeYield, 4) : round($qty, 4);
+                    if ($bomItem->rawMaterial) {
+                        $rmUnit = $bomItem->rawMaterial->unit ?? '';
+                        $bomParts[] = trim($bomItem->rawMaterial->name . ': ' . $qtyBatch . ($rmUnit ? ' ' . $rmUnit : ''));
+                    } elseif ($bomItem->ingredientProduct) {
+                        $ipUnit = $bomItem->ingredientProduct->unit_type ?? '';
+                        $bomParts[] = trim($bomItem->ingredientProduct->item_name . ': ' . $qtyBatch . ($ipUnit ? ' ' . $ipUnit : ''));
+                    }
+                }
+            }
+            $bomSummary = implode(', ', $bomParts);
+
+            $labourCost = round((float) ($product->labour_cost ?? 0), 2);
+            $alertQty = (int) ($product->alert_quantity ?? 0);
+            $note = (string) ($product->note ?? '');
+            $createdAt = $product->created_at ? $product->created_at->format('Y-m-d H:i') : '';
+
+            $variantSummaryParts = [];
+
+            if ($variantCount > 0) {
+                foreach ($variants as $variant) {
+                    $isThisDefault = ($defaultVarId && $variant->id == $defaultVarId);
+                    $isKgVar = $isKgProduct || strtolower($variant->size_unit ?? '') === 'kg';
+
+                    if ($variantCount === 1) {
+                        $vStock = (float) ($product->total_stock ?? 0);
+                        if ($isKgVar) {
+                            $vStock /= 1000;
+                        }
+                    } else {
+                        $vStock = (float) ($variant->variant_stock ?? 0);
+                        if ($isThisDefault && $baseStockRaw != 0) {
+                            if ($isKgVar) {
+                                $mul = (float) $variant->size_value;
+                                if ($mul <= 0) {
+                                    $mul = 1;
+                                }
+                                $vGrams = in_array(strtolower($variant->size_unit ?? ''), ['g', 'gm', 'gram', 'grams'], true)
+                                    ? $mul
+                                    : ($mul * 1000);
+                                $vStock += ($baseStockRaw / $vGrams);
+                            } else {
+                                $vStock += $baseStockRaw;
+                            }
+                        }
+                    }
+                    $vStock = round($vStock, 3);
+
+                    $vPrice = (float) ($variant->price ?? 0);
+                    $vCost = (float) ($variant->cost_price ?? 0);
+                    $vWholesale = (float) ($variant->wholesale_price ?? 0);
+                    $vDiscounted = $discount
+                        ? round(max(0, $vPrice - ($vPrice * ($discountPct / 100))), 2)
+                        : '';
+                    $vLabour = $variant->labour_cost !== null ? round((float) $variant->labour_cost, 2) : '';
+
+                    $expiryStr = '';
+                    if (!empty($variant->expiry_date)) {
+                        try {
+                            $expiryStr = Carbon::parse($variant->expiry_date)->format('Y-m-d');
+                        } catch (\Throwable $e) {
+                            $expiryStr = (string) $variant->expiry_date;
+                        }
+                    }
+
+                    $detailedRows[] = [
+                        $product->item_code ?? '',
+                        $product->item_name ?? '',
+                        $category,
+                        $subCategory,
+                        $brand,
+                        $unitName,
+                        $unitType,
+                        $product->barcode_path ?? '',
+                        $variant->variant_name ?? '',
+                        $variant->barcode_path ?? '',
+                        $variant->size_label ?? '',
+                        $variant->size_value !== null ? (float) $variant->size_value : '',
+                        $variant->size_unit ?? '',
+                        $variant->is_default ? 'Yes' : 'No',
+                        $vPrice,
+                        $vCost,
+                        $vWholesale,
+                        $discountPct,
+                        $vDiscounted,
+                        $labourCost,
+                        $vLabour,
+                        $vStock,
+                        $totalStock,
+                        $stockUnit,
+                        $alertQty,
+                        $expiryStr,
+                        $recipeYield,
+                        $bomSummary,
+                        $note,
+                        $createdAt,
+                    ];
+
+                    $vDesc = ($variant->variant_name ?: $variant->size_label ?: 'Default')
+                        . ' | Barcode: ' . ($variant->barcode_path ?: '-')
+                        . ' | Price: ' . $vPrice
+                        . ' | Cost: ' . $vCost
+                        . ' | Stock: ' . $vStock;
+                    if ($expiryStr !== '') {
+                        $vDesc .= ' | Exp: ' . $expiryStr;
+                    }
+                    $variantSummaryParts[] = $vDesc;
+                }
+            } else {
+                $detailedRows[] = [
+                    $product->item_code ?? '',
+                    $product->item_name ?? '',
+                    $category,
+                    $subCategory,
+                    $brand,
+                    $unitName,
+                    $unitType,
+                    $product->barcode_path ?? '',
+                    '',
+                    '',
+                    '',
+                    '',
+                    '',
+                    'Yes',
+                    $baseSalePrice,
+                    0,
+                    (float) ($product->wholesale_price ?? 0),
+                    $discountPct,
+                    $baseDiscountedPrice,
+                    $labourCost,
+                    '',
+                    $totalStock,
+                    $totalStock,
+                    $stockUnit,
+                    $alertQty,
+                    '',
+                    $recipeYield,
+                    $bomSummary,
+                    $note,
+                    $createdAt,
+                ];
+            }
+
+            $summaryRows[] = [
+                $product->item_code ?? '',
+                $product->item_name ?? '',
+                $product->barcode_path ?? '',
+                $category,
+                $subCategory,
+                $brand,
+                $unitName,
+                $unitType,
+                $variantCount,
+                implode("\n", $variantSummaryParts),
+                $baseSalePrice,
+                $discountPct,
+                $baseDiscountedPrice,
+                $totalStock,
+                $stockUnit,
+                $alertQty,
+                $labourCost,
+                $recipeYield,
+                $bomSummary,
+                $note,
+                $createdAt,
+            ];
+        }
+
+        return response()->json([
+            'detailed_headers' => $detailedHeaders,
+            'detailed_rows'    => $detailedRows,
+            'summary_headers'  => $summaryHeaders,
+            'summary_rows'     => $summaryRows,
+            'product_count'    => $products->count(),
+        ]);
+    }
 }

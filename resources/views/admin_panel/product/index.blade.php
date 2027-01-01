@@ -1117,74 +1117,82 @@ $(document).ready(function() {
       $('#subCategorySelect').html('<option value="">Select Sub-Category</option>');
     }
   });
-});
 
-// ═══════ EXPORT ═══════
-(function() {
-  function extractNumber(str) {
-    if (str === null || str === undefined) return '';
-    str = String(str).trim().replace(/PKR/ig, '').replace(/[^\d\.\-\,'']/g, '').replace(/,/g, '');
-    var n = Number(str);
-    return isNaN(n) ? '' : n;
+  // ═══════ EXPORT (Full details from database via AJAX + SheetJS) ═══════
+  function autoSizeCols(aoa) {
+    if (!aoa || !aoa.length) return [];
+    var colCount = aoa[0].length;
+    var widths = [];
+    for (var c = 0; c < colCount; c++) {
+      var maxLen = 10;
+      for (var r = 0; r < aoa.length; r++) {
+        var val = aoa[r][c];
+        if (val === null || val === undefined) continue;
+        var lines = String(val).split('\n');
+        for (var l = 0; l < lines.length; l++) {
+          if (lines[l].length > maxLen) maxLen = lines[l].length;
+        }
+      }
+      widths.push({ wch: Math.min(Math.max(maxLen + 2, 10), 45) });
+    }
+    return widths;
   }
 
-  function parseRow($tr) {
-    var $tds = $tr.find('td');
-    var itemCode = $tds.eq(2).text().trim();
-    var barcode = $tds.eq(3).text().trim();
-    var cat = $tds.eq(4).find('strong').text().trim() || '';
-    var sub = $tds.eq(4).find('small').text().trim() || '';
-    var itemName = $tds.eq(5).text().trim();
-    var unit = $tds.eq(6).text().trim();
-    var price = extractNumber($tds.eq(8).text().trim());
-    var stock = extractNumber($tds.eq(9).text().trim());
-    var brand = $tds.eq(10).text().trim();
-    return [itemCode, barcode, cat, sub, itemName, unit, price, stock, brand];
-  }
-
-  function buildWorkbook(dataArray, sheetName) {
-    var ws = XLSX.utils.aoa_to_sheet(dataArray);
-    ws['!cols'] = [{wpx:90},{wpx:80},{wpx:110},{wpx:110},{wpx:160},{wpx:60},{wpx:70},{wpx:60},{wpx:110}];
-    var wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, sheetName || 'Products');
-    return wb;
-  }
-
-  var HEADERS = ['Item Code','Barcode','Category','Sub-Category','Item Name','Unit','Price','Stock','Brand'];
-
-  document.getElementById('exportAllBtn')?.addEventListener('click', function() {
-    var rows = Array.from(document.querySelectorAll('#productTable tr'));
-    if (!rows.length) { alert('No products found to export.'); return; }
-    var out = [HEADERS];
-    rows.forEach(function(tr) {
-      if (tr.style.display === 'none') return;
-      var $ = window.jQuery;
-      if (!$) return;
-      out.push(parseRow($(tr)));
-    });
-    var wb = buildWorkbook(out, 'Products_All');
-    var ts = new Date().toISOString().replace(/[:\-T]/g, '').slice(0, 14);
-    XLSX.writeFile(wb, 'products_all_' + ts + '.xlsx');
-  });
-
-  document.getElementById('exportSelectedBtn')?.addEventListener('click', function() {
-    var selectedBoxes = Array.from(document.querySelectorAll('.selectProduct:checked'));
-    if (selectedBoxes.length === 0) {
-      Swal.fire ? Swal.fire({ icon:'info', title:'No selection', text:'Please select at least one product.' }) : alert('Please select at least one product.');
+  function downloadExportWorkbook(res, prefix) {
+    if (!res || !res.product_count) {
+      Swal.fire ? Swal.fire({ icon: 'info', title: 'No data', text: 'No products found to export.' }) : alert('No products found to export.');
       return;
     }
-    var out = [HEADERS];
-    var $ = window.jQuery;
-    selectedBoxes.forEach(function(cb) {
-      var tr = cb.closest('tr');
-      if (!tr) return;
-      out.push(parseRow($(tr)));
-    });
-    var wb = buildWorkbook(out, 'Products_Selected');
+    var detailedAOA = [res.detailed_headers].concat(res.detailed_rows || []);
+    var summaryAOA = [res.summary_headers].concat(res.summary_rows || []);
+
+    var wb = XLSX.utils.book_new();
+
+    var wsDetailed = XLSX.utils.aoa_to_sheet(detailedAOA);
+    wsDetailed['!cols'] = autoSizeCols(detailedAOA);
+    XLSX.utils.book_append_sheet(wb, wsDetailed, 'Products & Variants');
+
+    var wsSummary = XLSX.utils.aoa_to_sheet(summaryAOA);
+    wsSummary['!cols'] = autoSizeCols(summaryAOA);
+    XLSX.utils.book_append_sheet(wb, wsSummary, 'Products Summary');
+
     var ts = new Date().toISOString().replace(/[:\-T]/g, '').slice(0, 14);
-    XLSX.writeFile(wb, 'products_selected_' + ts + '.xlsx');
+    XLSX.writeFile(wb, prefix + '_' + ts + '.xlsx');
+  }
+
+  function runProductExport($btn, payload, prefix) {
+    var origHtml = $btn.html();
+    $btn.prop('disabled', true).css('pointer-events', 'none').html('<i class="bi bi-hourglass-split"></i>Exporting...');
+    $.ajax({
+      url: "{{ route('products.export') }}",
+      type: "POST",
+      data: Object.assign({ _token: "{{ csrf_token() }}" }, payload),
+      success: function(res) {
+        downloadExportWorkbook(res, prefix);
+      },
+      error: function() {
+        Swal.fire ? Swal.fire({ icon: 'error', title: 'Export Failed', text: 'Could not export products. Please try again.' }) : alert('Export failed.');
+      },
+      complete: function() {
+        $btn.prop('disabled', false).css('pointer-events', '').html(origHtml);
+      }
+    });
+  }
+
+  $('#exportAllBtn').on('click', function() {
+    var search = $('#productSearch').val() || '';
+    runProductExport($(this), { search: search }, 'products_all');
   });
-})();
+
+  $('#exportSelectedBtn').on('click', function() {
+    var ids = Array.from(allSelectedIds);
+    if (ids.length === 0) {
+      Swal.fire ? Swal.fire({ icon: 'info', title: 'No selection', text: 'Please select at least one product.' }) : alert('Please select at least one product.');
+      return;
+    }
+    runProductExport($(this), { ids: ids }, 'products_selected');
+  });
+});
 
 function confirmResetStock() {
   Swal.fire({
