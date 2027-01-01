@@ -227,17 +227,24 @@ class ProductCostService
         // 1. Resolve Material / Purchase Base Cost
         $matMap = $breakdown['material'] ?? [];
         $materialCost = 0.0;
+        $isProduced = false;
 
         if (isset($matMap[$vKey]) && $matMap[$vKey] > 0) {
             $materialCost = (float) $matMap[$vKey];
+            $isProduced = true;
         } elseif (isset($matMap[$pKey]) && $matMap[$pKey] > 0) {
             if ($p && self::isKgProduct($p) && $vObj) {
                 $materialCost = (float) $matMap[$pKey] * self::variantSizeInKg($vObj);
             } else {
                 $materialCost = (float) $matMap[$pKey];
             }
+            $isProduced = true;
         } elseif (isset($latestProductionMap[$vKey]['rm_per_unit']) && $latestProductionMap[$vKey]['rm_per_unit'] > 0) {
             $materialCost = (float) $latestProductionMap[$vKey]['rm_per_unit'];
+            $isProduced = true;
+        } elseif (isset($latestProductionMap[$pKey]['rm_per_unit']) && $latestProductionMap[$pKey]['rm_per_unit'] > 0) {
+            $materialCost = (float) $latestProductionMap[$pKey]['rm_per_unit'];
+            $isProduced = true;
         } elseif (isset($purchasePriceMap[$vKey]) && $purchasePriceMap[$vKey] > 0) {
             $materialCost = (float) $purchasePriceMap[$vKey];
         } elseif (isset($purchasePriceMap[$pKey]) && $purchasePriceMap[$pKey] > 0) {
@@ -251,21 +258,27 @@ class ProductCostService
         }
 
         // 2. Resolve Manufacturing Labour Cost per piece/unit
-        $labMap = $breakdown['labour'] ?? [];
+        // Only apply labour cost when the item has a production/BOM cost.
+        // Never use labour cost alone when material/base cost is 0, and do not add manufacturing labour to purchased items.
         $labourCost = 0.0;
+        if ($isProduced && $materialCost > 0) {
+            $labMap = $breakdown['labour'] ?? [];
 
-        if (array_key_exists($vKey, $labMap)) {
-            $labourCost = (float) $labMap[$vKey];
-        } elseif ($vObj !== null) {
-            $labourCost = $this->resolveLabourCost($p, $vObj);
-        } elseif (array_key_exists($pKey, $labMap)) {
-            $labourCost = (float) $labMap[$pKey];
-        } elseif ($p) {
-            $labourCost = $this->resolveLabourCost($p, null);
-        }
+            if (array_key_exists($vKey, $labMap)) {
+                $labourCost = (float) $labMap[$vKey];
+            } elseif ($vObj !== null) {
+                $labourCost = $this->resolveLabourCost($p, $vObj);
+            } elseif (array_key_exists($pKey, $labMap)) {
+                $labourCost = (float) $labMap[$pKey];
+            } elseif ($p) {
+                $labourCost = $this->resolveLabourCost($p, null);
+            }
 
-        if ($labourCost <= 0 && isset($latestProductionMap[$vKey]['labour_per_unit']) && $latestProductionMap[$vKey]['labour_per_unit'] > 0) {
-            $labourCost = (float) $latestProductionMap[$vKey]['labour_per_unit'];
+            if ($labourCost <= 0 && isset($latestProductionMap[$vKey]['labour_per_unit']) && $latestProductionMap[$vKey]['labour_per_unit'] > 0) {
+                $labourCost = (float) $latestProductionMap[$vKey]['labour_per_unit'];
+            } elseif ($labourCost <= 0 && isset($latestProductionMap[$pKey]['labour_per_unit']) && $latestProductionMap[$pKey]['labour_per_unit'] > 0) {
+                $labourCost = (float) $latestProductionMap[$pKey]['labour_per_unit'];
+            }
         }
 
         return [

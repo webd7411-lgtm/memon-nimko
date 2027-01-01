@@ -1112,6 +1112,11 @@ class ReportingController extends Controller
                 $baseKey = $p->id . '_0';
                 if ($is_kg) {
                     $matPerKg = (float)($bomBreakdown['material'][$baseKey] ?? 0);
+                    $isKgProduced = ($matPerKg > 0);
+                    if ($matPerKg <= 0 && isset($latestProductionMap[$baseKey]['rm_per_unit']) && $latestProductionMap[$baseKey]['rm_per_unit'] > 0) {
+                        $matPerKg = (float)$latestProductionMap[$baseKey]['rm_per_unit'];
+                        $isKgProduced = true;
+                    }
                     if ($matPerKg <= 0 && isset($latestProductPurchasePrices[$baseKey]) && $latestProductPurchasePrices[$baseKey] > 0) {
                         $matPerKg = (float)$latestProductPurchasePrices[$baseKey];
                     }
@@ -1126,10 +1131,16 @@ class ReportingController extends Controller
                         }
                     }
 
-                    $labPerKg = (float)($bomBreakdown['labour'][$baseKey] ?? 0);
-                    if ($labPerKg <= 0 && $defaultVar && $defaultVar->labour_cost !== null && (float)$defaultVar->labour_cost > 0) {
-                        $sVal = \App\Services\ProductCostService::variantSizeInKg($defaultVar);
-                        $labPerKg = ($sVal > 0) ? ((float)$defaultVar->labour_cost / $sVal) : (float)$defaultVar->labour_cost;
+                    $labPerKg = 0.0;
+                    if ($isKgProduced && $matPerKg > 0) {
+                        $labPerKg = (float)($bomBreakdown['labour'][$baseKey] ?? 0);
+                        if ($labPerKg <= 0 && $defaultVar && $defaultVar->labour_cost !== null && (float)$defaultVar->labour_cost > 0) {
+                            $sVal = \App\Services\ProductCostService::variantSizeInKg($defaultVar);
+                            $labPerKg = ($sVal > 0) ? ((float)$defaultVar->labour_cost / $sVal) : (float)$defaultVar->labour_cost;
+                        }
+                        if ($labPerKg <= 0 && isset($latestProductionMap[$baseKey]['labour_per_unit']) && $latestProductionMap[$baseKey]['labour_per_unit'] > 0) {
+                            $labPerKg = (float)$latestProductionMap[$baseKey]['labour_per_unit'];
+                        }
                     }
                     $valPrice = $matPerKg + $labPerKg;
                 } else {
