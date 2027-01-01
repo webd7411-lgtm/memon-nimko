@@ -271,6 +271,7 @@ class ProductController extends Controller
                 'alert_quantity'  => $request->input('alert_quantity') ? (int)$request->input('alert_quantity') : 0,
                 'note'            => $request->input('note'),
                 'recipe_batch_yield' => (float)($request->input('recipe_batch_yield', 1) ?: 1),
+                'labour_cost'     => max(0, round((float)($request->input('labour_cost', 0) ?: 0), 2)),
                 'image'           => $imagePath,
                 'created_at'      => now(),
                 'updated_at'      => now(),
@@ -282,6 +283,7 @@ class ProductController extends Controller
             $variantUnits = $request->input('variant_size_unit', []);
             $variantPrices = $request->input('variant_price', []);
             $variantCosts = $request->input('variant_cost_price', []);
+            $variantLabours = $request->input('variant_labour_cost', []);
             $variantStocks = $request->input('variant_stock', []);
             $variantBarcodes = $request->input('variant_barcode', []);
             $variantExpiries = $request->input('variant_expiry_date', []);
@@ -292,11 +294,35 @@ class ProductController extends Controller
             $totalStock = 0;
             $defaultPrice = 0;
             $createdVariants = [];
+
+            // Validate variant names: blank is only allowed when there is a single active variant
+            $activeVariantIndices = [];
+            foreach ($variantNames as $i => $vName) {
+                $vNameTrim = trim((string)$vName);
+                $sizeVal = floatval($variantSizes[$i] ?? 0);
+                $vPrice = floatval($variantPrices[$i] ?? 0);
+                if ($vNameTrim === '' && $vPrice == 0 && $sizeVal == 0) continue;
+                $activeVariantIndices[] = $i;
+            }
+            if (count($activeVariantIndices) > 1) {
+                foreach ($activeVariantIndices as $i) {
+                    if (trim((string)($variantNames[$i] ?? '')) === '') {
+                        DB::rollBack();
+                        return redirect()->back()->withInput()->with('error', 'When adding multiple variants, every variant must have a name.');
+                    }
+                }
+            }
+
             if (!empty($variantNames)) {
                 foreach ($variantNames as $i => $vName) {
+                    $vName    = trim((string)$vName);
                     $sizeVal  = floatval($variantSizes[$i] ?? 0);
                     $vPrice   = floatval($variantPrices[$i] ?? 0);
                     $vCost    = floatval($variantCosts[$i] ?? 0);
+                    $rawVarLabour = $variantLabours[$i] ?? null;
+                    $vLabour  = ($rawVarLabour !== null && trim((string)$rawVarLabour) !== '')
+                        ? max(0, round((float)$rawVarLabour, 2))
+                        : null;
                     $vStock   = floatval($variantStocks[$i] ?? 0);
                     $vBarcode = trim($variantBarcodes[$i] ?? '');
                     $vExpiry  = (!empty($variantExpiries[$i]) && trim((string)$variantExpiries[$i]) !== '') ? trim((string)$variantExpiries[$i]) : null;
@@ -304,13 +330,13 @@ class ProductController extends Controller
                     $isDefault = ($defaultVariantIndex == $i);
 
                     // Skip empty variant rows
-                    if (empty($vName) && $vPrice == 0 && $sizeVal == 0) continue;
+                    if ($vName === '' && $vPrice == 0 && $sizeVal == 0) continue;
 
                     // Convert size to DB value (grams to kg for kg products)
                     $dbSizeValue = $sizeVal;
                     if ($sizeUnit === 'kg') {
                         $dbSizeValue = $sizeVal / 1000;
-                        $sizeLabel = $vName . ' (' . number_format($dbSizeValue, 3) . ' KG)';
+                        $sizeLabel = $vName !== '' ? ($vName . ' (' . number_format($dbSizeValue, 3) . ' KG)') : (number_format($dbSizeValue, 3) . ' KG');
                     } else {
                         $sizeLabel = $vName;
                     }
@@ -330,6 +356,7 @@ class ProductController extends Controller
                         'price'           => $vPrice,
                         'wholesale_price' => 0,
                         'cost_price'      => $vCost,
+                        'labour_cost'     => $vLabour,
                         'stock_qty'       => $vStock,
                         'alert_quantity'  => 0,
                         'is_default'      => $isDefault,
@@ -337,6 +364,10 @@ class ProductController extends Controller
                         'expiry_date'     => $vExpiry,
                     ]);
                     $createdVariants[$i] = $variant->id;
+
+                    if ($isDefault || $defaultPrice == 0) {
+                        $defaultPrice = $vPrice;
+                    }
 
                     // Single variant stock entry
                     DB::table('stocks')->insert([
@@ -348,6 +379,10 @@ class ProductController extends Controller
                         'created_at'   => now(),
                         'updated_at'   => now(),
                     ]);
+                }
+
+                if ($defaultPrice > 0) {
+                    $product->update(['price' => $defaultPrice]);
                 }
             }
 
@@ -504,6 +539,7 @@ class ProductController extends Controller
                 'alert_quantity'  => $request->input('alert_quantity') ? (int)$request->input('alert_quantity') : 0,
                 'note'            => $request->input('note'),
                 'recipe_batch_yield' => (float)($request->input('recipe_batch_yield', 1) ?: 1),
+                'labour_cost'     => max(0, round((float)($request->input('labour_cost', 0) ?: 0), 2)),
                 'image'           => $imagePath,
             ]);
 
@@ -514,6 +550,7 @@ class ProductController extends Controller
             $variantSizeUnits = $request->input('variant_size_unit', []);
             $variantPrices = $request->input('variant_price', []);
             $variantCostPrices = $request->input('variant_cost_price', []);
+            $variantLabours = $request->input('variant_labour_cost', []);
             $variantStocks = $request->input('variant_stock', []);
             $variantBarcodes = $request->input('variant_barcode', []);
             $variantExpiries = $request->input('variant_expiry_date', []);
@@ -531,12 +568,32 @@ class ProductController extends Controller
             $defaultPrice = 0;
             $updatedVariantMap = [];
 
+            // Validate variant names: blank is only allowed when there is a single active variant
+            $activeVariantIndices = [];
+            foreach ($variantNames as $index => $vName) {
+                $vNameTrim = trim((string)$vName);
+                $sizeValue = floatval($variantSizeValues[$index] ?? 0);
+                $vPrice = floatval($variantPrices[$index] ?? 0);
+                if ($vNameTrim === '' && $vPrice == 0 && $sizeValue == 0) continue;
+                $activeVariantIndices[] = $index;
+            }
+            if (count($activeVariantIndices) > 1) {
+                foreach ($activeVariantIndices as $index) {
+                    if (trim((string)($variantNames[$index] ?? '')) === '') {
+                        DB::rollBack();
+                        return redirect()->back()->withInput()->with('error', 'When adding multiple variants, every variant must have a name.');
+                    }
+                }
+            }
+
             if (!empty($variantNames)) {
                 foreach ($variantNames as $index => $vName) {
-                    if (empty($vName)) continue;
+                    $vName = trim((string)$vName);
+                    $sizeValue = floatval($variantSizeValues[$index] ?? 0);
+                    $vPrice = floatval($variantPrices[$index] ?? 0);
+                    if ($vName === '' && $vPrice == 0 && $sizeValue == 0) continue;
 
                     $vId = $variantIds[$index] ?? null;
-                    $sizeValue = floatval($variantSizeValues[$index] ?? 0);
                     $sizeUnit = $variantSizeUnits[$index] ?? $request->input('unit_type');
 
                     $dbSizeValue = $sizeValue;
@@ -544,11 +601,14 @@ class ProductController extends Controller
                     
                     if ($sizeUnit === 'kg') {
                         $dbSizeValue = $sizeValue / 1000;
-                        $sizeLabel = $vName . ' (' . number_format($dbSizeValue, 3) . ' KG)';
+                        $sizeLabel = $vName !== '' ? ($vName . ' (' . number_format($dbSizeValue, 3) . ' KG)') : (number_format($dbSizeValue, 3) . ' KG');
                     }
 
-                    $vPrice = floatval($variantPrices[$index] ?? 0);
                     $vCost = floatval($variantCostPrices[$index] ?? 0);
+                    $rawVarLabour = $variantLabours[$index] ?? null;
+                    $vLabour = ($rawVarLabour !== null && trim((string)$rawVarLabour) !== '')
+                        ? max(0, round((float)$rawVarLabour, 2))
+                        : null;
                     $vStock = floatval($variantStocks[$index] ?? 0);
                     $vExpiry = (!empty($variantExpiries[$index]) && trim((string)$variantExpiries[$index]) !== '') ? trim((string)$variantExpiries[$index]) : null;
                     $isDefault = ((int)$variantDefault === $index);
@@ -573,6 +633,7 @@ class ProductController extends Controller
                         'price'           => $vPrice,
                         'wholesale_price' => 0,
                         'cost_price'      => $vCost,
+                        'labour_cost'     => $vLabour,
                         'alert_quantity'  => 0,
                         'is_default'      => $isDefault,
                         'is_active'       => true,
@@ -727,11 +788,14 @@ class ProductController extends Controller
             $stockQuery->where('branch_id', active_branch_id());
         }
         $branchStocks = $stockQuery->get();
-        $baseStock = (float)$branchStocks->where('variant_id', null)->sum('qty');
+        $baseStock = (float)$branchStocks->filter(fn($s) => empty($s->variant_id))->sum('qty');
+        $isKgEdit = strtolower($product->unit_type ?? '') === 'kg';
+        $defaultEditVar = $product->variants->firstWhere('is_default', 1) ?? $product->variants->first();
+        $defaultEditVarId = $defaultEditVar ? $defaultEditVar->id : null;
 
         foreach ($product->variants as $variant) {
             $vStock = (float)$branchStocks->where('variant_id', $variant->id)->sum('qty');
-            if ($variant->is_default || ($product->variants->first() && $product->variants->first()->id == $variant->id)) {
+            if (!$isKgEdit && $defaultEditVarId !== null && $variant->id == $defaultEditVarId) {
                 $vStock += $baseStock;
             }
             $variant->stock_qty = $vStock;
@@ -834,10 +898,11 @@ class ProductController extends Controller
             $unitName = $p->unit->name ?? ($p->unit_type ? strtoupper($p->unit_type) : 'Pc');
             if ($p->variants->count() > 0) {
                 foreach ($p->variants as $v) {
+                    $vLabel = trim((string)($v->size_label ?: $v->variant_name));
                     $results[] = [
                         'id'         => $p->id,
                         'variant_id' => $v->id,
-                        'item_name'  => $p->item_name . ' (' . ($v->size_label ?: $v->variant_name) . ')',
+                        'item_name'  => $p->item_name . ($vLabel !== '' ? ' (' . $vLabel . ')' : ''),
                         'item_code'  => $p->item_code,
                         'barcode'    => $p->barcode_path,
                         'price'      => $v->price ?: $p->price,
@@ -926,14 +991,33 @@ class ProductController extends Controller
 
         foreach ($products as $p) {
             $baseStock = (float)($stockMap[$p->id . '_0'] ?? 0);
-            $p->active_branch_kg_stock = $baseStock / 1000;
+            $isKg = strtolower($p->unit_type ?? '') === 'kg';
 
-            foreach ($p->variants as $v) {
-                $vStock = (float)($stockMap[$p->id . '_' . $v->id] ?? 0);
-                if ($v->is_default || ($p->variants->first() && $p->variants->first()->id == $v->id)) {
-                    $vStock += $baseStock;
+            if ($isKg) {
+                $totalKgGrams = $baseStock;
+                foreach ($p->variants as $v) {
+                    $vQty = (float)($stockMap[$p->id . '_' . $v->id] ?? 0);
+                    $v->stock_qty = $vQty;
+                    if ($vQty != 0) {
+                        $vSize = (float)($v->size_value ?? 1);
+                        $vGrams = in_array(strtolower($v->size_unit ?? ''), ['g', 'gm', 'gram', 'grams'], true)
+                            ? ($vSize > 0 ? $vSize : 1000)
+                            : ($vSize > 0 ? $vSize * 1000 : 1000);
+                        $totalKgGrams += ($vQty * $vGrams);
+                    }
                 }
-                $v->stock_qty = $vStock;
+                $p->active_branch_kg_stock = round($totalKgGrams / 1000, 3);
+            } else {
+                $p->active_branch_kg_stock = $baseStock / 1000;
+                $defaultVarObj = $p->variants->firstWhere('is_default', 1) ?? $p->variants->first();
+                $defaultVarId  = $defaultVarObj ? $defaultVarObj->id : null;
+                foreach ($p->variants as $v) {
+                    $vStock = (float)($stockMap[$p->id . '_' . $v->id] ?? 0);
+                    if ($defaultVarId !== null && $v->id == $defaultVarId) {
+                        $vStock += $baseStock;
+                    }
+                    $v->stock_qty = $vStock;
+                }
             }
         }
 
@@ -961,6 +1045,7 @@ class ProductController extends Controller
             $unitTypes = $request->input('unit_type', []);
             $alertQtys = $request->input('alert_quantity', []);
             $brandIds = $request->input('brand_id', []);
+            $productLabours = $request->input('product_labour_cost', []);
 
             // Variant data arrays (keyed by product_id)
             $variantNames = $request->input('variant_name', []);
@@ -968,6 +1053,7 @@ class ProductController extends Controller
             $variantSizeUnits = $request->input('variant_size_unit', []);
             $variantPrices = $request->input('variant_price', []);
             $variantCostPrices = $request->input('variant_cost_price', []);
+            $variantLabours = $request->input('variant_labour_cost', []);
             $variantStocks = $request->input('variant_stock', []);
             $variantIds = $request->input('variant_id', []);
             $variantDefaults = $request->input('variant_default', []);
@@ -984,6 +1070,7 @@ class ProductController extends Controller
                     'alert_quantity'  => isset($alertQtys[$pid]) ? (int)$alertQtys[$pid] : $product->alert_quantity,
                     'brand_id'        => isset($brandIds[$pid]) ? (int)$brandIds[$pid] : $product->brand_id,
                     'price'           => isset($prices[$pid]) ? (float)$prices[$pid] : $product->price,
+                    'labour_cost'     => isset($productLabours[$pid]) ? max(0, round((float)$productLabours[$pid], 2)) : $product->labour_cost,
                 ]);
 
                 // --- Sync Variants for this product ---
@@ -1001,7 +1088,7 @@ class ProductController extends Controller
 
                 if (!empty($vNames)) {
                     foreach ($vNames as $idx => $vName) {
-                        if (empty($vName)) continue;
+                        if (trim((string)$vName) === '' && count($vNames) > 1) continue;
                         if (!isset($vIds[$idx]) || empty($vIds[$idx])) continue;
 
                         $vId = $vIds[$idx];
@@ -1009,6 +1096,10 @@ class ProductController extends Controller
                         $sizeUnit = $variantSizeUnits[$pid][$idx] ?? ($product->unit_type ?? 'piece');
                         $vPrice = (float)($variantPrices[$pid][$idx] ?? 0);
                         $vCost = (float)($variantCostPrices[$pid][$idx] ?? 0);
+                        $rawVarLabour = $variantLabours[$pid][$idx] ?? null;
+                        $vLabour = ($rawVarLabour !== null && trim((string)$rawVarLabour) !== '')
+                            ? max(0, round((float)$rawVarLabour, 2))
+                            : null;
                         // For KG products, use single product-level stock instead of per-variant
                         if ($product->unit_type == 'kg' && isset($kgStocks[$pid])) {
                             $vStockQty = (float)$kgStocks[$pid] * 1000;
@@ -1033,6 +1124,7 @@ class ProductController extends Controller
                             'price'           => $vPrice,
                             'wholesale_price' => 0,
                             'cost_price'      => $vCost,
+                            'labour_cost'     => $vLabour,
                             'alert_quantity'  => 0,
                             'is_default'      => $isDefault,
                             'is_active'       => true,
@@ -1046,8 +1138,8 @@ class ProductController extends Controller
                             }
                             $variant->update($variantData);
 
-                            // For non-KG, update active branch stock record in stocks table
-                            if ($product->unit_type != 'kg') {
+                            // For non-KG, update active branch stock record in stocks table (skip in All Branches mode to avoid cross-branch duplication)
+                            if ($product->unit_type != 'kg' && !is_all_branches()) {
                                 $stockRec = DB::table('stocks')
                                     ->where('product_id', $product->id)
                                     ->where('variant_id', $variant->id)
@@ -1178,72 +1270,97 @@ class ProductController extends Controller
                             }
                         }
                     }
+                }
 
-                    // After variant loop: update product-level stock for KG products
-                    if ($product->unit_type == 'kg' && isset($kgStocks[$pid])) {
-                        $newKg = (float)$kgStocks[$pid];
-                        $kgQtyGrams = $newKg * 1000;
-                        $stockRec = DB::table('stocks')
-                            ->where('product_id', $product->id)
-                            ->whereNull('variant_id')
-                            ->where('branch_id', active_branch_id())
-                            ->where(function($q) {
-                                $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0);
-                            })
-                            ->first();
+                // After variant loop: update product-level stock for KG products (skip in All Branches mode to avoid cross-branch duplication)
+                if ($product->unit_type == 'kg' && isset($kgStocks[$pid]) && !is_all_branches()) {
+                    $newKg = (float)$kgStocks[$pid];
+                    $kgQtyGrams = $newKg * 1000;
+                    $branchIdNow = active_branch_id();
 
-                        $oldKg = $stockRec ? ((float)$stockRec->qty / 1000) : 0;
-                        $diffKg = $newKg - $oldKg;
+                    $stockRec = DB::table('stocks')
+                        ->where('product_id', $product->id)
+                        ->where(function ($q) {
+                            $q->whereNull('variant_id')->orWhere('variant_id', 0);
+                        })
+                        ->where('branch_id', $branchIdNow)
+                        ->where(function ($q) {
+                            $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0);
+                        })
+                        ->first();
 
-                        if ($stockRec) {
-                            DB::table('stocks')
-                                ->where('id', $stockRec->id)
-                                ->update(['qty' => $kgQtyGrams, 'updated_at' => now()]);
-                        } else {
-                            DB::table('stocks')->insert([
-                                'branch_id'    => active_branch_id(),
-                                'warehouse_id' => null,
-                                'product_id'   => $product->id,
-                                'variant_id'   => null,
-                                'qty'          => $kgQtyGrams,
-                                'created_at'   => now(),
-                                'updated_at'   => now(),
-                            ]);
-                        }
+                    // Calculate current total KG (base grams + any variant pack rows) before unifying into base grams
+                    $oldTotalGrams = $stockRec ? (float)$stockRec->qty : 0.0;
+                    $kgVarRows = DB::table('stocks')
+                        ->where('product_id', $product->id)
+                        ->where('branch_id', $branchIdNow)
+                        ->whereNotNull('variant_id')
+                        ->where('variant_id', '>', 0)
+                        ->where(function ($q) {
+                            $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0);
+                        })
+                        ->get();
+                    foreach ($kgVarRows as $kvr) {
+                        $vObj = ProductVariant::find($kvr->variant_id);
+                        $vSize = (float)($vObj->size_value ?? 1);
+                        $vGrams = ($vObj && in_array(strtolower($vObj->size_unit ?? ''), ['g', 'gm', 'gram', 'grams'], true))
+                            ? ($vSize > 0 ? $vSize : 1000)
+                            : ($vSize > 0 ? $vSize * 1000 : 1000);
+                        $oldTotalGrams += (float)$kvr->qty * $vGrams;
+                        DB::table('stocks')->where('id', $kvr->id)->update(['qty' => 0, 'updated_at' => now()]);
+                    }
 
-                        if ($diffKg != 0) {
-                            $adjType = $diffKg > 0 ? 'increase' : 'decrease';
-                            $adjQtyKg = abs($diffKg);
+                    $oldKg = $oldTotalGrams / 1000;
+                    $diffKg = $newKg - $oldKg;
 
-                            $refNo = 'ADJ-' . date('Ymd') . '-' . str_pad(
-                                (\App\Models\StockAdjustment::whereDate('created_at', today())->count() + 1), 3, '0', STR_PAD_LEFT
-                            ) . '-' . strtoupper(\Illuminate\Support\Str::random(3));
+                    if ($stockRec) {
+                        DB::table('stocks')
+                            ->where('id', $stockRec->id)
+                            ->update(['qty' => $kgQtyGrams, 'updated_at' => now()]);
+                    } else {
+                        DB::table('stocks')->insert([
+                            'branch_id'    => $branchIdNow,
+                            'warehouse_id' => null,
+                            'product_id'   => $product->id,
+                            'variant_id'   => null,
+                            'qty'          => $kgQtyGrams,
+                            'created_at'   => now(),
+                            'updated_at'   => now(),
+                        ]);
+                    }
 
-                            $adjId = DB::table('stock_adjustments')->insertGetId([
-                                'ref_no'          => $refNo,
-                                'adjustment_date' => now()->toDateString(),
-                                'type'            => $adjType,
-                                'reason'          => 'Bulk Edit Stock Adjustment',
-                                'notes'           => 'Updated from Bulk Edit (Old: ' . $oldKg . ' KG, New: ' . $newKg . ' KG)',
-                                'created_by'      => Auth::id(),
-                                'branch_id'       => active_branch_id(),
-                                'warehouse_id'    => null,
-                                'created_at'      => now(),
-                                'updated_at'      => now(),
-                            ]);
+                    if (abs($diffKg) > 0.0001) {
+                        $adjType = $diffKg > 0 ? 'increase' : 'decrease';
+                        $adjQtyKg = abs($diffKg);
 
-                            DB::table('stock_adjustment_items')->insert([
-                                'adjustment_id' => $adjId,
-                                'product_id'    => $product->id,
-                                'variant_id'    => null,
-                                'unit'          => 'KG',
-                                'qty'           => $adjQtyKg,
-                                'qty_stock'     => $adjQtyKg * 1000,
-                                'notes'         => 'Bulk edit adjustment',
-                                'created_at'    => now(),
-                                'updated_at'    => now(),
-                            ]);
-                        }
+                        $refNo = 'ADJ-' . date('Ymd') . '-' . str_pad(
+                            (\App\Models\StockAdjustment::whereDate('created_at', today())->count() + 1), 3, '0', STR_PAD_LEFT
+                        ) . '-' . strtoupper(\Illuminate\Support\Str::random(3));
+
+                        $adjId = DB::table('stock_adjustments')->insertGetId([
+                            'ref_no'          => $refNo,
+                            'adjustment_date' => now()->toDateString(),
+                            'type'            => $adjType,
+                            'reason'          => 'Bulk Edit Stock Adjustment',
+                            'notes'           => 'Updated from Bulk Edit (Old: ' . round($oldKg, 3) . ' KG, New: ' . round($newKg, 3) . ' KG)',
+                            'created_by'      => Auth::id(),
+                            'branch_id'       => $branchIdNow,
+                            'warehouse_id'    => null,
+                            'created_at'      => now(),
+                            'updated_at'      => now(),
+                        ]);
+
+                        DB::table('stock_adjustment_items')->insert([
+                            'adjustment_id' => $adjId,
+                            'product_id'    => $product->id,
+                            'variant_id'    => null,
+                            'unit'          => 'KG',
+                            'qty'           => $adjQtyKg,
+                            'qty_stock'     => $adjQtyKg * 1000,
+                            'notes'         => 'Bulk edit adjustment',
+                            'created_at'    => now(),
+                            'updated_at'    => now(),
+                        ]);
                     }
                 }
             }
@@ -1267,37 +1384,48 @@ class ProductController extends Controller
         try {
             DB::beginTransaction();
 
-            // 1. Reset all stock values in stocks table (branch-wise)
-            DB::table('stocks')->where('branch_id', active_branch_id())->update([
+            $isAll = is_all_branches();
+            $activeBranch = active_branch_id();
+
+            // Capture affected product IDs BEFORE zeroing stocks
+            $branchProductsQuery = DB::table('stocks')->where('qty', '!=', 0);
+            if (!$isAll) {
+                $branchProductsQuery->where('branch_id', $activeBranch);
+            }
+            $branchProductsForReset = $branchProductsQuery->distinct()->pluck('product_id')->toArray();
+
+            // 1. Reset all stock values in stocks table
+            $stocksResetQ = DB::table('stocks');
+            if (!$isAll) {
+                $stocksResetQ->where('branch_id', $activeBranch);
+            }
+            $stocksResetQ->update([
                 'qty' => 0,
                 'reserved_qty' => 0,
                 'updated_at' => now()
             ]);
 
-            // 2. Reset all stock values in warehouse_stocks table (branch-wise)
-            DB::table('warehouse_stocks')->where('branch_id', active_branch_id())->update([
+            // 2. Reset all stock values in warehouse_stocks table
+            $whResetQ = DB::table('warehouse_stocks');
+            if (!$isAll) {
+                $whResetQ->where('branch_id', $activeBranch);
+            }
+            $whResetQ->update([
                 'quantity' => 0,
                 'updated_at' => now()
             ]);
 
-            // 3. Reset stock values in product_variants for products that have stock in active branch
-            $branchProductsForReset = \DB::table('stocks')
-                ->where('branch_id', active_branch_id())
-                ->where('qty', '>', 0)
-                ->pluck('product_id')
-                ->toArray();
+            // 3. Reset stock values in product_variants for affected products
             if (!empty($branchProductsForReset)) {
-                \DB::table('product_variants')
+                DB::table('product_variants')
                     ->whereIn('product_id', $branchProductsForReset)
                     ->update([
                         'stock_qty' => 0,
                         'updated_at' => now()
                     ]);
-            }
 
-            // 4. Reset initial_stock in products that have stock in active branch
-            if (!empty($branchProductsForReset)) {
-                \DB::table('products')
+                // 4. Reset initial_stock in products
+                DB::table('products')
                     ->whereIn('id', $branchProductsForReset)
                     ->update([
                         'initial_stock' => 0,
@@ -1305,9 +1433,12 @@ class ProductController extends Controller
                     ]);
             }
 
-            // 5. Store reset timestamp in storage to filter stock reports (branch-specific)
-            $branchIdForReset = active_branch_id();
-            \Illuminate\Support\Facades\Storage::put('stock_reset_timestamp_' . $branchIdForReset . '.txt', now()->toDateTimeString());
+            // 5. Store reset timestamp in storage (branch-specific or global)
+            if ($isAll) {
+                \Illuminate\Support\Facades\Storage::put('stock_reset_timestamp.txt', now()->toDateTimeString());
+            } else {
+                \Illuminate\Support\Facades\Storage::put('stock_reset_timestamp_' . $activeBranch . '.txt', now()->toDateTimeString());
+            }
 
             DB::commit();
 

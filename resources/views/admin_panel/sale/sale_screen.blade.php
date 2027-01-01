@@ -1458,6 +1458,16 @@
                                         </optgroup>
                                     @endif
 
+                                    @if(isset($vendors) && $vendors->count() > 0)
+                                        <optgroup label="🏭 VENDORS">
+                                            @foreach($vendors as $vendor)
+                                                <option value="vendor_{{ $vendor->id }}" data-type="vendor" {{ (isset($sale) && $sale->customer === "vendor_" . $vendor->id) ? "selected" : "" }} data-phone="{{ $vendor->phone }}">
+                                                    🏭 {{ $vendor->name }} (Vendor) {{ $vendor->phone ? '- ' . $vendor->phone : '' }}
+                                                </option>
+                                            @endforeach
+                                        </optgroup>
+                                    @endif
+
                                     @if(isset($distributorCustomers) && $distributorCustomers->count() > 0)
                                         <optgroup label="🏪 MARKET / RETAIL SHOPS">
                                             @foreach($distributorCustomers as $dc)
@@ -2977,6 +2987,11 @@ $(document).ready(function() {
                       .attr('style', 'font-size: 10px; padding: 2px 6px;')
                       .html('<i class="fas fa-user-tag me-1"></i> Regular Customer');
             }
+        } else if (type === 'vendor') {
+            $badge.attr('class', 'badge bg-info text-dark border-0 fw-bold')
+                  .removeAttr('style')
+                  .attr('style', 'font-size: 10px; padding: 2px 6px;')
+                  .html('<i class="fas fa-building me-1"></i> Vendor');
         }
     }
 

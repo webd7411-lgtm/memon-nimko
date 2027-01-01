@@ -32,8 +32,13 @@ class SyncVariantStock extends Command
         $this->info("Starting Variant & Stock Synchronization...");
         $this->info("==================================================");
 
-        // 1. Find all products that have variants
-        $productsWithVariants = Product::whereHas('variants')->with('variants')->get();
+        // 1. Find all NON-KG products that have variants (KG products store bulk grams on variant_id IS NULL)
+        $productsWithVariants = Product::whereHas('variants')
+            ->where(function ($q) {
+                $q->whereNull('unit_type')->orWhere('unit_type', '!=', 'kg');
+            })
+            ->with('variants')
+            ->get();
         $this->info("Found {$productsWithVariants->count()} products with variants in database.");
 
         $updatedProductionCount = 0;

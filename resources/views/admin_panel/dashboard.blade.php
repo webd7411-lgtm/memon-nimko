@@ -1033,7 +1033,7 @@
                 <span class="kpi-label-text">Stock Inventory</span>
                 <div class="kpi-icon-box" style="background:#eef2ff; color:#4f46e5;"><i class="fas fa-boxes"></i></div>
               </div>
-              <div class="kpi-amount-val">Rs {{ number_format($stockInventoryValue, 0) }}</div>
+              <div class="kpi-amount-val">{{ can_view_stock_values() ? ('Rs ' . number_format($stockInventoryValue, 0)) : '—' }}</div>
               <div class="kpi-sub-detail">On-Hand Goods</div>
             </div>
             <div class="kpi-arrow-link" style="color:#4f46e5;"><span>Inventory</span><i class="fas fa-chevron-right"></i></div>

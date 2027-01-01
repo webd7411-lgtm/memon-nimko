@@ -3,6 +3,7 @@
 namespace App\Exceptions;
 
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Throwable;
 
 class Handler extends ExceptionHandler
@@ -53,6 +54,26 @@ class Handler extends ExceptionHandler
     {
         $this->reportable(function (Throwable $e) {
             //
+        });
+
+        $this->renderable(function (HttpException $e, $request) {
+            if ($e->getStatusCode() === 419) {
+                if ($request->expectsJson()) {
+                    return response()->json([
+                        'message' => 'Your session has expired. Please refresh and try again.',
+                    ], 419);
+                }
+
+                if ($request->is('login')) {
+                    return redirect()->route('login')
+                        ->withInput($request->except('password', '_token'))
+                        ->with('warning', 'Session expired. Please sign in again.');
+                }
+
+                return redirect()->back()
+                    ->withInput($request->except('password', '_token'))
+                    ->with('error', 'Page expired due to inactivity. Please try again.');
+            }
         });
     }
 }

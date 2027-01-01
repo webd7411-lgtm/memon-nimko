@@ -329,6 +329,58 @@
           <label class="pc-label"><i class="bi bi-card-text me-1 text-success"></i> Notes</label>
           <input type="text" name="notes" class="pc-input" placeholder="Optional notes for batch...">
         </div>
+
+        <div class="col-12 col-sm-6 col-md-3">
+          <label class="pc-label"><i class="bi bi-signpost-split me-1 text-success"></i> Routing Mode</label>
+          <select name="routing_mode" id="routingModeSelect" class="pc-select">
+            <option value="wip" selected>Batch Routing (WIP — Finishing / Packing)</option>
+            <option value="direct">Direct to Warehouse Stock</option>
+          </select>
+        </div>
+
+        <div class="col-12 col-sm-6 col-md-3 wip-routing-field">
+          <label class="pc-label"><i class="bi bi-layers me-1 text-success"></i> Initial Stage</label>
+          <select name="initial_stage" class="pc-select">
+            @foreach($stages ?? [] as $stage)
+              <option value="{{ $stage->code }}" {{ $loop->first ? 'selected' : '' }}>{{ $stage->name }}</option>
+            @endforeach
+          </select>
+        </div>
+
+        <div class="col-12 col-sm-6 col-md-4 wip-routing-field">
+          <label class="pc-label d-flex justify-content-between align-items-center">
+            <span><i class="bi bi-box2 me-1 text-success"></i> Container (Optional)</span>
+            <button type="button" class="btn btn-sm btn-outline-success py-0 px-2" style="font-size:0.72rem;font-weight:700;border-radius:6px;" data-bs-toggle="modal" data-bs-target="#quickContainerModal">
+              <i class="bi bi-plus-lg"></i> New Container
+            </button>
+          </label>
+          <select name="container_id" id="createContainerSelect" class="pc-select">
+            <option value="">-- Select Container --</option>
+            @foreach($containers ?? [] as $c)
+              <option value="{{ $c->id }}">{{ $c->name }}{{ $c->capacity_note ? ' (' . $c->capacity_note . ')' : '' }}</option>
+            @endforeach
+          </select>
+        </div>
+
+        <div class="col-12 col-sm-6 col-md-2 wip-routing-field">
+          <label class="pc-label"><i class="bi bi-123 me-1 text-success"></i> Container Count</label>
+          <input type="number" name="container_qty" class="pc-input" min="1" placeholder="e.g. 3">
+        </div>
+
+        <div class="col-12 col-sm-6 col-md-4 wip-routing-field">
+          <label class="pc-label d-flex justify-content-between align-items-center">
+            <span><i class="bi bi-cpu me-1 text-success"></i> Machine (Optional)</span>
+            <button type="button" class="btn btn-sm btn-outline-success py-0 px-2" style="font-size:0.72rem;font-weight:700;border-radius:6px;" data-bs-toggle="modal" data-bs-target="#quickMachineModal">
+              <i class="bi bi-plus-lg"></i> New Machine
+            </button>
+          </label>
+          <select name="machine_id" id="createMachineSelect" class="pc-select">
+            <option value="">-- Select Machine --</option>
+            @foreach($machines ?? [] as $m)
+              <option value="{{ $m->id }}">{{ $m->name }}{{ $m->code ? ' [' . $m->code . ']' : '' }}</option>
+            @endforeach
+          </select>
+        </div>
       </div>
     </div>
 
@@ -342,11 +394,15 @@
         <table class="pc-table">
           <thead>
             <tr>
-              <th class="text-start" style="width:35%;">Product</th>
-              <th style="width:15%;">Code</th>
-              <th style="width:15%;">Unit</th>
-              <th style="width:18%;">Entered Qty (KG/Pc)</th>
-              <th style="width:17%;">Note</th>
+              <th class="text-start" style="width:22%;">Product</th>
+              <th style="width:8%;">Code</th>
+              <th style="width:7%;">Unit</th>
+              <th style="width:11%;">Entered Qty (KG/Pc)</th>
+              <th style="width:9%;">Labour / Pc</th>
+              <th style="width:10%;">Total Labour</th>
+              <th style="width:10%;">Extra Cost</th>
+              <th style="width:12%;">Extra Remark</th>
+              <th style="width:11%;">Note</th>
               <th style="width:50px;">Action</th>
             </tr>
           </thead>
@@ -371,6 +427,7 @@
                           data-code="{{ $code }}"
                           data-unit="{{ $unitName }}"
                           data-size-value="{{ $sizeVal }}"
+                          data-labour-cost="{{ number_format((float)($v->resolved_labour_cost ?? 0), 2, '.', '') }}"
                           data-is-gram="{{ $p->unit_type === 'kg' || str_contains(strtolower($p->item_name), 'gram') || str_contains(strtolower($p->unit->name ?? ''), 'gram') ? '1' : '0' }}">
                           {{ $p->item_code }} - {{ $fullName }}
                         </option>
@@ -381,6 +438,7 @@
                         data-code="{{ $p->item_code }}"
                         data-unit="{{ $p->unit_type === 'kg' ? 'KG' : ($p->unit->name ?? 'Pc') }}"
                         data-size-value="1"
+                        data-labour-cost="{{ number_format((float)($p->resolved_labour_cost ?? 0), 2, '.', '') }}"
                         data-is-gram="{{ $p->unit_type === 'kg' || str_contains(strtolower($p->item_name), 'gram') || str_contains(strtolower($p->unit->name ?? ''), 'gram') ? '1' : '0' }}">
                         {{ $p->item_code }} - {{ $p->item_name }}
                       </option>
@@ -401,7 +459,22 @@
                 <span class="mobile-lbl">Entered Qty</span>
                 <input type="number" step="0.001" name="qty[]" class="pc-input qty-input text-center fw-bold" required min="0.001" placeholder="0.000">
                 <small class="text-muted d-block conversion-display" style="font-size:0.75rem;"></small>
-                <input type="hidden" name="item_cost[]" class="item-cost" value="0">
+              </td>
+              <td>
+                <span class="mobile-lbl">Labour / Pc</span>
+                <input type="number" step="0.01" min="0" name="item_labour_per_pc[]" class="pc-input labour-per-pc-input text-center fw-bold text-success" placeholder="0.00">
+              </td>
+              <td>
+                <span class="mobile-lbl">Total Labour</span>
+                <input type="number" step="0.01" min="0" name="item_labour_total[]" class="pc-input labour-total-input text-center fw-bold text-primary" placeholder="0.00">
+              </td>
+              <td>
+                <span class="mobile-lbl">Extra Cost</span>
+                <input type="number" step="0.01" min="0" name="item_cost[]" class="pc-input item-cost text-center fw-bold text-warning-emphasis" placeholder="0.00">
+              </td>
+              <td>
+                <span class="mobile-lbl">Extra Remark</span>
+                <input type="text" name="item_extra_remark[]" class="pc-input extra-remark-input" placeholder="e.g. Gas, Packing...">
               </td>
               <td>
                 <span class="mobile-lbl">Note</span>
@@ -417,10 +490,16 @@
         </table>
       </div>
 
-      <div class="mt-3">
+      <div class="mt-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
         <button type="button" class="btn btn-outline-success btn-sm fw-bold px-3 py-2" id="addRow" style="border-radius:6px;">
           <i class="bi bi-plus-lg me-1"></i> Add More Product Row
         </button>
+
+        <div class="d-flex align-items-center gap-2 flex-wrap" style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:6px 10px;">
+          <span class="small fw-bold text-success"><i class="bi bi-people-fill me-1"></i> Split Lump-Sum Batch Labour:</span>
+          <input type="number" step="0.01" min="0" id="lumpSumLabourInput" class="pc-input" style="width:140px;" placeholder="Total Mazdoori Rs">
+          <button type="button" class="btn btn-success btn-sm fw-bold" id="splitLumpSumBtn" style="border-radius:6px;">Split Across Qty</button>
+        </div>
       </div>
     </div>
 
@@ -478,13 +557,38 @@
         </table>
       </div>
 
+      <div class="mt-3 p-3 rounded-3 d-flex align-items-center justify-content-between flex-wrap gap-3" style="background:#f8fafc; border:1px solid #e2e8f0;">
+        <div class="d-flex align-items-center flex-wrap gap-4">
+          <div>
+            <div class="text-muted small fw-semibold text-uppercase">Raw Material Cost</div>
+            <div class="fw-bold fs-6 text-dark" id="totalRmCost">Rs 0.00</div>
+          </div>
+          <div>
+            <div class="text-muted small fw-semibold text-uppercase">Labour Cost</div>
+            <div class="fw-bold fs-6 text-success" id="totalLabourCost">Rs 0.00</div>
+          </div>
+          <div>
+            <div class="text-muted small fw-semibold text-uppercase">Extra Cost</div>
+            <div class="fw-bold fs-6 text-warning-emphasis" id="totalExtraCost">Rs 0.00</div>
+          </div>
+          <div>
+            <div class="text-muted small fw-semibold text-uppercase">Total Batch Cost</div>
+            <div class="fw-bold fs-5 text-primary" id="totalProdCost">Rs 0.00</div>
+          </div>
+          <div>
+            <div class="text-muted small fw-semibold text-uppercase">Avg Cost / Unit</div>
+            <div class="fw-bold fs-6 text-secondary" id="avgUnitCost">Rs 0.00</div>
+          </div>
+        </div>
+      </div>
+
       <div class="mt-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
         <button type="button" class="btn btn-outline-success btn-sm fw-bold px-3 py-2" id="addRmRow" style="border-radius:6px;">
           <i class="bi bi-plus-lg me-1"></i> Add More Raw Material / Ingredient
         </button>
 
         <div class="d-flex align-items-center gap-3 ms-auto">
-          <button type="submit" class="btn text-white fw-bold px-4 py-2" style="background-color:#0e8349; border-radius:6px; box-shadow: 0 4px 10px rgba(14, 131, 73, 0.2);">
+          <button type="submit" id="saveProductionBtn" class="btn text-white fw-bold px-4 py-2" style="background-color:#0e8349; border-radius:6px; box-shadow: 0 4px 10px rgba(14, 131, 73, 0.2);">
             <i class="bi bi-floppy-fill me-1"></i> Save Production Batch
           </button>
         </div>
@@ -501,9 +605,36 @@
 $(document).ready(function() {
   $('.select2').select2({ width: '100%', placeholder: 'Select product...' });
 
+  function formatRs(val) {
+    return 'Rs ' + (parseFloat(val) || 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  }
+
+  function syncRowLabourFromRate(row) {
+    var qty = parseFloat(row.find('.qty-input').val()) || 0;
+    var rate = parseFloat(row.find('.labour-per-pc-input').val()) || 0;
+    var total = qty * rate;
+    row.find('.labour-total-input').val(total > 0 ? total.toFixed(2) : '');
+  }
+
+  function syncRowLabourFromTotal(row) {
+    var qty = parseFloat(row.find('.qty-input').val()) || 0;
+    var totalLab = parseFloat(row.find('.labour-total-input').val()) || 0;
+    var rate = qty > 0 ? (totalLab / qty) : 0;
+    row.find('.labour-per-pc-input').val(rate > 0 ? rate.toFixed(2) : '');
+  }
+
   function calcTotalCost() {
-    var total = 0;
-    $('.item-cost').each(function() { total += parseFloat($(this).val()) || 0; });
+    var rmTotal = 0;
+    var labourTotal = 0;
+    var extraItemCost = 0;
+    var totalQty = 0;
+
+    $('.item-cost').each(function() { extraItemCost += parseFloat($(this).val()) || 0; });
+    $('#productionItems tr').each(function() {
+      totalQty += parseFloat($(this).find('.qty-input').val()) || 0;
+      labourTotal += parseFloat($(this).find('.labour-total-input').val()) || 0;
+    });
+
     $('.rm-row').each(function() {
       var qty = parseFloat($(this).find('.rm-qty').val()) || 0;
       var cost = parseFloat($(this).find('.rm-cost').val()) || 0;
@@ -511,13 +642,57 @@ $(document).ready(function() {
       if (factor <= 0) factor = 1;
       var rowTotal = qty * (cost / factor);
       $(this).find('.rm-total').text(rowTotal.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2}));
-      total += rowTotal;
+      rmTotal += rowTotal;
     });
-    $('#totalProdCost').text('Rs ' + total.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2}));
+
+    var total = rmTotal + labourTotal + extraItemCost;
+    var avgUnit = totalQty > 0 ? (total / totalQty) : 0;
+    $('#totalRmCost').text(formatRs(rmTotal));
+    $('#totalLabourCost').text(formatRs(labourTotal));
+    $('#totalExtraCost').text(formatRs(extraItemCost));
+    $('#totalProdCost').text(formatRs(total));
+    $('#avgUnitCost').text(formatRs(avgUnit));
   }
 
   $(document).on('input', '.item-cost', calcTotalCost);
   $(document).on('input', '.rm-qty, .rm-cost', function() {
+    calcTotalCost();
+  });
+
+  $(document).on('input', '.labour-per-pc-input', function() {
+    syncRowLabourFromRate($(this).closest('tr'));
+    calcTotalCost();
+  });
+
+  $(document).on('input', '.labour-total-input', function() {
+    syncRowLabourFromTotal($(this).closest('tr'));
+    calcTotalCost();
+  });
+
+  $('#splitLumpSumBtn').click(function() {
+    var lump = parseFloat($('#lumpSumLabourInput').val()) || 0;
+    var rows = [];
+    var totalQty = 0;
+    $('#productionItems tr').each(function() {
+      var q = parseFloat($(this).find('.qty-input').val()) || 0;
+      if (q > 0) {
+        rows.push({ row: $(this), qty: q });
+        totalQty += q;
+      }
+    });
+    if (totalQty <= 0 || rows.length === 0) {
+      alert('Please enter product quantities first before splitting lump-sum labour.');
+      return;
+    }
+    var assigned = 0;
+    rows.forEach(function(item, idx) {
+      var share = (idx === rows.length - 1)
+        ? Math.round((lump - assigned) * 100) / 100
+        : Math.round(((item.qty / totalQty) * lump) * 100) / 100;
+      assigned += share;
+      item.row.find('.labour-total-input').val(share.toFixed(2));
+      item.row.find('.labour-per-pc-input').val((share / item.qty).toFixed(2));
+    });
     calcTotalCost();
   });
 
@@ -560,8 +735,12 @@ $(document).ready(function() {
     row.find('.code-display').val(opt.data('code') || '');
     row.find('.unit-display').val(opt.data('unit') || 'Pc');
     row.find('.selected-variant-id').val(opt.data('variant-id') || '');
+    let defaultLab = parseFloat(opt.data('labour-cost') || 0);
+    row.find('.labour-per-pc-input').val(defaultLab > 0 ? defaultLab.toFixed(2) : '');
+    syncRowLabourFromRate(row);
     updateConversion(row);
     loadBomForRow(row);
+    calcTotalCost();
   });
 
   var pendingBomAjax = {};
@@ -644,8 +823,11 @@ $(document).ready(function() {
   }
 
   $(document).on('input', '.qty-input', function() {
-    updateConversion($(this).closest('tr'));
-    loadBomForRow($(this).closest('tr'));
+    let row = $(this).closest('tr');
+    syncRowLabourFromRate(row);
+    updateConversion(row);
+    loadBomForRow(row);
+    calcTotalCost();
   });
 
   function updateConversion(row) {
@@ -685,6 +867,172 @@ $(document).ready(function() {
     }
     calcTotalCost();
   });
+  $('form').on('submit', function() {
+    var btn = $('#saveProductionBtn');
+    if (btn.prop('disabled')) return false;
+    btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span> Saving...');
+  });
+
+  $('#routingModeSelect').on('change', function() {
+    if ($(this).val() === 'wip') {
+      $('.wip-routing-field').show();
+    } else {
+      $('.wip-routing-field').hide();
+    }
+  });
+
+  $('#quickContainerSaveBtn').on('click', function() {
+    let name = $('#qcName').val().trim();
+    if (!name) {
+      if (typeof Swal !== 'undefined') Swal.fire('Required', 'Please enter container name.', 'warning');
+      else alert('Please enter container name.');
+      return;
+    }
+    let btn = $(this);
+    btn.prop('disabled', true);
+    $.ajax({
+      url: "{{ route('production.containers.store') }}",
+      type: "POST",
+      data: {
+        _token: "{{ csrf_token() }}",
+        name: name,
+        code: $('#qcCode').val().trim(),
+        capacity_note: $('#qcCapacity').val().trim()
+      },
+      success: function(res) {
+        if (res.success && res.container) {
+          let label = res.container.name + (res.container.capacity_note ? ' (' + res.container.capacity_note + ')' : '');
+          let opt = new Option(label, res.container.id, true, true);
+          $('#createContainerSelect').append(opt).trigger('change');
+          $('#qcName, #qcCode, #qcCapacity').val('');
+          bootstrap.Modal.getInstance(document.getElementById('quickContainerModal')).hide();
+          if (typeof Swal !== 'undefined') {
+            Swal.fire({ icon: 'success', title: 'Container Created', text: res.message, timer: 1600, showConfirmButton: false });
+          }
+        }
+      },
+      error: function(xhr) {
+        let msg = xhr.responseJSON?.message || 'Could not create container.';
+        if (typeof Swal !== 'undefined') Swal.fire('Error', msg, 'error');
+        else alert(msg);
+      },
+      complete: function() { btn.prop('disabled', false); }
+    });
+  });
+
+  // Quick Create Machine
+  $('#quickMachineSaveBtn').on('click', function() {
+    let name = $('#qmName').val().trim();
+    if (!name) {
+      alert('Machine name is required.');
+      return;
+    }
+    let btn = $(this);
+    btn.prop('disabled', true);
+    $.ajax({
+      url: "{{ route('production.machines.store') }}",
+      type: "POST",
+      data: {
+        _token: "{{ csrf_token() }}",
+        name: name,
+        code: $('#qmCode').val().trim(),
+        capacity_note: $('#qmCapacity').val().trim(),
+        default_stage_code: $('#qmStage').val()
+      },
+      success: function(res) {
+        if (res.success && res.machine) {
+          let label = res.machine.name + (res.machine.code ? ' [' + res.machine.code + ']' : '');
+          let opt = new Option(label, res.machine.id, true, true);
+          $('#createMachineSelect').append(opt).trigger('change');
+          $('#qmName, #qmCode, #qmCapacity').val('');
+          $('#qmStage').val('');
+          bootstrap.Modal.getInstance(document.getElementById('quickMachineModal')).hide();
+          if (typeof Swal !== 'undefined') {
+            Swal.fire({ icon: 'success', title: 'Machine Created', text: res.message, timer: 1600, showConfirmButton: false });
+          }
+        }
+      },
+      error: function(xhr) {
+        let msg = xhr.responseJSON?.message || 'Could not create machine.';
+        if (typeof Swal !== 'undefined') Swal.fire('Error', msg, 'error');
+        else alert(msg);
+      },
+      complete: function() { btn.prop('disabled', false); }
+    });
+  });
 });
 </script>
+
+{{-- Quick Create Machine Modal --}}
+<div class="modal fade" id="quickMachineModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content" style="border-radius:12px;border:none;box-shadow:0 15px 40px rgba(0,0,0,0.15);">
+      <div class="modal-header" style="background:linear-gradient(135deg,#090d16,#0f766e);color:#fff;border-radius:12px 12px 0 0;">
+        <h5 class="modal-title fw-bold"><i class="bi bi-cpu-fill me-2"></i>Create Production Machine</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-4">
+        <div class="mb-3">
+          <label class="pc-label">Machine Name <span class="text-danger">*</span></label>
+          <input type="text" id="qmName" class="pc-input" placeholder="e.g. Fryer #1, Sev Extruder A">
+        </div>
+        <div class="row g-3">
+          <div class="col-md-4">
+            <label class="pc-label">Code</label>
+            <input type="text" id="qmCode" class="pc-input" placeholder="e.g. FRY-01">
+          </div>
+          <div class="col-md-4">
+            <label class="pc-label">Default Stage</label>
+            <select id="qmStage" class="pc-select">
+              <option value="">Any</option>
+              @foreach($stages ?? [] as $stage)
+                <option value="{{ $stage->code }}">{{ $stage->name }}</option>
+              @endforeach
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label class="pc-label">Capacity</label>
+            <input type="text" id="qmCapacity" class="pc-input" placeholder="e.g. 100 kg/hr">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer bg-light" style="border-radius:0 0 12px 12px;">
+        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" id="quickMachineSaveBtn" class="btn btn-success fw-bold px-4"><i class="bi bi-check2-circle me-1"></i> Save Machine</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+{{-- Quick Create Container Modal --}}
+<div class="modal fade" id="quickContainerModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content" style="border-radius:12px;border:none;box-shadow:0 15px 40px rgba(0,0,0,0.15);">
+      <div class="modal-header" style="background:linear-gradient(135deg,#090d16,#0f766e);color:#fff;border-radius:12px 12px 0 0;">
+        <h5 class="modal-title fw-bold"><i class="bi bi-box2-fill me-2"></i>Create Custom Container</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-4">
+        <div class="mb-3">
+          <label class="pc-label">Container Name <span class="text-danger">*</span></label>
+          <input type="text" id="qcName" class="pc-input" placeholder="e.g. Drum, Tora, Steel Bin, Crate">
+        </div>
+        <div class="row g-3">
+          <div class="col-md-5">
+            <label class="pc-label">Short Code</label>
+            <input type="text" id="qcCode" class="pc-input" placeholder="e.g. DRM">
+          </div>
+          <div class="col-md-7">
+            <label class="pc-label">Capacity / Size Note</label>
+            <input type="text" id="qcCapacity" class="pc-input" placeholder="e.g. 50 KG, 200 Ltr">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer bg-light" style="border-radius:0 0 12px 12px;">
+        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" id="quickContainerSaveBtn" class="btn btn-success fw-bold px-4"><i class="bi bi-check2-circle me-1"></i> Save Container</button>
+      </div>
+    </div>
+  </div>
+</div>
 @endsection

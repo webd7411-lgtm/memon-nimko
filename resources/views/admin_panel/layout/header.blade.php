@@ -144,20 +144,26 @@
                                 $headerPendingDistPayments = 0;
                                 $headerPendingDistOrders = 0;
                                 if (auth()->check()) {
-                                    try {
-                                        $headerPendingTransfers = \App\Models\StockTransfer::where('status', 'pending')
-                                            ->when(!is_all_branches(), function($q) {
-                                                $q->where('to_branch_id', active_branch_id());
-                                            })->count();
-                                    } catch (\Throwable $e) {}
-
-                                    try {
-                                        $headerPendingDistPayments = \App\Models\DistributorPayment::where('status', 'pending')->count();
-                                    } catch (\Throwable $e) {}
-
-                                    try {
-                                        $headerPendingDistOrders = \App\Models\DistributorOrder::where('status', 'pending')->count();
-                                    } catch (\Throwable $e) {}
+                                    $branchCacheKey = is_all_branches() ? 'all' : active_branch_id();
+                                    $pendingCounts = \Illuminate\Support\Facades\Cache::remember("header_pending_counts_{$branchCacheKey}", 30, function () use ($branchCacheKey) {
+                                        $transfers = 0;
+                                        $payments = 0;
+                                        $orders = 0;
+                                        try {
+                                            $transfers = \App\Models\StockTransfer::where('status', 'pending')
+                                                ->when($branchCacheKey !== 'all', function($q) use ($branchCacheKey) {
+                                                    $q->where('to_branch_id', $branchCacheKey);
+                                                })->count();
+                                        } catch (\Throwable $e) {}
+                                        try {
+                                            $payments = \App\Models\DistributorPayment::where('status', 'pending')->count();
+                                        } catch (\Throwable $e) {}
+                                        try {
+                                            $orders = \App\Models\DistributorOrder::where('status', 'pending')->count();
+                                        } catch (\Throwable $e) {}
+                                        return [$transfers, $payments, $orders];
+                                    });
+                                    [$headerPendingTransfers, $headerPendingDistPayments, $headerPendingDistOrders] = $pendingCounts;
                                 }
                                 $headerPendingCount = $headerPendingTransfers + $headerPendingDistPayments + $headerPendingDistOrders;
                             @endphp
@@ -277,8 +283,13 @@
                                             $canSwitchBranch = auth()->check() && (auth()->user()->can('Switch Branch') || auth()->user()->hasRole('super-admin') || auth()->user()->hasRole('Super Admin') || auth()->user()->email === 'admin@admin.com');
                                         @endphp
                                         @if($canSwitchBranch)
+                                            @php
+                                                $headerBranches = \Illuminate\Support\Facades\Cache::remember('header_branches_list', 300, function () {
+                                                    return \App\Models\Branch::all();
+                                                });
+                                            @endphp
                                             <option value="all" {{ is_all_branches() ? 'selected' : '' }} style="color: #0f172a; background: #ffffff;">🏢 All Branches</option>
-                                            @foreach(\App\Models\Branch::all() as $branch)
+                                            @foreach($headerBranches as $branch)
                                                 <option value="{{ $branch->id }}" {{ (!is_all_branches() && active_branch_id() == $branch->id) ? 'selected' : '' }} style="color: #0f172a; background: #ffffff;">
                                                     📍 {{ $branch->name }}
                                                 </option>
@@ -419,6 +430,8 @@
                                         @endcan
                                         @canany(['Production','Purchase'])
                                         <li><a href="{{ route('production.index') }}"><i class="fas fa-industry"></i> Own Production</a></li>
+                                        <li><a href="{{ route('production.batch-routing.index') }}"><i class="fas fa-route"></i> Batch Routing (WIP)</a></li>
+                                        <li><a href="{{ route('production.machines.index') }}"><i class="fas fa-cogs"></i> Machines (Live WIP)</a></li>
                                         @endcanany
                                         @canany(['Raw Materials','Purchase'])
                                         <li><a href="{{ route('raw-materials.index') }}"><i class="fas fa-cubes"></i> Raw Materials</a></li>
@@ -550,10 +563,7 @@
 
                     @php
                         $isDistActive = request()->is('admin/distributors*');
-                        $pendingOrdersNavCount = 0;
-                        if (\Illuminate\Support\Facades\Schema::hasTable('distributor_orders')) {
-                            $pendingOrdersNavCount = \App\Models\DistributorOrder::where('status', 'pending')->count();
-                        }
+                        $pendingOrdersNavCount = $headerPendingDistOrders ?? 0;
                     @endphp
                                         @php
                         $isAssetsActive = request()->is('fixed-assets*');

@@ -259,8 +259,8 @@ class HomeController extends Controller
             $weeklyLabels = [];
             $weeklySales = [];
             $weeklyPurchases = [];
-            $wSalesMap = $getSalesData('YEARWEEK(sales.created_at, 1)');
-            $wPurchaseMap = $getPurchaseData('YEARWEEK(purchase_date, 1)');
+            $wSalesMap = ($granularity === 'weekly') ? $salesMap : $getSalesData('YEARWEEK(sales.created_at, 1)');
+            $wPurchaseMap = ($granularity === 'weekly') ? $purchaseMap : $getPurchaseData('YEARWEEK(purchase_date, 1)');
             $wCurrent = $chartStart->copy()->startOfWeek();
             $wEndWeek = $chartEnd->copy()->endOfWeek();
             while ($wCurrent <= $wEndWeek) {
@@ -277,8 +277,8 @@ class HomeController extends Controller
             $monthlyLabels = [];
             $monthlySales = [];
             $monthlyPurchases = [];
-            $mSalesMap = $getSalesData("DATE_FORMAT(sales.created_at, '%Y-%m')");
-            $mPurchaseMap = $getPurchaseData("DATE_FORMAT(purchase_date, '%Y-%m')");
+            $mSalesMap = ($granularity === 'monthly') ? $salesMap : $getSalesData("DATE_FORMAT(sales.created_at, '%Y-%m')");
+            $mPurchaseMap = ($granularity === 'monthly') ? $purchaseMap : $getPurchaseData("DATE_FORMAT(purchase_date, '%Y-%m')");
             $mCurrent = $chartStart->copy()->startOfMonth();
             $mEndMonth = $chartEnd->copy()->endOfMonth();
             while ($mCurrent <= $mEndMonth) {
@@ -304,30 +304,60 @@ class HomeController extends Controller
             'series' => [['name' => 'Total Products', 'data' => $categoryProductData->pluck('total_products')]]
         ];
 
-        $lowStockQuery = DB::table('products')
-            ->leftJoin('categories', 'products.category_id', '=', 'categories.id')
-            ->leftJoin('stocks', function($join) {
-                $join->on('products.id', '=', 'stocks.product_id');
-                if (!is_all_branches()) {
-                    $join->where('stocks.branch_id', '=', active_branch_id());
-                }
-            })
-            ->select(
-                'products.id',
-                'products.item_code',
-                'products.item_name',
-                'categories.name as category_name',
-                DB::raw('COALESCE(SUM(stocks.qty), 0) as qty'),
-                DB::raw('COALESCE(products.alert_quantity, 0) as alert_quantity')
-            )
-            ->groupBy('products.id', 'products.item_code', 'products.item_name', 'categories.name', 'products.alert_quantity')
-            ->havingRaw('COALESCE(SUM(stocks.qty), 0) <= COALESCE(products.alert_quantity, 0)');
+        $lowStockProducts = \App\Models\Product::with(['category', 'variants'])
+            ->select('id', 'item_code', 'item_name', 'category_id', 'unit_type', 'alert_quantity')
+            ->get();
 
-        $lowStockItems = $lowStockQuery->orderBy('qty', 'asc')->limit(10)->get()->map(function($item) {
-            $item->deficit = max(0, $item->alert_quantity - $item->qty);
-            $item->status = $item->qty <= 0 ? 'Out of Stock' : 'Critical Low';
-            return $item;
-        });
+        $lowStockRowsQ = DB::table('stocks')
+            ->where(function ($q) {
+                $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0);
+            });
+        if (!is_all_branches()) {
+            $lowStockRowsQ->where('branch_id', active_branch_id());
+        }
+        $lowStockGrouped = $lowStockRowsQ
+            ->select('product_id', 'variant_id', DB::raw('COALESCE(SUM(qty), 0) as total_qty'))
+            ->groupBy('product_id', 'variant_id')
+            ->get()
+            ->groupBy('product_id');
+
+        $lowStockItems = $lowStockProducts->map(function ($prod) use ($lowStockGrouped) {
+            $isKg = strtolower($prod->unit_type ?? '') === 'kg';
+            $rows = $lowStockGrouped->get($prod->id, collect());
+            if ($isKg) {
+                $grams = 0.0;
+                $varById = $prod->variants->keyBy('id');
+                foreach ($rows as $r) {
+                    if (empty($r->variant_id)) {
+                        $grams += (float) $r->total_qty;
+                    } else {
+                        $v = $varById->get($r->variant_id);
+                        $vSize = (float) ($v->size_value ?? 1);
+                        $vGrams = ($v && in_array(strtolower($v->size_unit ?? ''), ['g', 'gm', 'gram', 'grams'], true))
+                            ? ($vSize > 0 ? $vSize : 1000)
+                            : ($vSize > 0 ? $vSize * 1000 : 1000);
+                        $grams += (float) $r->total_qty * $vGrams;
+                    }
+                }
+                $qty = round($grams / 1000, 3);
+            } else {
+                $qty = round((float) $rows->sum('total_qty'), 2);
+            }
+            $alertQty = (float) ($prod->alert_quantity ?? 0);
+            return (object) [
+                'id'             => $prod->id,
+                'item_code'      => $prod->item_code,
+                'item_name'      => $prod->item_name,
+                'category_name'  => $prod->category->name ?? null,
+                'unit_type'      => $prod->unit_type,
+                'qty'            => $qty,
+                'alert_quantity' => $alertQty,
+                'deficit'        => max(0, round($alertQty - $qty, 3)),
+                'status'         => $qty <= 0 ? 'Out of Stock' : 'Critical Low',
+            ];
+        })->filter(function ($item) {
+            return $item->qty <= $item->alert_quantity;
+        })->sortBy('qty')->take(10)->values();
 
         $lowStockChart = [
             'categories' => $lowStockItems->pluck('item_name'),
@@ -536,10 +566,30 @@ class HomeController extends Controller
             return $b['qty'] <=> $a['qty'];
         });
 
-        $stockMapForTop = DB::table('stocks')
-            ->select('product_id', DB::raw('COALESCE(SUM(qty), 0) as stock_qty'))
-            ->groupBy('product_id')
-            ->pluck('stock_qty', 'product_id');
+        $stockMapForTop = [];
+        $topProdModels = \App\Models\Product::with('variants')->get()->keyBy('id');
+        foreach ($lowStockGrouped as $pid => $sRows) {
+            $pModel = $topProdModels->get($pid);
+            if ($pModel && strtolower($pModel->unit_type ?? '') === 'kg') {
+                $grams = 0.0;
+                $vById = $pModel->variants->keyBy('id');
+                foreach ($sRows as $sr) {
+                    if (empty($sr->variant_id)) {
+                        $grams += (float) $sr->total_qty;
+                    } else {
+                        $v = $vById->get($sr->variant_id);
+                        $vSize = (float) ($v->size_value ?? 1);
+                        $vGrams = ($v && in_array(strtolower($v->size_unit ?? ''), ['g', 'gm', 'gram', 'grams'], true))
+                            ? ($vSize > 0 ? $vSize : 1000)
+                            : ($vSize > 0 ? $vSize * 1000 : 1000);
+                        $grams += (float) $sr->total_qty * $vGrams;
+                    }
+                }
+                $stockMapForTop[$pid] = round($grams / 1000, 3);
+            } else {
+                $stockMapForTop[$pid] = round((float) $sRows->sum('total_qty'), 2);
+            }
+        }
 
         $topProducts = [];
         $rank = 1;
@@ -704,13 +754,18 @@ class HomeController extends Controller
 
         $vendorPayables = (float) $vendorLedgerQ->sum('closing_balance');
 
-        $stockValQ = DB::table('stocks')
-            ->join('products', 'stocks.product_id', '=', 'products.id')
-            ->whereNull('stocks.warehouse_id');
-        if (!is_all_branches()) {
-            $stockValQ->where('stocks.branch_id', active_branch_id());
-        }
-        $stockInventoryValue = $stockValQ->sum(DB::raw('stocks.qty * COALESCE(NULLIF(products.price, 0), products.wholesale_price, 0)'));
+        // Reconcile Dashboard Stock Inventory Value with Item Stock Report, Balance Sheet & Financial Command Center
+        $dashStockReq = new \Illuminate\Http\Request([
+            'item_type'  => 'all',
+            'start_date' => $startObj->format('Y-m-d'),
+            'end_date'   => $endObj->format('Y-m-d'),
+            'start_time' => '00:00:00',
+            'end_time'   => '23:59:59',
+            'branch_id'  => is_all_branches() ? 'all' : active_branch_id(),
+        ]);
+        $dashStockResp = app(\App\Http\Controllers\ReportingController::class)->fetchItemStock($dashStockReq);
+        $dashStockData = $dashStockResp->getData(true);
+        $stockInventoryValue = (float) ($dashStockData['total_value'] ?? 0);
 
         if (!is_all_branches()) {
             $bId = active_branch_id();
@@ -901,13 +956,26 @@ class HomeController extends Controller
         $rawMaterialsCount = DB::table('raw_materials')->count();
         $lowRawMaterialsCount = 0;
         try {
-            $lowRawMaterialsCount = DB::table('raw_materials')
-                ->leftJoin('raw_material_stocks', 'raw_materials.id', '=', 'raw_material_stocks.raw_material_id')
-                ->select('raw_materials.id', 'raw_materials.alert_qty', DB::raw('COALESCE(SUM(raw_material_stocks.qty), 0) as current_stock'))
-                ->groupBy('raw_materials.id', 'raw_materials.alert_qty')
-                ->havingRaw('COALESCE(SUM(raw_material_stocks.qty), 0) <= COALESCE(raw_materials.alert_qty, 0)')
-                ->get()
-                ->count();
+            $lowRmQuery = DB::table('raw_materials')
+                ->leftJoin('raw_material_stocks', function ($join) {
+                    $join->on('raw_materials.id', '=', 'raw_material_stocks.raw_material_id')
+                        ->where(function ($wq) {
+                            $wq->whereNull('raw_material_stocks.warehouse_id')
+                               ->orWhere('raw_material_stocks.warehouse_id', 0);
+                        });
+                    if (!is_all_branches()) {
+                        $join->where('raw_material_stocks.branch_id', '=', active_branch_id());
+                    }
+                })
+                ->select(
+                    'raw_materials.id',
+                    'raw_materials.alert_qty',
+                    'raw_materials.conversion_factor',
+                    DB::raw('COALESCE(SUM(raw_material_stocks.qty), 0) / COALESCE(NULLIF(raw_materials.conversion_factor, 0), 1) as current_stock')
+                )
+                ->groupBy('raw_materials.id', 'raw_materials.alert_qty', 'raw_materials.conversion_factor')
+                ->havingRaw('(COALESCE(SUM(raw_material_stocks.qty), 0) / COALESCE(NULLIF(raw_materials.conversion_factor, 0), 1)) <= COALESCE(raw_materials.alert_qty, 0)');
+            $lowRawMaterialsCount = $lowRmQuery->get()->count();
         } catch (\Throwable $e) {}
 
         // 3. Logistics, Warehousing & Bookings
@@ -1059,17 +1127,27 @@ class HomeController extends Controller
         $search = $request->search;
 
         $products = DB::table('products')
-            ->leftJoin('stocks', 'products.id', '=', 'stocks.product_id')
+            ->whereNull('products.deleted_at')
+            ->leftJoin('stocks', function ($join) {
+                $join->on('products.id', '=', 'stocks.product_id')
+                    ->where(function ($wq) {
+                        $wq->whereNull('stocks.warehouse_id')->orWhere('stocks.warehouse_id', 0);
+                    });
+                if (!is_all_branches()) {
+                    $join->where('stocks.branch_id', '=', active_branch_id());
+                }
+            })
             ->select(
                 'products.id',
                 'products.item_name',
+                'products.unit_type',
                 DB::raw('COALESCE(SUM(stocks.qty),0) as stock')
             )
             ->where('products.category_id', $id)
             ->when($search, function ($q) use ($search) {
                 $q->where('products.item_name', 'like', "%{$search}%");
             })
-            ->groupBy('products.id', 'products.item_name')
+            ->groupBy('products.id', 'products.item_name', 'products.unit_type')
             ->orderByDesc('stock')
             ->paginate(100);
 

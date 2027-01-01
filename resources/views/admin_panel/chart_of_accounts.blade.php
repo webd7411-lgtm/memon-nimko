@@ -568,6 +568,41 @@
   .coa-hero .d-flex { gap: .4rem; }
   .coa-table tbody td { font-size: .8rem; }
 }
+
+.coa-tabs-bar {
+  background: var(--coa-surface, #fff);
+  border: 1px solid var(--coa-border, #e2e8f0);
+  border-radius: 14px;
+  padding: 0.45rem;
+  margin-bottom: 1.25rem;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.coa-tab-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.55rem 1.05rem;
+  border-radius: 10px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #475569;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.coa-tab-pill:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+.coa-tab-pill.active {
+  background: linear-gradient(135deg, #0f766e 0%, #0d9488 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 10px -2px rgba(15, 118, 110, 0.35);
+}
 </style>
 
 <div class="coa-page">
@@ -665,6 +700,29 @@
       </div>
     </div>
 
+    {{-- ═══════ TABS NAVIGATION ═══════ --}}
+    <div class="coa-tabs-bar">
+      <ul class="nav nav-pills border-0 m-0" id="coaTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+          <button class="coa-tab-pill active" id="tab-coa-accounts-btn" data-bs-toggle="pill" data-bs-target="#tab-coa-accounts" type="button" role="tab" aria-controls="tab-coa-accounts" aria-selected="true">
+            <i class="bi bi-journals"></i>
+            <span>Accounts</span>
+            <span class="badge rounded-pill bg-light text-dark border ms-1">{{ number_format($totalAccountsCount) }}</span>
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="coa-tab-pill" id="tab-coa-heads-btn" data-bs-toggle="pill" data-bs-target="#tab-coa-heads" type="button" role="tab" aria-controls="tab-coa-heads" aria-selected="false">
+            <i class="bi bi-tags"></i>
+            <span>Expense Heads</span>
+            <span class="badge rounded-pill bg-light text-dark border ms-1">{{ number_format($totalHeadsCount) }}</span>
+          </button>
+        </li>
+      </ul>
+    </div>
+
+    <div class="tab-content" id="coaTabsContent">
+      <!-- ═══════ TAB 1: ACCOUNTS ═══════ -->
+      <div class="tab-pane fade show active" id="tab-coa-accounts" role="tabpanel" aria-labelledby="tab-coa-accounts-btn">
     {{-- ═══════ MAIN TABLE CARD ═══════ --}}
     <div class="coa-table-card">
       <div class="coa-table-header d-flex align-items-center justify-content-between flex-wrap gap-2">
@@ -771,6 +829,95 @@
       {{-- ═══════ MOBILE / TABLET PREMIUM CARDS (rendered by JS from DataTable rows) ═══════ --}}
       <div id="coaCards" class="coac-cards"></div>
     </div>
+      </div>
+      <!-- ═══════ END TAB 1: ACCOUNTS ═══════ -->
+
+      <!-- ═══════ TAB 2: EXPENSE HEADS ═══════ -->
+      <div class="tab-pane fade" id="tab-coa-heads" role="tabpanel" aria-labelledby="tab-coa-heads-btn">
+        <div class="coa-table-card">
+          <div class="coa-table-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <div>
+              <h3 class="coa-table-title mb-0">
+                <i class="bi bi-tags me-1" style="color:#0f766e;"></i> Expense Heads Directory
+              </h3>
+              <p class="text-muted small mb-0">View, edit, or delete expense heads</p>
+            </div>
+            <button type="button" class="coa-btn coa-btn-primary" style="background: linear-gradient(135deg, #0f766e 0%, #0d9488 100%); border: none;" data-bs-toggle="modal" data-bs-target="#addHeadModal">
+              <i class="bi bi-folder-plus me-1"></i> + Add Expense Head
+            </button>
+          </div>
+
+          <div class="coa-table-wrapper">
+            <table id="coaHeadsTable" class="table coa-table align-middle nowrap" style="width:100%">
+              <thead>
+                <tr>
+                  <th width="8%">ID</th>
+                  <th width="30%">Expense Head Name</th>
+                  <th width="14%">Type</th>
+                  <th width="14%">Accounts</th>
+                  <th width="14%">Vouchers</th>
+                  <th width="10%" class="text-center">Status</th>
+                  <th width="16%" class="text-center">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                @foreach($heads as $head)
+                @php
+                  $isCoreHead = in_array(strtolower(trim($head->name)), ['bank accounts', 'cash in hand', 'bank', 'cash']);
+                @endphp
+                <tr>
+                  <td class="fw-bold" data-order="{{ $head->id }}">#{{ $head->id }}</td>
+                  <td>
+                    <span class="fw-bold text-dark d-block">{{ $head->name }}</span>
+                    <span class="text-muted" style="font-size:0.74rem;">Created: {{ $head->created_at ? $head->created_at->format('d M, Y') : '-' }}</span>
+                  </td>
+                  <td>
+                    <span class="badge bg-light text-dark border">{{ $head->type ?? 'Expense' }}</span>
+                  </td>
+                  <td>
+                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle">{{ $head->accounts_count ?? 0 }} Account(s)</span>
+                  </td>
+                  <td>
+                    <span class="badge bg-info-subtle text-info border border-info-subtle">{{ $head->expense_vouchers_count ?? 0 }} Voucher(s)</span>
+                  </td>
+                  <td class="text-center">
+                    @if($head->status == 1)
+                      <span class="badge bg-success-subtle text-success border border-success-subtle">Active</span>
+                    @else
+                      <span class="badge bg-danger-subtle text-danger border border-danger-subtle">Inactive</span>
+                    @endif
+                  </td>
+                  <td class="text-center">
+                    <div class="d-inline-flex gap-1">
+                      <button type="button"
+                              class="btn btn-xs btn-outline-primary rounded-2 btn-edit-coa-head"
+                              style="font-size:0.74rem; padding: 3px 9px;"
+                              data-id="{{ $head->id }}"
+                              data-name="{{ $head->name }}"
+                              data-status="{{ $head->status }}">
+                        <i class="bi bi-pencil-square me-1"></i> Edit
+                      </button>
+                      <button type="button"
+                              class="btn btn-xs btn-outline-danger rounded-2 btn-delete-coa-head"
+                              style="font-size:0.74rem; padding: 3px 9px;"
+                              data-id="{{ $head->id }}"
+                              data-name="{{ $head->name }}"
+                              data-core="{{ $isCoreHead ? 1 : 0 }}"
+                              data-accounts="{{ $head->accounts_count ?? 0 }}"
+                              data-vouchers="{{ $head->expense_vouchers_count ?? 0 }}">
+                        <i class="bi bi-trash me-1"></i> Delete
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+                @endforeach
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <!-- ═══════ END TAB 2: EXPENSE HEADS ═══════ -->
+    </div>
 
   </div>
 </div>
@@ -825,7 +972,7 @@
 <!-- Add Head Modal -->
 <div class="modal fade coa-modal" id="addHeadModal" tabindex="-1">
   <div class="modal-dialog modal-dialog-centered">
-    <form action="{{ route('coa.head.store') }}" method="POST" class="modal-content">
+    <form id="addCoaHeadForm" action="{{ route('coa.head.store') }}" method="POST" class="modal-content">
       @csrf
       <div class="modal-header">
         <h5 class="modal-title"><i class="bi bi-folder-plus me-1 text-primary"></i> Add Expense Head</h5>
@@ -834,12 +981,45 @@
       <div class="modal-body p-4">
         <div class="mb-3">
           <label class="form-label fw-bold text-dark small text-uppercase">Head Name</label>
-          <input type="text" name="name" class="coa-input" placeholder="e.g. Operational Expenses" required>
+          <input type="text" name="name" id="coaNewHeadName" class="coa-input" placeholder="e.g. Operational Expenses" required>
         </div>
+        <div id="coaAddHeadAlert" class="alert d-none py-2 px-3 small rounded-2 mb-0"></div>
       </div>
       <div class="modal-footer bg-light px-4 py-3">
         <button type="button" class="btn btn-light border fw-semibold" data-bs-dismiss="modal">Cancel</button>
-        <button type="submit" class="coa-btn coa-btn-primary">Add Head</button>
+        <button type="submit" id="coaAddHeadBtn" class="coa-btn coa-btn-primary">Add Head</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Edit Head Modal -->
+<div class="modal fade coa-modal" id="editHeadModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <form id="editCoaHeadForm" class="modal-content">
+      @csrf
+      <input type="hidden" id="coaEditHeadId">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-pencil-square me-1 text-primary"></i> Edit Expense Head</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-4">
+        <div class="mb-3">
+          <label class="form-label fw-bold text-dark small text-uppercase">Head Name</label>
+          <input type="text" name="name" id="coaEditHeadName" class="coa-input" required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-bold text-dark small text-uppercase">Status</label>
+          <select name="status" id="coaEditHeadStatus" class="coa-input">
+            <option value="1">Active</option>
+            <option value="0">Inactive</option>
+          </select>
+        </div>
+        <div id="coaEditHeadAlert" class="alert d-none py-2 px-3 small rounded-2 mb-0"></div>
+      </div>
+      <div class="modal-footer bg-light px-4 py-3">
+        <button type="button" class="btn btn-light border fw-semibold" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" id="coaEditHeadBtn" class="coa-btn coa-btn-primary">Update Head</button>
       </div>
     </form>
   </div>
@@ -1011,6 +1191,170 @@ $(document).ready(function() {
     $('.modal').on('hide.bs.modal', function() {
         $(document.body).focus();
     });
+
+    // ═══════ EXPENSE HEADS TAB: DATATABLE, ADD, EDIT, DELETE ═══════
+    if ($.fn.DataTable && $('#coaHeadsTable').length && !$.fn.DataTable.isDataTable('#coaHeadsTable')) {
+        $('#coaHeadsTable').DataTable({
+            pageLength: 10,
+            lengthMenu: [[10, 25, 50, -1], [10, 25, 50, "All"]],
+            order: [[0, 'desc']],
+            language: {
+                search: "_INPUT_",
+                searchPlaceholder: "Search expense heads..."
+            }
+        });
+    }
+
+    // Add Head AJAX (prevents full Laravel error page on duplicate)
+    $('#addCoaHeadForm').on('submit', function(e) {
+        e.preventDefault();
+        var $btn = $('#coaAddHeadBtn');
+        var $alert = $('#coaAddHeadAlert');
+        var name = $('#coaNewHeadName').val().trim();
+        if (!name) return;
+
+        $btn.prop('disabled', true).text('Saving...');
+        $alert.addClass('d-none').removeClass('alert-success alert-danger').text('');
+
+        $.ajax({
+            url: '{{ route("coa.head.store") }}',
+            method: 'POST',
+            data: $(this).serialize(),
+            success: function(res) {
+                $alert.removeClass('d-none').addClass('alert-success').text(res.message || 'Expense Head added successfully.');
+                setTimeout(function() {
+                    localStorage.setItem('activeCoaTab', '#tab-coa-heads');
+                    location.reload();
+                }, 600);
+            },
+            error: function(xhr) {
+                $btn.prop('disabled', false).text('Add Head');
+                var msg = 'Failed to add Expense Head.';
+                if (xhr.responseJSON && xhr.responseJSON.message) msg = xhr.responseJSON.message;
+                else if (xhr.responseJSON && xhr.responseJSON.errors) {
+                    msg = Object.values(xhr.responseJSON.errors).flat().join(' ');
+                }
+                $alert.removeClass('d-none').addClass('alert-danger').text(msg);
+            }
+        });
+    });
+
+    // Open Edit Head Modal
+    $(document).on('click', '.btn-edit-coa-head', function() {
+        $('#coaEditHeadId').val($(this).data('id'));
+        $('#coaEditHeadName').val($(this).data('name'));
+        $('#coaEditHeadStatus').val($(this).data('status'));
+        $('#coaEditHeadAlert').addClass('d-none').removeClass('alert-success alert-danger').text('');
+        $('#editHeadModal').modal('show');
+    });
+
+    // Update Head AJAX
+    $('#editCoaHeadForm').on('submit', function(e) {
+        e.preventDefault();
+        var id = $('#coaEditHeadId').val();
+        var $btn = $('#coaEditHeadBtn');
+        var $alert = $('#coaEditHeadAlert');
+
+        $btn.prop('disabled', true).text('Updating...');
+        $alert.addClass('d-none').removeClass('alert-success alert-danger').text('');
+
+        $.ajax({
+            url: '/coa/head/' + id,
+            method: 'POST',
+            data: {
+                _token: '{{ csrf_token() }}',
+                _method: 'PUT',
+                name: $('#coaEditHeadName').val(),
+                status: $('#coaEditHeadStatus').val()
+            },
+            success: function(res) {
+                $alert.removeClass('d-none').addClass('alert-success').text(res.message || 'Expense Head updated successfully.');
+                setTimeout(function() {
+                    localStorage.setItem('activeCoaTab', '#tab-coa-heads');
+                    location.reload();
+                }, 600);
+            },
+            error: function(xhr) {
+                $btn.prop('disabled', false).text('Update Head');
+                var msg = 'Failed to update Expense Head.';
+                if (xhr.responseJSON && xhr.responseJSON.message) msg = xhr.responseJSON.message;
+                else if (xhr.responseJSON && xhr.responseJSON.errors) {
+                    msg = Object.values(xhr.responseJSON.errors).flat().join(' ');
+                }
+                $alert.removeClass('d-none').addClass('alert-danger').text(msg);
+            }
+        });
+    });
+
+    // Delete Head
+    $(document).on('click', '.btn-delete-coa-head', function() {
+        var id = $(this).data('id');
+        var name = $(this).data('name');
+        var isCore = parseInt($(this).data('core') || 0);
+        var accountsCount = parseInt($(this).data('accounts') || 0);
+        var vouchersCount = parseInt($(this).data('vouchers') || 0);
+
+        if (isCore === 1) {
+            Swal.fire('Not Allowed', 'Core account heads cannot be deleted.', 'warning');
+            return;
+        }
+        if (accountsCount > 0 || vouchersCount > 0) {
+            var parts = [];
+            if (accountsCount > 0) parts.push(accountsCount + ' account(s)');
+            if (vouchersCount > 0) parts.push(vouchersCount + ' expense voucher(s)');
+            Swal.fire('Cannot Delete', '"' + name + '" is linked to ' + parts.join(' and ') + '. Please delete or reassign them first.', 'warning');
+            return;
+        }
+
+        Swal.fire({
+            title: 'Delete Expense Head?',
+            text: 'Are you sure you want to delete "' + name + '"?',
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonColor: '#d33',
+            cancelButtonColor: '#3085d6',
+            confirmButtonText: 'Yes, delete it!'
+        }).then(function(result) {
+            if (result.isConfirmed) {
+                $.ajax({
+                    url: '/coa/head/' + id,
+                    method: 'POST',
+                    data: {
+                        _token: '{{ csrf_token() }}',
+                        _method: 'DELETE'
+                    },
+                    success: function() {
+                        localStorage.setItem('activeCoaTab', '#tab-coa-heads');
+                        location.reload();
+                    },
+                    error: function(xhr) {
+                        var msg = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Failed to delete Expense Head.';
+                        Swal.fire('Error', msg, 'error');
+                    }
+                });
+            }
+        });
+    });
+
+    // Persist active COA tab across reloads
+    var activeCoaTab = localStorage.getItem('activeCoaTab');
+    if (activeCoaTab && $(activeCoaTab).length) {
+        var tabTrigger = document.querySelector('[data-bs-target="' + activeCoaTab + '"]');
+        if (tabTrigger && window.bootstrap && bootstrap.Tab) {
+            new bootstrap.Tab(tabTrigger).show();
+        }
+    }
+    $('#coaTabs button[data-bs-toggle="pill"]').on('shown.bs.tab', function(e) {
+        localStorage.setItem('activeCoaTab', $(e.target).attr('data-bs-target'));
+    });
+
+    @if(session('error'))
+    Swal.fire({
+        icon: 'error',
+        title: 'Alert',
+        text: @json(session('error'))
+    });
+    @endif
 });
 </script>
 @endsection

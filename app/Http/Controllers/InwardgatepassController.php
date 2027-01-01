@@ -130,10 +130,11 @@ class InwardgatepassController extends Controller
 
             $productIds = $request->input('product_id', []);
             $qtys       = $request->input('qty', []);
+            $gpBranchId = $request->branch_id ?: active_branch_id();
 
             for ($i = 0; $i < count($productIds); $i++) {
                 $pid = $productIds[$i];
-                $q   = isset($qtys[$i]) ? (int)$qtys[$i] : 0;
+                $q   = isset($qtys[$i]) ? (float)$qtys[$i] : 0;
                 if (!$pid || $q <= 0) continue;
 
                 InwardGatepassItem::create([
@@ -142,26 +143,49 @@ class InwardgatepassController extends Controller
                     'qty'                => $q,
                 ]);
 
-                $ws = \App\Models\WarehouseStock::where('warehouse_id', $request->warehouse_id)
-                    ->where('product_id', $pid)
-                    ->first();
+                $prod = Product::find($pid);
+                $isKg = $prod && strtolower($prod->unit_type ?? '') === 'kg';
+                $stockQty = $isKg ? ($q * 1000) : $q;
 
-                if ($ws) {
-                    // increment existing aggregated row
-                    $ws->quantity = ($ws->quantity ?? 0) + $q;
-                    // optionally update price/remarks if you want latest values
-                    // $ws->price = $request->price[$i] ?? $ws->price;
-                    // $ws->remarks = 'Inward via gatepass ' . ($request->bilty_no ?? '');
-                    $ws->save();
+                if ($request->receive_type === 'shop') {
+                    $st = Stock::where('branch_id', $gpBranchId)
+                        ->where('product_id', $pid)
+                        ->where(function ($query) { $query->whereNull('warehouse_id')->orWhere('warehouse_id', 0); })
+                        ->where(function ($query) { $query->whereNull('variant_id')->orWhere('variant_id', 0); })
+                        ->first();
+                    if ($st) {
+                        $st->qty += $stockQty;
+                        $st->save();
+                    } else {
+                        Stock::create([
+                            'branch_id'    => $gpBranchId,
+                            'warehouse_id' => null,
+                            'product_id'   => $pid,
+                            'variant_id'   => null,
+                            'qty'          => $stockQty,
+                        ]);
+                    }
                 } else {
-                    // create new aggregated row for this warehouse+product
-                    \App\Models\WarehouseStock::create([
-                        'warehouse_id' => $request->warehouse_id,
-                        'product_id'   => $pid,
-                        'quantity'     => $q,
-                        'price'        => null,
-                        'remarks'      => 'Inward via Gatepass: ' . ($request->bilty_no ?? ''),
-                    ]);
+                    $ws = \App\Models\WarehouseStock::where('branch_id', $gpBranchId)
+                        ->where('warehouse_id', $request->warehouse_id)
+                        ->where('product_id', $pid)
+                        ->whereNull('variant_id')
+                        ->first();
+
+                    if ($ws) {
+                        $ws->quantity = ($ws->quantity ?? 0) + $stockQty;
+                        $ws->save();
+                    } else {
+                        \App\Models\WarehouseStock::create([
+                            'branch_id'    => $gpBranchId,
+                            'warehouse_id' => $request->warehouse_id,
+                            'product_id'   => $pid,
+                            'variant_id'   => null,
+                            'quantity'     => $stockQty,
+                            'price'        => null,
+                            'remarks'      => 'Inward via Gatepass: ' . ($request->bilty_no ?? ''),
+                        ]);
+                    }
                 }
             }
 
@@ -237,41 +261,42 @@ class InwardgatepassController extends Controller
 
             $gatepass = InwardGatepass::with('items')->findOrFail($id);
 
+            if ($gatepass->status !== 'pending') {
+                throw new \RuntimeException('Cannot delete an already billed inward gatepass.');
+            }
+
             foreach ($gatepass->items as $item) {
+                $prod = Product::find($item->product_id);
+                $isKg = $prod && strtolower($prod->unit_type ?? '') === 'kg';
+                $revQty = $isKg ? ((float)$item->qty * 1000) : (float)$item->qty;
 
                 // ===== SHOP STOCK REVERSE =====
                 if ($gatepass->receive_type === 'shop') {
-
                     $stock = Stock::where('branch_id', $gatepass->branch_id)
                         ->where('product_id', $item->product_id)
+                        ->where(function ($q) { $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0); })
+                        ->where(function ($q) { $q->whereNull('variant_id')->orWhere('variant_id', 0); })
                         ->first();
 
                     if ($stock) {
-                        $stock->qty -= $item->qty;
-
-                        // safety: negative na ho
-                        if ($stock->qty < 0) {
-                            $stock->qty = 0;
-                        }
-
+                        $stock->qty -= $revQty;
                         $stock->save();
                     }
                 }
 
                 // ===== WAREHOUSE STOCK REVERSE =====
                 if ($gatepass->receive_type === 'warehouse') {
-
                     $whStock = WarehouseStock::where('warehouse_id', $gatepass->warehouse_id)
                         ->where('product_id', $item->product_id)
-                        ->first();
+                        ->where('branch_id', $gatepass->branch_id)
+                        ->whereNull('variant_id')
+                        ->first()
+                        ?? WarehouseStock::where('warehouse_id', $gatepass->warehouse_id)
+                            ->where('product_id', $item->product_id)
+                            ->first();
 
                     if ($whStock) {
-                        $whStock->quantity -= $item->qty;
-
-                        if ($whStock->quantity < 0) {
-                            $whStock->quantity = 0;
-                        }
-
+                        $whStock->quantity -= $revQty;
                         $whStock->save();
                     }
                 }

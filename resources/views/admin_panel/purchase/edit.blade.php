@@ -72,15 +72,21 @@
 
                                                 <div class="col-xl-3 col-sm-6 mt-3">
                                                     <label><i class="bi bi-receipt text-primary me-1"></i>
-                                                        Companies/Vendors</label>
+                                                    Vendor / Customer</label>
                                                     <select name="vendor_id" class="form-control">
                                                         <option disabled>Select One</option>
                                                         @foreach ($Vendor as $item)
-                                                        <option value="{{ $item->id }}"
+                                                    <option value="vendor_{{ $item->id }}"
                                                             {{ $item->id == $purchase->vendor_id ? 'selected' : '' }}>
                                                             {{ $item->name }}
                                                         </option>
                                                         @endforeach
+                                                    @foreach ($Customer as $customer)
+                                                    <option value="customer_{{ $customer->id }}"
+                                                        {{ $customer->id == $purchase->customer_id ? 'selected' : '' }}>
+                                                        {{ $customer->customer_name }}
+                                                    </option>
+                                                    @endforeach
                                                     </select>
                                                 </div>
 

@@ -815,6 +815,28 @@
                                              </div>
                                          </div>
                                      </div>
+                                     <div class="card mb-3 border-0 shadow-sm" style="background:#f0fdf4; border:1.5px solid #bbf7d0; border-radius:12px;">
+                                         <div class="card-body p-3">
+                                             <div class="row align-items-center g-2">
+                                                 <div class="col-md-5">
+                                                     <label class="pz-label fw-bold text-dark mb-1"><i class="las la-hard-hat text-success fs-5"></i> Default Labour / Pc (Mazdoori)</label>
+                                                     <div class="text-muted small"><i class="las la-info-circle"></i> Per manufactured unit/pc default labour rate. Variants inherit this (scaled by KG for KG products) unless overridden in Step 2.</div>
+                                                 </div>
+                                                 <div class="col-md-3">
+                                                     <div class="input-group">
+                                                         <span class="input-group-text bg-white fw-semibold text-success">Rs / Pc</span>
+                                                         <input type="number" step="0.01" min="0" name="labour_cost" id="defaultLabourCost" class="form-control fw-bold text-success" value="{{ number_format((float)($product->labour_cost ?? 0), 2, '.', '') }}" placeholder="0.00">
+                                                     </div>
+                                                 </div>
+                                                 <div class="col-md-4">
+                                                     <div class="input-group">
+                                                         <input type="number" step="0.01" min="0" id="batchLabourHelper" class="form-control" placeholder="Batch Labour Rs">
+                                                         <button type="button" class="btn btn-outline-success fw-semibold" id="applyBatchLabourBtn" title="Divide Batch Labour by Batch Yield">Split &div; Yield</button>
+                                                     </div>
+                                                 </div>
+                                             </div>
+                                         </div>
+                                     </div>
                                      <div class="pz-bom-card">
                                          <div class="pz-bom-head">
                                              <span class="pz-bom-title"><i class="las la-list-ul"></i> Recipe Ingredients / Raw Materials</span>
@@ -1008,6 +1030,8 @@
                                                 <table class="pz-review-table">
                                                     <tr><th>Alert Qty</th><td id="revAlert">—</td></tr>
                                                     <tr><th>Unit Type</th><td id="revUnit">—</td></tr>
+                                                    <tr id="revBatchLabourRow" style="display:none;"><th>Batch Labour (Yield: <span id="revBatchYieldVal">1</span>)</th><td id="revBatchLabour">Rs 0.00</td></tr>
+                                                    <tr><th>Labour / Pc (Default)</th><td id="revLabour">Rs 0.00</td></tr>
                                                 </table>
                                             </div>
                                         </div>
@@ -1205,14 +1229,37 @@ $(document).ready(function() {
         });
         if (step === 2) {
             const rows = document.querySelectorAll('.pz-variant-row');
-            let anyValid = false;
+            const isMultiple = rows.length > 1;
+            let allValid = rows.length > 0;
+
             rows.forEach(function(r) {
                 const name = r.querySelector('input[name="variant_name[]"]');
                 const price = r.querySelector('input[name="variant_price[]"]');
-                if (name && name.value.trim() && price && parseFloat(price.value) > 0) anyValid = true;
+                const hasName = name && name.value.trim() !== '';
+                const hasPrice = price && parseFloat(price.value) > 0;
+
+                if (isMultiple && !hasName) {
+                    if (name) name.classList.add('is-invalid');
+                    allValid = false;
+                } else if (name) {
+                    name.classList.remove('is-invalid');
+                }
+
+                if (!hasPrice) {
+                    if (price) price.classList.add('is-invalid');
+                    allValid = false;
+                } else if (price) {
+                    price.classList.remove('is-invalid');
+                }
             });
-            if (!anyValid) {
-                Swal.fire({ icon: 'warning', title: 'Missing Variants', text: 'Please add at least one size/variant with a name and sale price.', confirmButtonColor: '#6d5cff' });
+
+            if (!allValid) {
+                const msg = rows.length === 0
+                    ? 'Please add at least one variant with a sale price.'
+                    : (isMultiple
+                        ? 'When adding multiple variants, every variant must have a name and a sale price.'
+                        : 'Please enter a valid sale price.');
+                Swal.fire({ icon: 'warning', title: 'Missing Variant Details', text: msg, confirmButtonColor: '#6d5cff' });
                 valid = false;
             }
         }
@@ -1359,9 +1406,7 @@ $(document).ready(function() {
             stockCols.forEach(col => {
                 col.style.display = 'block';
             });
-            document.querySelectorAll('.variant-name-input').forEach(function(el) {
-                el.placeholder = getVariantPlaceholder(radio.value);
-            });
+            syncVariantNameRequirement();
             document.querySelectorAll('.variant-size-input').forEach(function(el) {
                 el.dispatchEvent(new Event('input'));
             });
@@ -1387,7 +1432,7 @@ $(document).ready(function() {
         const row = document.createElement('div');
         row.className = 'pz-variant-row';
         row.innerHTML = `
-            <button type="button" class="pz-remove-variant" onclick="this.closest('.pz-variant-row').remove(); updateVariantNumbers();">&times;</button>
+            <button type="button" class="pz-remove-variant" onclick="this.closest('.pz-variant-row').remove(); updateVariantNumbers(); syncVariantNameRequirement();">&times;</button>
             <div class="d-flex align-items-center gap-2 mb-2">
                 <span class="variant-number">${container.children.length + 1}</span>
                 <label class="default-radio-label mb-0">
@@ -1397,9 +1442,9 @@ $(document).ready(function() {
             </div>
             <div class="row g-2">
                 <div class="col-md-3">
-                    <label class="pz-label small fw-bold">Variant Name <span class="pz-req">*</span></label>
+                    <label class="pz-label small fw-bold">Variant Name <span class="pz-req variant-name-req">*</span></label>
                     <input type="text" name="variant_name[]" class="pz-control variant-name-input"
-                        placeholder="${getVariantPlaceholder(unitType)}" value="${data.variant_name || ''}" required>
+                        placeholder="${getVariantPlaceholder(unitType)}" value="${data.variant_name || ''}">
                 </div>
                 <div class="col-md-2">
                     <label class="pz-label small fw-bold variant-size-label">${getSizeLabel(unitType)}</label>
@@ -1427,7 +1472,7 @@ $(document).ready(function() {
             </div>
             <div class="variant-barcode-row">
                 <div class="row g-2 align-items-center">
-                    <div class="col-md-6">
+                    <div class="col-md-4">
                         <label class="pz-label small fw-bold mb-1"><i class="las la-barcode"></i> Barcode</label>
                         <div class="pz-barcode-group">
                             <input type="text" name="variant_barcode[]" class="pz-control variant-barcode-input"
@@ -1435,10 +1480,15 @@ $(document).ready(function() {
                             <button type="button" class="pz-barcode-btn variant-barcode-btn" title="Generate barcode"><i class="la la-barcode"></i></button>
                         </div>
                     </div>
-                    <div class="col-md-6">
+                    <div class="col-md-4">
                         <label class="pz-label small fw-bold mb-1"><i class="las la-calendar-times text-danger"></i> Expiry Date (Optional)</label>
                         <input type="date" name="variant_expiry_date[]" class="pz-control variant-expiry-input"
                             value="${data.expiry_date ? String(data.expiry_date).substring(0, 10) : ''}">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="pz-label small fw-bold mb-1"><i class="las la-hard-hat text-success"></i> Labour / Pc (Override)</label>
+                        <input type="number" step="0.01" min="0" name="variant_labour_cost[]" class="pz-control variant-labour-input"
+                            placeholder="Auto (inherit)" value="${(data.labour_cost !== null && data.labour_cost !== undefined && data.labour_cost !== '') ? Number(data.labour_cost).toFixed(2) : ''}">
                     </div>
                 </div>
             </div>
@@ -1461,7 +1511,30 @@ $(document).ready(function() {
         });
 
         sizeInput.dispatchEvent(new Event('input'));
+        syncVariantNameRequirement();
     }
+
+    window.syncVariantNameRequirement = function() {
+        const rows = document.querySelectorAll('.pz-variant-row');
+        const isMultiple = rows.length > 1;
+        const unitType = getUnitType();
+        rows.forEach(function(row) {
+            const nameInput = row.querySelector('.variant-name-input');
+            const reqStar = row.querySelector('.variant-name-req');
+            if (nameInput) {
+                nameInput.required = isMultiple;
+                if (!isMultiple) {
+                    nameInput.classList.remove('is-invalid');
+                    nameInput.placeholder = 'Optional (leave blank if no sizes)';
+                } else {
+                    nameInput.placeholder = getVariantPlaceholder(unitType);
+                }
+            }
+            if (reqStar) {
+                reqStar.style.display = isMultiple ? 'inline' : 'none';
+            }
+        });
+    };
 
     // Initialize existing variants
     const existingVariants = @json($product->variants);
@@ -1470,6 +1543,7 @@ $(document).ready(function() {
     } else {
         addVariantRow();
     }
+    syncVariantNameRequirement();
 
     window.updateVariantNumbers = function() {
         document.querySelectorAll('.pz-variant-row .variant-number').forEach(function(el, i) {
@@ -1667,6 +1741,27 @@ function buildReview() {
     const unitMap = { kg: 'KG (Weight)', piece: 'Pieces', pound: 'Pound (Bakery)' };
     const unitText = unitChecked ? (unitMap[unitChecked.value] || unitChecked.value) : '—';
     document.getElementById('revUnit').textContent = unitText;
+    const batchLabour = parseFloat(document.getElementById('batchLabourHelper')?.value || 0) || 0;
+    const batchYield = parseFloat(document.getElementById('recipeBatchYield')?.value || 1) || 1;
+    let defLabour = parseFloat(document.getElementById('defaultLabourCost')?.value) || 0;
+    const revBatchRow = document.getElementById('revBatchLabourRow');
+    const revBatchEl = document.getElementById('revBatchLabour');
+    const revBatchYieldEl = document.getElementById('revBatchYieldVal');
+
+    if (batchLabour > 0) {
+        if (revBatchRow) revBatchRow.style.display = '';
+        if (revBatchYieldEl) revBatchYieldEl.textContent = batchYield;
+        if (revBatchEl) revBatchEl.textContent = 'Rs ' + batchLabour.toFixed(2);
+        if (defLabour === 0) {
+            defLabour = batchLabour / (batchYield > 0 ? batchYield : 1);
+            const defEl = document.getElementById('defaultLabourCost');
+            if (defEl) defEl.value = defLabour.toFixed(2);
+        }
+    } else {
+        if (revBatchRow) revBatchRow.style.display = 'none';
+    }
+
+    document.getElementById('revLabour').textContent = 'Rs ' + defLabour.toFixed(2);
 
     const heroMetaParts = [catText, brandText].filter(function(v) { return v !== '—'; });
     document.getElementById('revHeroMeta').textContent = heroMetaParts.length ? heroMetaParts.join('  •  ') : 'No category or brand selected';
@@ -1686,10 +1781,13 @@ function buildReview() {
             const vStock = r.querySelector('input[name="variant_stock[]"]').value;
             const vBarcode = r.querySelector('input[name="variant_barcode[]"]').value;
             const vExpiry = r.querySelector('input[name="variant_expiry_date[]"]')?.value;
-            html += '<span class="pz-review-chip">' + (i+1) + '. ' + (vName || '?') +
+            const vLabourRaw = r.querySelector('input[name="variant_labour_cost[]"]')?.value;
+            const vLabourTxt = (vLabourRaw !== '' && vLabourRaw !== undefined) ? ' | Labour: Rs ' + parseFloat(vLabourRaw).toFixed(2) : '';
+            html += '<span class="pz-review-chip">' + (i+1) + '. ' + (vName.trim() || 'Default') +
                 (vSize && parseFloat(vSize) > 0 ? ' (' + vSize + ')' : '') +
                 ' — Rs ' + (vPrice || 0) +
                 (vStock && parseFloat(vStock) > 0 ? ' | Stock: ' + vStock : '') +
+                vLabourTxt +
                 (vExpiry ? ' | Exp: ' + vExpiry : '') +
                 (vBarcode ? ' <span class="pz-review-mono">| BC: ' + vBarcode + '</span>' : '') + '</span>';
         });
@@ -1876,6 +1974,113 @@ $(document).on('change', '.custom-bom-item-select', function() {
 $(document).on('change', '.custom-variant-select', function() {
     const vName = $(this).find(':selected').data('name') || $(this).find(':selected').text().trim();
     $(this).attr('data-selected-name', vName);
+});
+
+function syncBatchLabourToPerPc() {
+    var batchTotal = parseFloat($('#batchLabourHelper').val()) || 0;
+    var yieldQty = parseFloat($('#recipeBatchYield').val()) || 1;
+    if (yieldQty <= 0) yieldQty = 1;
+    if (batchTotal > 0) {
+        $('#defaultLabourCost').val((batchTotal / yieldQty).toFixed(2));
+    }
+}
+
+$(document).on('click', '#applyBatchLabourBtn', function() {
+    syncBatchLabourToPerPc();
+});
+
+$(document).on('input', '#batchLabourHelper, #recipeBatchYield', function() {
+    if ((parseFloat($('#batchLabourHelper').val()) || 0) > 0) {
+        syncBatchLabourToPerPc();
+    }
+});
+
+// ═══════ AJAX CATEGORY / SUBCATEGORY / BRAND CREATION (PRESERVE PRODUCT FORM DATA) ═══════
+function submitQuickMasterModal($form, $modal, onSuccess) {
+    var $btn = $form.find('button[type="submit"]');
+    var origText = $btn.html();
+    $btn.prop('disabled', true).html('Saving...');
+
+    $.ajax({
+        url: $form.attr('action'),
+        method: 'POST',
+        data: $form.serialize(),
+        dataType: 'json',
+        success: function(res) {
+            $btn.prop('disabled', false).html(origText);
+            if (res && res.success && res.item) {
+                onSuccess(res.item, res.message);
+                $form[0].reset();
+                $modal.modal('hide');
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire({
+                        toast: true,
+                        position: 'top-end',
+                        icon: 'success',
+                        title: res.message || 'Saved successfully!',
+                        showConfirmButton: false,
+                        timer: 2000
+                    });
+                }
+            }
+        },
+        error: function(xhr) {
+            $btn.prop('disabled', false).html(origText);
+            var msg = 'Failed to save.';
+            if (xhr.responseJSON && xhr.responseJSON.errors) {
+                msg = Object.values(xhr.responseJSON.errors).flat().join(' ');
+            } else if (xhr.responseJSON && xhr.responseJSON.message) {
+                msg = xhr.responseJSON.message;
+            }
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({ icon: 'error', title: 'Error', text: msg });
+            } else {
+                alert(msg);
+            }
+        }
+    });
+}
+
+$(document).on('submit', '#categoryModal form', function(e) {
+    e.preventDefault();
+    submitQuickMasterModal($(this), $('#categoryModal'), function(item) {
+        var $cat = $('#category-dropdown');
+        if ($cat.find('option[value="' + item.id + '"]').length === 0) {
+            $cat.append($('<option>', { value: item.id, text: item.name }));
+        }
+        $cat.val(item.id).trigger('change');
+
+        var $subModalCat = $('#subcategoryModal select[name="category_id"]');
+        if ($subModalCat.length && $subModalCat.find('option[value="' + item.id + '"]').length === 0) {
+            $subModalCat.append($('<option>', { value: item.id, text: item.name }));
+        }
+    });
+});
+
+$(document).on('submit', '#subcategoryModal form', function(e) {
+    e.preventDefault();
+    submitQuickMasterModal($(this), $('#subcategoryModal'), function(item) {
+        var $cat = $('#category-dropdown');
+        if (item.category_id && String($cat.val()) !== String(item.category_id)) {
+            $cat.val(item.category_id);
+        }
+        var $sub = $('#subcategory-dropdown');
+        if ($sub.find('option[value="' + item.id + '"]').length === 0) {
+            $sub.append($('<option>', { value: item.id, text: item.name }));
+        }
+        $sub.val(item.id).trigger('change');
+    });
+});
+
+$(document).on('submit', '#cuModal form', function(e) {
+    e.preventDefault();
+    submitQuickMasterModal($(this), $('#cuModal'), function(item) {
+        var $brand = $('.brand-select');
+        if ($brand.find('option[value="' + item.id + '"]').length === 0) {
+            $brand.append($('<option>', { value: item.id, text: item.name }));
+        }
+        $brand.val(item.id).trigger('change');
+    });
 });
 
 $(document).ready(function() {

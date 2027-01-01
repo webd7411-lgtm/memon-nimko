@@ -8,6 +8,8 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\ProductDiscount;
 use App\Models\Customer;
+use App\Models\Vendor;
+use App\Models\VendorLedger;
 use App\Models\SalesReturn;
 use Illuminate\Http\Request;
 
@@ -184,7 +186,10 @@ class SaleController extends Controller
                     
                     $pName = $p ? $p->item_name : 'N/A';
                     if ($v) {
-                        $pName .= ' (' . ($v->size_label ?: $v->variant_name) . ')';
+                        $vLabel = trim((string)($v->size_label ?: $v->variant_name));
+                        if ($vLabel !== '') {
+                            $pName .= ' (' . $vLabel . ')';
+                        }
                     }
                     $productHtml .= $pName . '<br>';
                 }
@@ -458,7 +463,10 @@ class SaleController extends Controller
 
                     $pName = $p ? $p->item_name : 'N/A';
                     if ($v) {
-                        $pName .= ' (' . ($v->size_label ?: $v->variant_name) . ')';
+                        $vLabel = trim((string)($v->size_label ?: $v->variant_name));
+                        if ($vLabel !== '') {
+                            $pName .= ' (' . $vLabel . ')';
+                        }
                     }
                     $itemsHtml .= '<div class="small"><span class="fw-semibold">' . htmlspecialchars($pName) . '</span>: <span class="badge bg-primary-subtle text-primary border">' . ($to == (int)$to ? number_format($to, 0) : number_format($to, 2)) . ' Pcs</span></div>';
                 }
@@ -538,10 +546,11 @@ class SaleController extends Controller
             $customerQuery->where('branch_id', active_branch_id());
         }
         $Customer = $customerQuery->get();
+        $vendors = Vendor::orderBy('name')->get();
         $categories = \App\Models\Category::orderBy('name')->get();
         $tables = \App\Models\Table::orderBy('table_name')->get();
         $bankAccounts = $this->getPaymentAccounts();
-        return view('admin_panel.sale.add_sale', compact('Customer', 'categories', 'tables', 'bankAccounts'));
+        return view('admin_panel.sale.add_sale', compact('Customer', 'vendors', 'categories', 'tables', 'bankAccounts'));
     }
 
     /**
@@ -588,6 +597,7 @@ class SaleController extends Controller
             $customerQuery->where('branch_id', $branchId);
         }
         $customers = $customerQuery->orderBy('customer_name')->get();
+        $vendors = Vendor::orderBy('name')->get();
 
         // 🔹 Fetch Active Distributors
         $distributors = \App\Models\Distributor::where('status', 'active')
@@ -647,10 +657,17 @@ class SaleController extends Controller
                     $stk = $vStockRow ? (float)$vStockRow->qty : (float)($v->stock_qty ?? 0);
                     // Include base product stock if any exists
                     if ($v->is_default || $p->variants->first()->id == $v->id) {
-                        $stk += (float) $stockMap->where('product_id', $p->id)->whereNull('variant_id')->sum('qty');
-                    }
-                    if ($isKg) {
-                        $stk = (float) $stockMap->where('product_id', $p->id)->sum('qty');
+                        $nullQty = (float) $stockMap->where('product_id', $p->id)->whereNull('variant_id')->sum('qty');
+                        if ($nullQty != 0) {
+                            if ($isKg) {
+                                $vMul = (float)$v->size_value;
+                                if ($vMul <= 0) $vMul = 1;
+                                $vGrams = in_array(strtolower($v->size_unit ?? ''), ['g', 'gm', 'gram', 'grams']) ? $vMul : ($vMul * 1000);
+                                $stk += ($nullQty / $vGrams);
+                            } else {
+                                $stk += $nullQty;
+                            }
+                        }
                     }
 
                     $sizeLabel = $v->size_label ?: $v->variant_name ?: '-';
@@ -680,6 +697,9 @@ class SaleController extends Controller
                     $price = (float) $p->activeDiscount->final_price;
                 }
                 $stk = (float) ($p->total_stock ?? 0);
+                if ($isKg) {
+                    $stk = $stk / 1000;
+                }
 
                 $productsCatalog[] = [
                     'id'               => $p->id,
@@ -706,6 +726,7 @@ class SaleController extends Controller
 
         return view('admin_panel.sale.sale_screen', compact(
             'customers',
+            'vendors',
             'distributors',
             'orderBookers',
             'salesOfficers',
@@ -1343,16 +1364,23 @@ class SaleController extends Controller
                     $stk = $vStockRow ? (float)$vStockRow->qty : (float)($v->stock_qty ?? 0);
                     // Include base product stock if any exists
                     if ($v->is_default || $p->variants->first()->id == $v->id) {
-                        $stk += (float) $stockMap->where('product_id', $p->id)->whereNull('variant_id')->sum('qty');
-                    }
-                    if ($isKg) {
-                        $stk = (float) $stockMap->where('product_id', $p->id)->sum('qty');
+                        $nullQty = (float) $stockMap->where('product_id', $p->id)->whereNull('variant_id')->sum('qty');
+                        if ($nullQty != 0) {
+                            if ($isKg) {
+                                $vMul = (float)$v->size_value;
+                                if ($vMul <= 0) $vMul = 1;
+                                $vGrams = in_array(strtolower($v->size_unit ?? ''), ['g', 'gm', 'gram', 'grams']) ? $vMul : ($vMul * 1000);
+                                $stk += ($nullQty / $vGrams);
+                            } else {
+                                $stk += $nullQty;
+                            }
+                        }
                     }
 
                     $results->push([
                         'id'               => $p->id,
                         'variant_id'       => $v->id,
-                        'item_name'        => $p->item_name . ' (' . ($v->size_label ?: $v->variant_name) . ')',
+                        'item_name'        => $p->item_name . (($vLabel = trim((string)($v->size_label ?: $v->variant_name))) !== '' ? ' (' . $vLabel . ')' : ''),
                         'base_name'        => $p->item_name,
                         'size'             => $v->size_label ?: $v->variant_name ?: '-',
                         'color'            => $p->color ?: '-',
@@ -1425,7 +1453,7 @@ class SaleController extends Controller
             $results->push([
                 'id'               => $p->id,
                 'variant_id'       => $v->id,
-                'item_name'        => $p->item_name . ' (' . ($v->size_label ?: $v->variant_name) . ')',
+                'item_name'        => $p->item_name . (($vLabel = trim((string)($v->size_label ?: $v->variant_name))) !== '' ? ' (' . $vLabel . ')' : ''),
                 'base_name'        => $p->item_name,
                 'size'             => $v->size_label ?: $v->variant_name ?: '-',
                 'color'            => $p->color ?: '-',
@@ -1636,7 +1664,14 @@ class SaleController extends Controller
 
         // --- Basic validation: require customer, reference, and at least one valid product row ---
         $validator = \Validator::make($request->all(), [
-            'customer' => 'required',
+            'customer' => ['required', function ($attribute, $value, $fail) {
+                if (str_starts_with((string) $value, 'vendor_')) {
+                    $vendorId = substr($value, 7);
+                    if (!ctype_digit($vendorId) || !Vendor::whereKey($vendorId)->exists()) {
+                        $fail('The selected vendor does not exist.');
+                    }
+                }
+            }],
             // We'll validate products manually below (because arrays mixed)
         ]);
 
@@ -1748,10 +1783,13 @@ class SaleController extends Controller
 
             $processedProducts = [];
             foreach ($product_ids as $index => $product_id) {
-                if (in_array($product_id, $processedProducts)) {
+                $vKey = $variant_ids[$index] ?? '';
+                $qSign = (isset($quantities[$index]) && floatval($quantities[$index]) < 0) ? 'ret' : 'new';
+                $rowKey = $product_id . '_' . $vKey . '_' . $qSign;
+                if (in_array($rowKey, $processedProducts)) {
                     continue;
                 }
-                $processedProducts[] = $product_id;
+                $processedProducts[] = $rowKey;
                 
                 $qty   = isset($quantities[$index]) ? floatval($quantities[$index]) : 0;
                 $price = isset($prices[$index]) ? floatval($prices[$index]) : 0;
@@ -1803,7 +1841,7 @@ class SaleController extends Controller
                 // In ProWave Technologies POS, we deduct stock for BOTH final sale and save_token
                 $currentBranchId = active_branch_id();
                 
-                $dbVariantId = $isGram ? null : ($vId ?: null);
+                $dbVariantId = !empty($vId) ? $vId : null;
                 if ($qty > 0) {
                     $totalPhysicalQty = $qty + $toQty;
                 } elseif ($qty == 0) {
@@ -1813,22 +1851,9 @@ class SaleController extends Controller
                 }
                 $deductQty = $totalPhysicalQty;
 
-                if ($isGram) {
-                    if (!empty($vId)) {
-                        $vModel = \App\Models\ProductVariant::find($vId);
-                        if ($vModel) {
-                            $kgSize = floatval($vModel->size_value);
-                            if (strtolower($vModel->size_unit ?? '') === 'kg') {
-                                $deductQty = ($kgSize * $totalPhysicalQty * 1000);
-                            } else {
-                                $deductQty = ($kgSize * $totalPhysicalQty);
-                            }
-                        } else {
-                            $deductQty = $totalPhysicalQty * 1000;
-                        }
-                    } else {
-                        $deductQty = $totalPhysicalQty * 1000;
-                    }
+                // Only convert to grams when no variant is selected on a KG product
+                if ($isGram && empty($dbVariantId)) {
+                    $deductQty = $totalPhysicalQty * 1000;
                 }
 
                 $stockQuery = Stock::where('product_id', $product_id)
@@ -1858,8 +1883,8 @@ class SaleController extends Controller
                         ]);
                     }
 
-                    // 🔹 Sync with legacy/display stock column on variants table (only for non-kg)
-                    if ($vId && !$isGram) {
+                    // 🔹 Sync with legacy/display stock column on variants table
+                    if ($vId) {
                         $vModel = \App\Models\ProductVariant::find($vId);
                         if ($vModel) {
                             $vModel->stock_qty -= $totalPhysicalQty; // Qty here is the primary unit quantity
@@ -2036,7 +2061,24 @@ class SaleController extends Controller
                     $net = floatval($request->total_net ?? 0);
                     $paidAmount = floatval($request->cash ?? 0) + floatval($request->card ?? 0);
 
-                    if (str_starts_with($customer_id, 'dist_') || str_starts_with($customer_id, 'booker_')) {
+                    if (str_starts_with($customer_id, 'vendor_')) {
+                        $vendorId = (int) str_replace('vendor_', '', $customer_id);
+                        $vendor = Vendor::find($vendorId);
+                        if ($vendor) {
+                            $ledger = VendorLedger::where('vendor_id', $vendor->id)->latest('id')->first()
+                                ?? new VendorLedger(['vendor_id' => $vendor->id]);
+                            if (!$ledger->exists) {
+                                $openingBalance = (float) ($vendor->opening_balance ?? 0);
+                                $ledger->opening_balance = $openingBalance;
+                                $ledger->closing_balance = $openingBalance;
+                                $ledger->previous_balance = 0;
+                            }
+                            $ledger->admin_or_user_id = auth()->id();
+                            $ledger->previous_balance = (float) $ledger->closing_balance;
+                            $ledger->closing_balance = (float) $ledger->closing_balance - max(0, $net - min($paidAmount, $net));
+                            $ledger->save();
+                        }
+                    } elseif (str_starts_with($customer_id, 'dist_') || str_starts_with($customer_id, 'booker_')) {
                         // 🚚 DISTRIBUTOR / ORDER BOOKER LEDGER
                         $distId = (int) str_replace(['dist_', 'booker_'], '', $customer_id);
                         $distributor = \App\Models\Distributor::find($distId);
@@ -2081,7 +2123,7 @@ class SaleController extends Controller
                             foreach ($combined_product_ids as $idx => $pId) {
                                 $lineQty = isset($combined_qtys[$idx]) ? floatval($combined_qtys[$idx]) : 0;
                                 $lineTo = isset($combined_trade_offers[$idx]) ? floatval($combined_trade_offers[$idx]) : 0;
-                                $lineTotalQty = $lineQty + ($lineQty > 0 ? $lineTo : -$lineTo);
+                                $lineTotalQty = $lineQty >= 0 ? ($lineQty + $lineTo) : ($lineQty - $lineTo);
                                 $linePrice = isset($combined_prices[$idx]) ? floatval($combined_prices[$idx]) : 0;
                                 $lineVarId = !empty($combined_variant_ids[$idx]) ? $combined_variant_ids[$idx] : null;
 
@@ -2093,10 +2135,13 @@ class SaleController extends Controller
                                     'variant_id'     => $lineVarId,
                                 ], ['qty' => 0, 'avg_price' => $linePrice]);
 
-                                $distStock->qty = max(0, (float)$distStock->qty + $lineTotalQty);
-                                if ($linePrice > 0) {
-                                    $distStock->avg_price = $linePrice;
+                                $oldDistQty = (float) $distStock->qty;
+                                $oldDistAvg = (float) ($distStock->avg_price ?? 0);
+                                $newDistQty = max(0, $oldDistQty + $lineTotalQty);
+                                if ($lineTotalQty > 0 && $linePrice > 0 && $newDistQty > 0) {
+                                    $distStock->avg_price = round((($oldDistQty * $oldDistAvg) + ($lineQty * $linePrice)) / $newDistQty, 4);
                                 }
+                                $distStock->qty = $newDistQty;
                                 $distStock->save();
                             }
                         }
@@ -2358,25 +2403,11 @@ class SaleController extends Controller
                     $prodModel = \App\Models\Product::find($product_id);
                     $isGram = $prodModel && strtolower($prodModel->unit_type ?? '') === 'kg';
                     
-                    $dbVariantId = $isGram ? null : ($vId === '' ? null : $vId);
+                    $dbVariantId = ($vId === '' || $vId === null) ? null : $vId;
                     $deductQtyDiff = $qty_diff;
 
-                    if ($isGram) {
-                        if (!empty($vId)) {
-                            $vModel = \App\Models\ProductVariant::find($vId);
-                            if ($vModel) {
-                                $kgSize = floatval($vModel->size_value);
-                                if (strtolower($vModel->size_unit ?? '') === 'kg') {
-                                    $deductQtyDiff = ($kgSize * $qty_diff * 1000);
-                                } else {
-                                    $deductQtyDiff = ($kgSize * $qty_diff);
-                                }
-                            } else {
-                                $deductQtyDiff = $qty_diff * 1000;
-                            }
-                        } else {
-                            $deductQtyDiff = $qty_diff * 1000;
-                        }
+                    if ($isGram && empty($dbVariantId)) {
+                        $deductQtyDiff = $qty_diff * 1000;
                     }
 
                     $stockQuery = \App\Models\Stock::where('product_id', $product_id)
@@ -2415,25 +2446,11 @@ class SaleController extends Controller
                     $prodModel = \App\Models\Product::find($pid);
                     $isGram = $prodModel && strtolower($prodModel->unit_type ?? '') === 'kg';
                     
-                    $dbVariantId = $isGram ? null : $vid;
+                    $dbVariantId = !empty($vid) ? $vid : null;
                     $addBackQty = $old_qty;
 
-                    if ($isGram) {
-                        if (!empty($vid)) {
-                            $vModel = \App\Models\ProductVariant::find($vid);
-                            if ($vModel) {
-                                $kgSize = floatval($vModel->size_value);
-                                if (strtolower($vModel->size_unit ?? '') === 'kg') {
-                                    $addBackQty = ($kgSize * $old_qty * 1000);
-                                } else {
-                                    $addBackQty = ($kgSize * $old_qty);
-                                }
-                            } else {
-                                $addBackQty = $old_qty * 1000;
-                            }
-                        } else {
-                            $addBackQty = $old_qty * 1000;
-                        }
+                    if ($isGram && empty($dbVariantId)) {
+                        $addBackQty = $old_qty * 1000;
                     }
 
                     $stockQuery = \App\Models\Stock::where('product_id', $pid)
@@ -2706,7 +2723,16 @@ class SaleController extends Controller
         ];
 
         $rawCust = (string)($sale->customer ?? '');
-        if (str_starts_with($rawCust, 'dist_')) {
+        if (str_starts_with($rawCust, 'vendor_')) {
+            $vendorId = (int) str_replace('vendor_', '', $rawCust);
+            $vendor = Vendor::find($vendorId);
+            if ($vendor) {
+                $customerInfo['name'] = $vendor->name;
+                $customerInfo['type'] = 'Vendor';
+                $customerInfo['phone'] = $vendor->phone ?: '-';
+                $customerInfo['code'] = 'VEND-' . $vendor->id;
+            }
+        } elseif (str_starts_with($rawCust, 'dist_')) {
             $distId = (int) str_replace('dist_', '', $rawCust);
             $dist = \App\Models\Distributor::find($distId);
             if ($dist) {
@@ -3195,74 +3221,67 @@ class SaleController extends Controller
 
                 $itemCondition = isset($conditions[$i]) ? trim($conditions[$i]) : 'restockable';
 
-                if ($foundProduct && $itemCondition !== 'damaged') {
-                    // Update stock: find stock row for product in same branch/warehouse
-                    $saleBranchId = $targetBranchId;
-                    $stockQuery = \App\Models\Stock::where('product_id', $foundProduct->id)
-                                                    ->where('branch_id', $saleBranchId);
-
-                    if (!empty($targetWarehouseId)) {
-                        $stockQuery->where('warehouse_id', $targetWarehouseId);
-                    } else {
-                        $stockQuery->whereNull('warehouse_id');
-                    }
-
+                if ($foundProduct) {
                     $isKg = strtolower($foundProduct->unit_type ?? '') === 'kg';
                     $totalPhysicalReturn = $qty + $toQty;
-                    $returnQtyInDb = $totalPhysicalReturn;
-                    $dbVariantId = $isKg ? null : (!empty($vId) ? $vId : null);
+                    $dbVariantId = !empty($vId) ? $vId : null;
 
+                    if (!$isKg && empty($dbVariantId) && $foundProduct->variants && $foundProduct->variants->count() > 0) {
+                        $defV = $foundProduct->variants->firstWhere('is_default', 1) ?? $foundProduct->variants->first();
+                        if ($defV) $dbVariantId = $defV->id;
+                    }
+
+                    // Always deduct returned goods from distributor custody stock (including damaged returns)
                     $returnedDistributorItems[] = [
                         'product_id' => $foundProduct->id,
-                        'variant_id' => !empty($vId) ? $vId : null,
+                        'variant_id' => $dbVariantId,
                         'qty'        => $totalPhysicalReturn,
                     ];
 
-                    if ($isKg) {
-                        if (!empty($vId)) {
-                            $vModel = \App\Models\ProductVariant::find($vId);
-                            if ($vModel) {
-                                $kgSize = floatval($vModel->size_value);
-                                if (strtolower($vModel->size_unit ?? '') === 'kg') {
-                                    $returnQtyInDb = ($kgSize * $totalPhysicalReturn * 1000);
-                                } else {
-                                    $returnQtyInDb = ($kgSize * $totalPhysicalReturn);
-                                }
-                            } else {
-                                $returnQtyInDb = $totalPhysicalReturn * 1000;
-                            }
+                    if ($itemCondition !== 'damaged') {
+                        // Update stock: find stock row for product in same branch/warehouse
+                        $saleBranchId = $targetBranchId;
+                        $stockQuery = \App\Models\Stock::where('product_id', $foundProduct->id)
+                                                        ->where('branch_id', $saleBranchId);
+
+                        if (!empty($targetWarehouseId)) {
+                            $stockQuery->where('warehouse_id', $targetWarehouseId);
                         } else {
+                            $stockQuery->where(function ($q) { $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0); });
+                        }
+
+                        $returnQtyInDb = $totalPhysicalReturn;
+                        if ($isKg && empty($dbVariantId)) {
                             $returnQtyInDb = $totalPhysicalReturn * 1000;
                         }
-                    }
 
-                    if ($dbVariantId) {
-                        $stockQuery->where('variant_id', $dbVariantId);
-                    } else {
-                        $stockQuery->whereNull('variant_id');
-                    }
+                        if ($dbVariantId) {
+                            $stockQuery->where('variant_id', $dbVariantId);
+                        } else {
+                            $stockQuery->where(function ($q) { $q->whereNull('variant_id')->orWhere('variant_id', 0); });
+                        }
 
-                    $stock = $stockQuery->first();
-                    if ($stock) {
-                        $stock->qty = $stock->qty + $returnQtyInDb;
-                        $stock->save();
-                    } else {
-                        // Create if not exists (defensive)
-                        \App\Models\Stock::create([
-                            'product_id'   => $foundProduct->id,
-                            'variant_id'   => $dbVariantId,
-                            'branch_id'    => $targetBranchId,
-                            'warehouse_id' => $targetWarehouseId,
-                            'qty'          => $returnQtyInDb
-                        ]);
-                    }
+                        $stock = $stockQuery->first();
+                        if ($stock) {
+                            $stock->qty = $stock->qty + $returnQtyInDb;
+                            $stock->save();
+                        } else {
+                            \App\Models\Stock::create([
+                                'product_id'   => $foundProduct->id,
+                                'variant_id'   => $dbVariantId,
+                                'branch_id'    => $targetBranchId,
+                                'warehouse_id' => $targetWarehouseId,
+                                'qty'          => $returnQtyInDb
+                            ]);
+                        }
 
-                    // Also sync back to variants table display column if applicable
-                    if (!empty($vId) && !$isKg) {
-                        $vModel = \App\Models\ProductVariant::find($vId);
-                        if ($vModel) {
-                            $vModel->stock_qty += $qty;
-                            $vModel->save();
+                        // Sync back to variants table display column (including trade offer & KG variants)
+                        if (!empty($dbVariantId)) {
+                            $vModel = \App\Models\ProductVariant::find($dbVariantId);
+                            if ($vModel) {
+                                $vModel->stock_qty += $totalPhysicalReturn;
+                                $vModel->save();
+                            }
                         }
                     }
                 }
@@ -3660,7 +3679,14 @@ class SaleController extends Controller
             'address' => '-',
         ];
 
-        if ($sale->customer_relation) {
+        if (str_starts_with((string) $sale->customer, 'vendor_')) {
+            $vendor = Vendor::find((int) str_replace('vendor_', '', $sale->customer));
+            if ($vendor) {
+                $customerInfo['type'] = 'Vendor';
+                $customerInfo['phone'] = $vendor->phone ?: '-';
+                $customerInfo['address'] = $vendor->address ?: '-';
+            }
+        } elseif ($sale->customer_relation) {
             $customerInfo['type'] = 'Registered Customer';
             $customerInfo['phone'] = $sale->customer_relation->mobile_no ?: ($sale->customer_relation->phone ?: '-');
             $customerInfo['address'] = $sale->customer_relation->address ?: '-';
@@ -3828,17 +3854,7 @@ class SaleController extends Controller
             $unit = $units[$index] ?? '';
             $price = (float)($prices[$index] ?? 0);
 
-            // WEIGHT CONVERSION LOGIC
-            if ($vModel && $productModel && strtolower($productModel->unit_type ?? '') === 'kg' && $vModel->size_value > 0) {
-                $multiplier = 1;
-                $sUnit = strtolower($vModel->size_unit ?? 'kg');
-                if ($sUnit === 'kg') $multiplier = (float)$vModel->size_value;
-                elseif (in_array($sUnit, ['gm','gram','grams'])) $multiplier = (float)$vModel->size_value / 1000;
-                
-                $qty = $qty * $multiplier;
-                if ($multiplier > 0) $price = $price / $multiplier;
-                $unit = 'KG';
-            } else if (empty($unit) || is_numeric($unit)) {
+            if (empty($unit) || is_numeric($unit)) {
                 if ($vModel && !empty($vModel->size_unit)) {
                     $unit = strtoupper($vModel->size_unit);
                 } else if ($productModel && !empty($productModel->unit_type)) {
@@ -3958,6 +3974,7 @@ class SaleController extends Controller
             });
         }
         $customers = $customerQuery->orderBy('customer_name')->get();
+        $vendors = Vendor::orderBy('name')->get();
 
         // 2. Fetch Active Distributors
         $distributors = \App\Models\Distributor::where('status', 'active')
@@ -4015,10 +4032,17 @@ class SaleController extends Controller
                     $stk = $vStockRow ? (float)$vStockRow->qty : (float)($v->stock_qty ?? 0);
                     // Include base product stock if any exists
                     if ($v->is_default || $p->variants->first()->id == $v->id) {
-                        $stk += (float) $stockMap->where('product_id', $p->id)->whereNull('variant_id')->sum('qty');
-                    }
-                    if ($isKg) {
-                        $stk = (float) $stockMap->where('product_id', $p->id)->sum('qty');
+                        $nullQty = (float) $stockMap->where('product_id', $p->id)->whereNull('variant_id')->sum('qty');
+                        if ($nullQty != 0) {
+                            if ($isKg) {
+                                $vMul = (float)$v->size_value;
+                                if ($vMul <= 0) $vMul = 1;
+                                $vGrams = in_array(strtolower($v->size_unit ?? ''), ['g', 'gm', 'gram', 'grams']) ? $vMul : ($vMul * 1000);
+                                $stk += ($nullQty / $vGrams);
+                            } else {
+                                $stk += $nullQty;
+                            }
+                        }
                     }
                     $sizeLabel = $v->size_label ?: $v->variant_name ?: '-';
                     $fullName = $p->item_name . ($sizeLabel !== '-' ? ' (' . $sizeLabel . ')' : '');
@@ -4047,6 +4071,9 @@ class SaleController extends Controller
                     $price = (float) $p->activeDiscount->final_price;
                 }
                 $stk = (float) ($p->total_stock ?? 0);
+                if ($isKg) {
+                    $stk = $stk / 1000;
+                }
 
                 $productsCatalog[] = [
                     'id'               => $p->id,
@@ -4175,6 +4202,7 @@ class SaleController extends Controller
             'sale',
             'items',
             'customers',
+            'vendors',
             'distributors',
             'orderBookers',
             'salesOfficers',
@@ -4189,6 +4217,17 @@ class SaleController extends Controller
 
     public function updatesale(Request $request, $id)
     {
+        $request->validate([
+            'customer' => ['required', function ($attribute, $value, $fail) {
+                if (str_starts_with((string) $value, 'vendor_')) {
+                    $vendorId = substr($value, 7);
+                    if (!ctype_digit($vendorId) || !Vendor::whereKey($vendorId)->exists()) {
+                        $fail('The selected vendor does not exist.');
+                    }
+                }
+            }],
+        ]);
+
         DB::beginTransaction();
         try {
             // --- Arrays from request ---
@@ -4222,11 +4261,12 @@ class SaleController extends Controller
             // --- Get old sale to update stock differences ---
             $sale = Sale::findOrFail($id);
             $saleBranchId = $sale->branch_id ?? active_branch_id();
-            $old_quantities = explode(',', $sale->qty);
+            $old_quantities = explode(',', $sale->qty ?? '');
+            $old_trade_offers = explode(',', $sale->trade_offer ?? '');
             $old_variant_ids = explode(',', $sale->variant_id ?? '');
-            $old_product_ids = explode(',', $sale->product);
+            $old_product_ids = explode(',', $sale->product ?? '');
 
-            // Create a map of existing items for easy diff: key = pid_vid
+            // Create a map of existing items for easy diff: key = pid_vid (including trade_offer physical units)
             $oldMap = [];
             $distStockDiffs = [];
             foreach ($old_product_ids as $idx => $pid) {
@@ -4243,17 +4283,22 @@ class SaleController extends Controller
                     }
                 }
 
+                $oQty = floatval($old_quantities[$idx] ?? 0);
+                $oTo  = floatval($old_trade_offers[$idx] ?? 0);
+                $oPhys = $oQty >= 0 ? ($oQty + $oTo) : ($oQty - $oTo);
+
                 $key = $pid . '_' . ($vid ?: '0');
-                $oldMap[$key] = ($oldMap[$key] ?? 0) + floatval($old_quantities[$idx] ?? 0);
+                $oldMap[$key] = ($oldMap[$key] ?? 0) + $oPhys;
             }
 
             foreach ($product_ids as $index => $product_id) {
                 $product_id = trim($product_id);
                 $vId   = trim($variant_ids[$index] ?? '');
                 $qty   = isset($quantities[$index]) ? floatval($quantities[$index]) : 0;
+                $toQty = isset($trade_offers[$index]) ? floatval($trade_offers[$index]) : 0;
                 $price = isset($prices[$index]) ? floatval($prices[$index]) : 0;
 
-                if (!$product_id || $qty <= 0 || $price <= 0) continue;
+                if (!$product_id || ($qty == 0 && $toQty <= 0) || ($qty > 0 && $price <= 0)) continue;
 
                 $prodModel = \App\Models\Product::with('variants')->find($product_id);
                 $isGram = $prodModel && strtolower($prodModel->unit_type ?? '') === 'kg';
@@ -4272,40 +4317,34 @@ class SaleController extends Controller
                 $combined_units[]       = $units[$index] ?? '';
                 $combined_prices[]      = $prices[$index];
                 $combined_discounts[]   = $discounts[$index] ?? 0;
-                $toQty = isset($trade_offers[$index]) ? floatval($trade_offers[$index]) : 0;
                 $combined_trade_offers[] = $toQty;
                 $combined_qtys[]        = $qty;
                 $combined_totals[]      = $totals[$index] ?? 0;
                 $combined_colors[]      = $colors[$index] ?? '';
 
-                $total_items += $qty;
+                $newPhys = $qty >= 0 ? ($qty + $toQty) : ($qty - $toQty);
+                $total_items += $newPhys;
 
-                // --- Update stock ---
+                // --- Update stock (including trade offer diff) ---
                 $old_qty = $oldMap[$key] ?? 0;
-                $qty_diff = $qty - $old_qty;
+                $qty_diff = $newPhys - $old_qty;
                 $distStockDiffs[] = ['product_id' => $product_id, 'variant_id' => $vId ?: null, 'diff' => $qty_diff, 'price' => $prices[$index] ?? 0];
                 
                 // Clear from map so we know it's handled
                 unset($oldMap[$key]);
 
-                $dbVariantId = $isGram ? null : ($vId ?: null);
+                $dbVariantId = !empty($vId) ? $vId : null;
                 $deductQtyDiff = $qty_diff;
 
-                if ($isGram) {
-                    if (!empty($vId)) {
-                        $vModel = \App\Models\ProductVariant::find($vId);
-                        if ($vModel) {
-                            $kgSize = floatval($vModel->size_value);
-                            if (strtolower($vModel->size_unit ?? '') === 'kg') {
-                                $deductQtyDiff = ($kgSize * $qty_diff * 1000);
-                            } else {
-                                $deductQtyDiff = ($kgSize * $qty_diff);
-                            }
-                        } else {
-                            $deductQtyDiff = $qty_diff * 1000;
-                        }
-                    } else {
-                        $deductQtyDiff = $qty_diff * 1000;
+                if ($isGram && empty($dbVariantId)) {
+                    $deductQtyDiff = $qty_diff * 1000;
+                }
+
+                if ($dbVariantId && $qty_diff != 0) {
+                    $vModel = \App\Models\ProductVariant::find($dbVariantId);
+                    if ($vModel) {
+                        $vModel->stock_qty -= $qty_diff;
+                        $vModel->save();
                     }
                 }
 
@@ -4350,25 +4389,11 @@ class SaleController extends Controller
                 $prodModel = \App\Models\Product::find($pid);
                 $isGram = $prodModel && strtolower($prodModel->unit_type ?? '') === 'kg';
                 
-                $dbVariantId = $isGram ? null : $vid;
+                $dbVariantId = !empty($vid) ? $vid : null;
                 $addBackQty = $old_qty;
 
-                if ($isGram) {
-                    if ($vid) {
-                        $vModel = \App\Models\ProductVariant::find($vid);
-                        if ($vModel) {
-                            $kgSize = floatval($vModel->size_value);
-                            if (strtolower($vModel->size_unit ?? '') === 'kg') {
-                                $addBackQty = ($kgSize * $old_qty * 1000);
-                            } else {
-                                $addBackQty = ($kgSize * $old_qty);
-                            }
-                        } else {
-                            $addBackQty = $old_qty * 1000;
-                        }
-                    } else {
-                        $addBackQty = $old_qty * 1000;
-                    }
+                if ($isGram && empty($dbVariantId)) {
+                    $addBackQty = $old_qty * 1000;
                 }
 
                 $stockQuery = \App\Models\Stock::where('product_id', $pid)
@@ -4526,7 +4551,15 @@ class SaleController extends Controller
             $difference = $new_total - $old_total;
 
             if ($customer_id !== 'Walk-in Customer' && !empty($customer_id)) {
-                if (str_starts_with($customer_id, 'dist_') || str_starts_with($customer_id, 'booker_')) {
+                if (str_starts_with($customer_id, 'vendor_')) {
+                    $vendorId = (int) str_replace('vendor_', '', $customer_id);
+                    $vendorLedger = VendorLedger::where('vendor_id', $vendorId)->latest('id')->first();
+                    if ($vendorLedger) {
+                        $vendorLedger->previous_balance = (float) $vendorLedger->closing_balance;
+                        $vendorLedger->closing_balance = (float) $vendorLedger->closing_balance - $difference;
+                        $vendorLedger->save();
+                    }
+                } elseif (str_starts_with($customer_id, 'dist_') || str_starts_with($customer_id, 'booker_')) {
                     $distId = (int) str_replace(['dist_', 'booker_'], '', $customer_id);
                     $distributor = \App\Models\Distributor::find($distId);
                     if ($distributor) {
@@ -4995,7 +5028,8 @@ class SaleController extends Controller
                 $variantIds = !empty($sale->variant_id) ? explode(',', $sale->variant_id) : [];
             }
 
-            // Option B: Cost Price (Purchase Rate) calculation for Free Samples / Trade Offers
+            // Option B: Cost Price (Purchase Rate or Manufactured BOM + Labour Cost) for Free Samples / Trade Offers
+            $costService = app(\App\Services\ProductCostService::class);
             $totalTradeOfferAmount = 0.0;
             foreach ($tradeOffers as $idx => $toQty) {
                 $to = floatval($toQty);
@@ -5009,6 +5043,16 @@ class SaleController extends Controller
                     $vModel = \App\Models\ProductVariant::find($vId);
                     if ($vModel && (float)$vModel->cost_price > 0) {
                         $costPrice = (float)$vModel->cost_price;
+                    }
+                }
+                if ($costPrice <= 0 && !empty($pId)) {
+                    $pModel = \App\Models\Product::with(['variants', 'bom.rawMaterial', 'bom.ingredientProduct', 'unit'])->find($pId);
+                    if ($pModel) {
+                        $breakdown = $costService->buildBomCostBreakdown(collect([$pModel]));
+                        $resolved = $costService->resolveUnitCostWithBreakdown($pId, $vId ?: 0, collect([$pModel->id => $pModel]), $pModel->variants->keyBy('id'), $breakdown, []);
+                        if ($resolved['total_cost'] > 0) {
+                            $costPrice = (float)$resolved['total_cost'];
+                        }
                     }
                 }
                 if ($costPrice <= 0 && !empty($pId)) {

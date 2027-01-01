@@ -42,9 +42,9 @@
                                                 <i class="bi bi-person-lines-fill me-1"></i> Vendor Details
                                             </h6>
                                             <ul class="list-unstyled mb-0">
-                                                <li><strong>Name:</strong> {{ $purchase->vendor->name ?? 'N/A' }}</li>
-                                                <li><strong>Phone:</strong> {{ $purchase->vendor->phone ?? 'N/A' }}</li>
-                                                <li><strong>Address:</strong> {{ $purchase->vendor->address ?? 'N/A' }}</li>
+                                                <li><strong>Name:</strong> {{ $purchase->vendor->name ?? $purchase->customer->customer_name ?? 'N/A' }}</li>
+                                                <li><strong>Phone:</strong> {{ $purchase->vendor->phone ?? $purchase->customer->mobile ?? 'N/A' }}</li>
+                                                <li><strong>Address:</strong> {{ $purchase->vendor->address ?? $purchase->customer->address ?? 'N/A' }}</li>
                                             </ul>
                                         </div>
                                     </div>

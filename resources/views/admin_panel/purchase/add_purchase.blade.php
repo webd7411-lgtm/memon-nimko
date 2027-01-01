@@ -193,7 +193,7 @@ select.pp-fld { appearance: none; background-image: url("data:image/svg+xml,%3Cs
 /* ═══════ SEARCH ═══════ */
 .pp-srch {
   position: relative;
-  z-index: 1050;
+  z-index: 20;
 }
 
 .pp-srch .srch-icon {
@@ -210,7 +210,7 @@ select.pp-fld { appearance: none; background-image: url("data:image/svg+xml,%3Cs
 
 #ppResults {
   position: absolute; top: calc(100% + 6px); left: 0; right: 0;
-  z-index: 99999; background: var(--p-surface);
+  z-index: 50; background: var(--p-surface);
   border: 1px solid var(--p-border);
   border-radius: var(--p-radius-sm);
   max-height: 400px; overflow-y: auto;
@@ -695,12 +695,17 @@ select.pp-fld { appearance: none; background-image: url("data:image/svg+xml,%3Cs
               <input type="text" name="purchase_order_no" class="pp-fld" placeholder="e.g. INV-001">
             </div>
             <div class="col-12 col-md-3 order-md-2">
-              <label class="pp-lbl"><i class="bi bi-building"></i>Vendor</label>
+              <label class="pp-lbl"><i class="bi bi-building"></i>Vendor / Customer</label>
               <select name="vendor_id" class="pp-fld select2">
-                <option disabled selected>Select Vendor</option>
+                <option value="" disabled selected>Select Vendor or Customer</option>
                 @foreach($Vendor as $v)
-                <option value="{{ $v->id }}">{{ $v->name }}</option>
+                <option value="vendor_{{ $v->id }}">{{ $v->name }} (Vendor)</option>
                 @endforeach
+                @if(isset($Customer))
+                @foreach($Customer as $customer)
+                <option value="customer_{{ $customer->id }}">{{ $customer->customer_name }} (Customer)</option>
+                @endforeach
+                @endif
               </select>
             </div>
             <div class="col-12 col-md-2 order-md-4">
@@ -812,16 +817,11 @@ select.pp-fld { appearance: none; background-image: url("data:image/svg+xml,%3Cs
             </div>
 
             <div class="row g-2 g-md-3 align-items-end mt-2 pt-3 border-top">
-              <div class="col-6 col-md-3">
+              <div class="col-6 col-md-2">
                 <div class="sm-lbl text-primary"><i class="bi bi-cash-stack me-1"></i> Paid (Rs)</div>
                 <input type="number" step="0.01" name="paid_amount" id="paidFld" class="sm-inp" value="0" min="0" placeholder="0.00" style="border-color:#3b82f6; font-weight:700; color:#1d4ed8;">
               </div>
-              <div class="col-6 col-md-3 order-md-3">
-                <div class="sm-lbl text-danger"><i class="bi bi-clock-history me-1"></i> Due Balance</div>
-                <div class="sm-val text-danger" id="dueDsp">0.00</div>
-                <input type="hidden" name="due_amount" id="dueHid" value="0.00">
-              </div>
-              <div class="col-6 col-md-3 order-md-2">
+              <div class="col-6 col-md-2">
                 <div class="sm-lbl"><i class="bi bi-credit-card me-1"></i> Method</div>
                 <select name="payment_method" id="payMethodFld" class="sm-inp">
                   <option value="Cash">💵 Cash</option>
@@ -830,7 +830,23 @@ select.pp-fld { appearance: none; background-image: url("data:image/svg+xml,%3Cs
                   <option value="Other">✨ Other</option>
                 </select>
               </div>
-              <div class="col-6 col-md-3 order-md-4">
+              <div class="col-12 col-md-3">
+                <div class="sm-lbl"><i class="bi bi-bank me-1"></i> Account</div>
+                <select name="account_id" id="payAccountFld" class="sm-inp">
+                  <option value="">-- Select Account --</option>
+                  @foreach($paymentAccounts ?? [] as $acc)
+                    <option value="{{ $acc->id }}" data-head="{{ strtolower($acc->head->name ?? '') }}">
+                      {{ $acc->title }}{{ $acc->head ? ' (' . $acc->head->name . ')' : '' }}
+                    </option>
+                  @endforeach
+                </select>
+              </div>
+              <div class="col-6 col-md-2">
+                <div class="sm-lbl text-danger"><i class="bi bi-clock-history me-1"></i> Due Balance</div>
+                <div class="sm-val text-danger" id="dueDsp">0.00</div>
+                <input type="hidden" name="due_amount" id="dueHid" value="0.00">
+              </div>
+              <div class="col-6 col-md-3">
                 <div class="sm-lbl">Payment Note</div>
                 <input type="text" name="payment_note" id="payNoteFld" class="sm-inp" placeholder="Optional note">
               </div>
@@ -947,10 +963,9 @@ $(document).ready(function() {
     let seen = {}, h = '', i = 0;
     r.forEach(function(p) {
       if (seen[p.id]) return; seen[p.id] = true;
-      let gram = p.unit_type === 'kg' || (p.item_name && p.item_name.toLowerCase().includes('gram')) || (p.unit && p.unit.name && p.unit.name.toLowerCase().includes('gram'));
-      let sz = (p.variant_id && !gram) ? '<span class="ri-sz"><i class="bi bi-grid-3x3-gap"></i> Sizes</span>' : '';
+      let sz = p.variant_id ? '<span class="ri-sz"><i class="bi bi-grid-3x3-gap"></i> Sizes</span>' : '';
       let dispPr = p.cost_price || p.purchase_price || 0;
-      h += `<div class="pp-res-item" data-idx="${i}" data-pid="${p.id}" data-gram="${gram ? 1 : 0}" id="psr-${i}">
+      h += `<div class="pp-res-item" data-idx="${i}" data-pid="${p.id}" id="psr-${i}">
         <strong class="ri-nm">${esc(p.item_name.split(' (')[0])}</strong>
         <div class="ri-meta">
           <span class="ri-cd"><i class="bi bi-upc-scan"></i> ${esc(p.item_code || '-')}</span>
@@ -964,10 +979,9 @@ $(document).ready(function() {
   }
 
   $(document).on('click', '.pp-res-item[data-pid]', function() {
-    let pid = $(this).data('pid'), gram = $(this).data('gram') == 1;
+    let pid = $(this).data('pid');
     $('#ppResults').empty(); $('#srchInp').blur();
     $.get("{{ route('pos.product.variants', ':id') }}".replace(':id', pid), function(res) {
-      if (gram) res.variants = [];
       openModal(res);
     });
   });
@@ -1175,10 +1189,12 @@ $(document).ready(function() {
   $('#svBtn').on('click', function() {
     if (!items.length) { Swal.fire({ icon: 'warning', title: 'Empty', text: 'Add at least one product', timer: 1800, showConfirmButton: false }); return; }
     let vd = $('select[name="vendor_id"]').val();
-    if (!vd) { Swal.fire({ icon: 'warning', title: 'Vendor Required', text: 'Please select a vendor', timer: 1800, showConfirmButton: false }); return; }
+    if (!vd) { Swal.fire({ icon: 'warning', title: 'Party Required', text: 'Please select a vendor or customer', timer: 1800, showConfirmButton: false }); return; }
     let pt = $('input[name="purchase_to"]:checked').val();
     if (!pt) { Swal.fire({ icon: 'warning', title: 'Type', text: 'Select Shop or Warehouse', timer: 1800, showConfirmButton: false }); return; }
     if (pt === 'warehouse' && !$('select[name="warehouse_id"]').val()) { Swal.fire({ icon: 'warning', title: 'Warehouse', text: 'Select a warehouse', timer: 1800, showConfirmButton: false }); return; }
+    let paidAmt = parseFloat($('#paidFld').val()) || 0;
+    if (paidAmt > 0 && !$('#payAccountFld').val()) { Swal.fire({ icon: 'warning', title: 'Account Required', text: 'Please select payment account', timer: 1800, showConfirmButton: false }); $('#payAccountFld').focus(); return; }
 
     const b = $('#svBtn'), s = $('#svSpin'), t = $('#svTxt');
     b.prop('disabled', true).addClass('pp-pls'); s.removeClass('d-none'); t.text('Saving...');

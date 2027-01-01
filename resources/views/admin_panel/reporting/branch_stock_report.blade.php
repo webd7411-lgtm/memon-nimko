@@ -691,7 +691,8 @@ function renderTable(rows) {
         let branchCells = '';
         branchesList.forEach(b => {
             const qty = parseFloat(r.branch_stocks[b.id]) || 0;
-            branchTotals[b.id] += qty;
+            const normQty = r.is_kg ? (qty / 1000) : qty;
+            branchTotals[b.id] += normQty;
             
             const formatted = formatVal(qty, r.is_kg, r.unit);
             const badgeClass = qty > 0 ? 'has-stock' : 'zero-stock';
@@ -699,7 +700,8 @@ function renderTable(rows) {
         });
 
         const totalQty = parseFloat(r.total_stock) || 0;
-        grandTotalStock += totalQty;
+        const normTotalQty = r.is_kg ? (totalQty / 1000) : totalQty;
+        grandTotalStock += normTotalQty;
         const formattedTotal = formatVal(totalQty, r.is_kg, r.unit);
         const totBadgeClass = totalQty > 0 ? 'tot-badge' : 'tot-badge zero';
 
@@ -719,13 +721,14 @@ function renderTable(rows) {
     $('#rowCount').text('Showing ' + rows.length + ' items');
     $('#totalBadge').text(rows.length + ' Products');
     $('#cTotalItems').text(rows.length + ' Items');
-    $('#cTotalStock').text(rows.length + ' Items Loaded');
+    $('#cTotalStock').text(parseFloat(grandTotalStock.toFixed(2)).toLocaleString() + ' Total');
 
     // Update Footer
     branchesList.forEach(b => {
-        $(`#ftBranch_${b.id}`).text(branchTotals[b.id].toLocaleString() + ' qty');
+        const bVal = parseFloat(branchTotals[b.id].toFixed(2));
+        $(`#ftBranch_${b.id}`).text(bVal.toLocaleString() + ' qty');
     });
-    $('#ftGrandTotal').text(grandTotalStock.toLocaleString() + ' Total Qty');
+    $('#ftGrandTotal').text(parseFloat(grandTotalStock.toFixed(2)).toLocaleString() + ' Total Qty');
 }
 
 function clearFooter() {
