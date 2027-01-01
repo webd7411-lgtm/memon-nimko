@@ -317,7 +317,7 @@ class InwardgatepassController extends Controller
     public function searchProducts(Request $request)
     {
         $q = $request->get('q');
-        $products = Product::with('brand')
+        $products = Product::whereNull('distributor_id')->with('brand')
             ->where('item_name', 'like', "%{$q}%")
             ->orWhere('item_code', 'like', "%{$q}%")
             ->limit(10)

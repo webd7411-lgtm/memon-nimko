@@ -250,6 +250,8 @@
 
 .pl-table-wrapper {
   overflow-x: auto;
+  overflow-y: auto;
+  max-height: 72vh;
   padding: 0 1.25rem 1.25rem 1.25rem;
   -webkit-overflow-scrolling: touch;
 }
@@ -262,7 +264,11 @@
 }
 
 .pl-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 5;
   background: #f8fafc;
+  box-shadow: 0 2px 4px rgba(15, 23, 42, 0.06);
   font-size: 0.74rem;
   font-weight: 800;
   text-transform: uppercase;
@@ -629,6 +635,45 @@
 
   </div>
 </div>
+
+{{-- INVOICE BREAKDOWN MODAL (PRODUCT-WISE P&L) --}}
+<div class="modal fade" id="plInvoicesModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header" style="background: #f8fafc; color: #0f172a;">
+        <div>
+          <h5 class="modal-title fw-bold mb-0 text-dark" id="plMdlTitle">Invoice Breakdown</h5>
+          <small class="text-secondary fw-semibold" id="plMdlSubtitle"></small>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body p-0">
+        <div class="table-responsive">
+          <table class="table table-sm table-hover mb-0 align-middle">
+            <thead class="table-light">
+              <tr>
+                <th>#</th>
+                <th>Invoice #</th>
+                <th>Date &amp; Time</th>
+                <th>Customer</th>
+                <th class="text-end">Qty</th>
+                <th class="text-end">Purchase / Cost</th>
+                <th class="text-end">Sale Rate</th>
+                <th class="text-end">Total Cost</th>
+                <th class="text-end">Total Sale</th>
+                <th class="text-end">Profit / Loss</th>
+              </tr>
+            </thead>
+            <tbody id="plMdlBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer py-2">
+        <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
 @endsection
 
 @section('scripts')
@@ -760,6 +805,7 @@ $(document).ready(function() {
 
     // ────────────────────── ① PRODUCT-WISE ──────────────────────
     if (type === 'product') {
+      window._plProductRows = rows;
       $thead.html(`
         <tr>
           <th style="width: 50px;">#</th>
@@ -774,6 +820,7 @@ $(document).ready(function() {
           <th class="text-end">Gross Profit</th>
           <th class="text-center">Margin %</th>
           <th class="text-center">Status</th>
+          <th class="text-center">Details</th>
         </tr>
       `);
 
@@ -802,6 +849,11 @@ $(document).ready(function() {
             <td class="text-end fw-bold ${profitClass}">Rs ${parseFloat(r.profit).toLocaleString('en-US', {minimumFractionDigits: 2})}</td>
             <td class="text-center fw-bold ${profitClass}">${r.margin_percent}%</td>
             <td class="text-center">${badge}</td>
+            <td class="text-center">
+              <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 btn-view-pl-invoices" data-idx="${idx}">
+                <i class="fas fa-eye me-1"></i>View
+              </button>
+            </td>
           </tr>
         `);
       });
@@ -817,6 +869,7 @@ $(document).ready(function() {
           <td class="text-end">Rs ${totals.cost.toLocaleString('en-US', {minimumFractionDigits: 2})}</td>
           <td class="text-end text-success">Rs ${totals.profit.toLocaleString('en-US', {minimumFractionDigits: 2})}</td>
           <td class="text-center">${overallMargin}%</td>
+          <td></td>
           <td></td>
         </tr>
       `);
@@ -1142,6 +1195,43 @@ $(document).ready(function() {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+  });
+
+  // View Invoice Breakdown Modal for Product-wise P&L
+  $(document).on('click', '.btn-view-pl-invoices', function() {
+    var idx = $(this).data('idx');
+    var row = (window._plProductRows || [])[idx];
+    if (!row) return;
+
+    $('#plMdlTitle').text((row.item_name || 'Product') + (row.item_code ? ' (' + row.item_code + ')' : ''));
+    $('#plMdlSubtitle').text('Cost Price: Rs ' + parseFloat(row.cost_price).toFixed(2) + ' | Avg Sale: Rs ' + parseFloat(row.avg_sale_price).toFixed(2) + ' | Qty: ' + parseFloat(row.qty_sold) + ' | Gross Profit: Rs ' + parseFloat(row.profit).toFixed(2));
+
+    var $body = $('#plMdlBody').empty();
+    var invs = row.invoices || [];
+    if (!invs.length) {
+      $body.html('<tr><td colspan="10" class="text-center py-4 text-muted">No invoice records found.</td></tr>');
+    } else {
+      invs.forEach(function(inv, i) {
+        var pCls = inv.profit > 0 ? 'text-success fw-bold' : (inv.profit < 0 ? 'text-danger fw-bold' : 'text-muted');
+        $body.append(`
+          <tr>
+            <td class="text-muted small">${i + 1}</td>
+            <td><a href="${inv.url}" target="_blank" class="fw-bold text-primary text-decoration-none">${inv.invoice_no || ('#' + inv.sale_id)} <i class="fas fa-external-link-alt fa-xs"></i></a></td>
+            <td class="small text-muted">${inv.date}</td>
+            <td>${inv.customer}</td>
+            <td class="text-end fw-semibold">${inv.qty}</td>
+            <td class="text-end text-muted">Rs ${parseFloat(inv.cost_price).toFixed(2)}</td>
+            <td class="text-end">Rs ${parseFloat(inv.sale_price).toFixed(2)}</td>
+            <td class="text-end text-secondary">Rs ${parseFloat(inv.total_cost).toFixed(2)}</td>
+            <td class="text-end fw-bold">Rs ${parseFloat(inv.total_sale).toFixed(2)}</td>
+            <td class="text-end ${pCls}">Rs ${parseFloat(inv.profit).toFixed(2)}</td>
+          </tr>
+        `);
+      });
+    }
+
+    var modal = new bootstrap.Modal(document.getElementById('plInvoicesModal'));
+    modal.show();
   });
 
   // Initial Load on page open

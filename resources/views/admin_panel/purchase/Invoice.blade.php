@@ -166,7 +166,7 @@
             </tr>
             <tr>
                 <th>Vendor Name</th>
-                <td>{{ $purchase->vendor->name ?? 'N/A' }}</td>
+                <td>{{ $purchase->vendor->name ?? 'Direct' }}</td>
                 <th>Vendor Contact</th>
                 <td>{{ $purchase->vendor->phone ?? 'N/A' }}</td>
             </tr>

@@ -22,6 +22,26 @@ class Product extends Model
         return $this->hasMany(ProductVariant::class)->where('is_active', true);
     }
 
+    public function assignedDistributors()
+    {
+        return $this->belongsToMany(Distributor::class, 'distributor_products')->withTimestamps();
+    }
+
+    public function distributor()
+    {
+        return $this->belongsTo(Distributor::class);
+    }
+
+    public function scopeForShop($query)
+    {
+        return $query->whereNull('distributor_id');
+    }
+
+    public function scopeForDistributor($query, int $distributorId)
+    {
+        return $query->where('distributor_id', $distributorId);
+    }
+
     public function defaultVariant()
     {
         return $this->hasOne(ProductVariant::class)->where('is_default', true);

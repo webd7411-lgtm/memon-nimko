@@ -95,6 +95,9 @@
     <button onclick="window.print()" class="btn btn-dark rounded-pill px-3 me-2">
         <i class="fas fa-receipt me-1"></i> Thermal Receipt
     </button>
+    <a href="{{ route('distributor.sales.invoice_a4_half', $sale->id) }}" class="btn btn-outline-success rounded-pill px-3 me-2">
+        <i class="fas fa-file-alt me-1"></i> A4 Half Page
+    </a>
     <a href="{{ route('distributor.sales.invoice_a4', $sale->id) }}" class="btn btn-primary rounded-pill px-4 me-2">
         <i class="fas fa-file-invoice me-1"></i> Print A4 Invoice
     </a>

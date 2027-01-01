@@ -36,7 +36,14 @@ class Purchase extends Model
         'net_amount'    => 'decimal:2',
         'paid_amount'   => 'decimal:2',
         'due_amount'    => 'decimal:2',
+        'is_checked'    => 'boolean',
+        'checked_at'    => 'datetime',
     ];
+
+    public function checkedBy()
+    {
+        return $this->belongsTo(User::class, 'checked_by');
+    }
 
     public function branch()
     {

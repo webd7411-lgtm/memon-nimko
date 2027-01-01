@@ -801,6 +801,7 @@
 
                         <form action="/store-product" method="POST" enctype="multipart/form-data" id="productForm">
                             @csrf
+                            <input type="hidden" name="submission_token" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
 
                             {{-- STEP PROGRESS --}}
                             <div class="pz-progress-wrap">
@@ -1330,8 +1331,27 @@ $(document).ready(function() {
         return valid;
     }
 
+    function lockSubmitButtons(activeBtn) {
+        window.pzIsSubmitting = true;
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            if (activeBtn === submitBtn) {
+                submitBtn.innerHTML = '<i class="las la-spinner la-spin"></i> Saving...';
+            }
+        }
+        if (directSaveBtn) {
+            directSaveBtn.disabled = true;
+            if (activeBtn === directSaveBtn) {
+                directSaveBtn.innerHTML = '<i class="las la-spinner la-spin"></i> Saving...';
+            }
+        }
+    }
+
     if (directSaveBtn) {
         directSaveBtn.addEventListener('click', function() {
+            if (window.pzIsSubmitting) {
+                return;
+            }
             if (!validateStep(1)) {
                 goTo(1);
                 return;
@@ -1355,12 +1375,17 @@ $(document).ready(function() {
                     $(this).remove();
                 }
             });
+            lockSubmitButtons(directSaveBtn);
             window.isDirectSaveSubmit = true;
             form.submit();
         });
     }
 
-    form.addEventListener('submit', function() {
+    form.addEventListener('submit', function(e) {
+        if (window.pzIsSubmitting && !window.isDirectSaveSubmit) {
+            e.preventDefault();
+            return;
+        }
         $('#customVariantBomBody tr').each(function() {
             var v = $(this).find('.custom-variant-select').val();
             var item = $(this).find('.custom-bom-item-select').val();
@@ -1369,6 +1394,9 @@ $(document).ready(function() {
                 $(this).remove();
             }
         });
+        if (!window.pzIsSubmitting && e.submitter && e.submitter.id === 'submitProductBtn') {
+            lockSubmitButtons(submitBtn);
+        }
     });
 
     nextBtn.addEventListener('click', function() {

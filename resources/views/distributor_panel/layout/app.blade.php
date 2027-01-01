@@ -3,6 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, maximum-scale=1, user-scalable=no">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ $title ?? 'Distributor Portal' }} — {{ sys_setting('software_name', 'ProWave Technologies') }}</title>
     
     <!-- Google Fonts: Inter & Plus Jakarta Sans -->
@@ -17,6 +18,13 @@
 
     <!-- Core JS Libraries (jQuery, Select2, SweetAlert2) in HEAD for global reliability -->
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script>
+        $.ajaxSetup({
+            headers: {
+                'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
+            }
+        });
+    </script>
     <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     
@@ -366,12 +374,23 @@
         .portal-dropdown-menu {
             border: 1px solid #e2e8f0;
             border-radius: 12px;
-            box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12), 0 4px 10px rgba(15, 23, 42, 0.05);
+            box-shadow: 0 18px 40px rgba(15, 23, 42, 0.16), 0 4px 12px rgba(15, 23, 42, 0.06);
             padding: 6px;
-            min-width: 255px;
+            min-width: 245px;
             background: #ffffff;
-            margin-top: 4px !important;
-            z-index: 1060;
+            top: 100% !important;
+            left: 0;
+            margin-top: 10px !important;
+            z-index: 1080;
+        }
+
+        .portal-dropdown-menu::before {
+            content: '';
+            position: absolute;
+            top: -12px;
+            left: 0;
+            right: 0;
+            height: 12px;
         }
 
         @media (min-width: 992px) {
@@ -767,9 +786,11 @@
         $navDistributor = $distributor ?? null;
         $isSuperAdmin = false;
         $isBookerUser = false;
+        $isStaffUser = false;
         if (Auth::check()) {
             $u = Auth::user();
             $isBookerUser = ($u->usertype === 'order_booker');
+            $isStaffUser = ($u->usertype === 'distributor_staff');
             $isSuperAdmin = ($u->email === 'admin@admin.com') || ($u->usertype === 'admin') || (method_exists($u, 'hasRole') && $u->hasRole(['Super Admin', 'super-admin']));
             if (!$navDistributor) {
                 if ($isSuperAdmin) {
@@ -780,13 +801,14 @@
                     if (!$navDistributor) {
                         $navDistributor = \App\Models\Distributor::where('id', '!=', 1)->first() ?? \App\Models\Distributor::first();
                     }
-                } elseif ($isBookerUser) {
+                } elseif ($isBookerUser || $isStaffUser) {
                     $navDistributor = \App\Models\Distributor::find($u->distributor_id);
                 } else {
                     $navDistributor = \App\Models\Distributor::where('user_id', $u->id)->first();
                 }
             }
         }
+        $brandHomeRoute = Auth::check() ? route(Auth::user()->firstAllowedPortalRoute()) : route('distributor.dashboard');
         $allPortalDistributors = $isSuperAdmin ? \App\Models\Distributor::where('status', 'active')->orderBy('name')->get() : collect();
     @endphp
 
@@ -797,7 +819,7 @@
             <div class="container-fluid px-2 px-md-4">
                 <div class="portal-top-container">
                     <!-- Left: Brand Logo & Title -->
-                    <a href="{{ route('distributor.dashboard') }}" class="portal-brand">
+                    <a href="{{ $brandHomeRoute }}" class="portal-brand">
                         @if(file_exists(public_path('assets/images/logo.png')))
                             <img src="{{ asset('assets/images/logo.png') }}" alt="{{ shop_name() }}" class="portal-brand-img d-none d-sm-inline-block">
                         @endif
@@ -818,6 +840,7 @@
                     <!-- Right: Status Pill, Switcher, ERP Link, Quick Sale & Avatar -->
                     <div class="d-flex align-items-center flex-nowrap gap-1.5 gap-sm-2 ms-auto">
                         @if($navDistributor)
+                        @can('Portal Company Ledger')
                         <!-- Active Distributor Quick Status Pill -->
                         <a href="{{ route('distributor.company_ledger.index') }}" class="distributor-live-pill d-none d-md-inline-flex" title="Distributor account ledger status">
                             <span class="distributor-code-tag">{{ $navDistributor->code }}</span>
@@ -828,6 +851,12 @@
                                 <span class="distributor-balance-tag clear">Clear</span>
                             @endif
                         </a>
+                        @else
+                        <span class="distributor-live-pill d-none d-md-inline-flex">
+                            <span class="distributor-code-tag">{{ $navDistributor->code }}</span>
+                            <span class="text-white fw-bold text-truncate" style="max-width: 140px;">{{ $navDistributor->name }}</span>
+                        </span>
+                        @endcan
                         @endif
 
                         @if($isSuperAdmin && $allPortalDistributors->count() > 1)
@@ -862,12 +891,14 @@
                             <span class="d-inline d-sm-none">+ Order</span>
                         </a>
                         @else
+                        @can('Portal Sales Create')
                         <!-- Make Sale Quick Button -->
                         <a href="{{ route('distributor.sales.create') }}" class="btn btn-teal text-nowrap">
                             <i class="fas fa-cart-plus"></i>
                             <span class="d-none d-sm-inline">+ Make Sale</span>
                             <span class="d-inline d-sm-none">+ Sale</span>
                         </a>
+                        @endcan
                         @endif
 
                         <!-- User Profile Dropdown -->
@@ -880,24 +911,30 @@
                                     <div class="fw-bold text-dark small">{{ Auth::user()->name }}</div>
                                     <div class="text-muted" style="font-size: 0.72rem;">{{ Auth::user()->email }}</div>
                                     <span class="badge bg-primary-subtle text-primary border border-primary-subtle mt-1" style="font-size: 0.68rem;">
-                                        {{ $isSuperAdmin ? 'Super Admin Mode' : 'Distributor User' }}
+                                        {{ $isSuperAdmin ? 'Super Admin Mode' : ($isBookerUser ? 'Order Booker' : ($isStaffUser ? 'Distributor Staff' : 'Distributor User')) }}
                                     </span>
                                 </li>
+                                @can('Portal Company Ledger')
                                 <li>
                                     <a class="dropdown-item rounded-3 py-2 small fw-semibold text-dark" href="{{ route('distributor.company_ledger.index') }}">
                                         <i class="fas fa-file-invoice text-teal me-2" style="color: #0f766e;"></i> Company Ledger
                                     </a>
                                 </li>
+                                @endcan
+                                @can('Portal Stock')
                                 <li>
                                     <a class="dropdown-item rounded-3 py-2 small fw-semibold text-dark" href="{{ route('distributor.stock.index') }}">
                                         <i class="fas fa-boxes-stacked text-teal me-2" style="color: #0f766e;"></i> Stock Inventory
                                     </a>
                                 </li>
+                                @endcan
+                                @can('Portal Accounts')
                                 <li>
                                     <a class="dropdown-item rounded-3 py-2 small fw-semibold text-dark" href="{{ route('distributor.accounts.index') }}">
                                         <i class="fas fa-landmark text-teal me-2" style="color: #0f766e;"></i> My Accounts (COA)
                                     </a>
                                 </li>
+                                @endcan
                                 @if($isSuperAdmin)
                                 <li>
                                     <a class="dropdown-item rounded-3 py-2 text-primary small fw-semibold" href="{{ route('home') }}">
@@ -943,6 +980,7 @@
                             </a>
                         </li>
                     @else
+                        @can('Portal Dashboard')
                         <!-- 1. Dashboard -->
                         <li class="portal-nav-item">
                             <a href="{{ route('distributor.dashboard') }}" class="portal-nav-link {{ request()->routeIs('distributor.dashboard') ? 'active' : '' }}">
@@ -950,7 +988,9 @@
                                 <span>Dashboard</span>
                             </a>
                         </li>
+                        @endcan
 
+                        @can('Portal Sales Create')
                         <!-- 2. POS Sale Screen -->
                         <li class="portal-nav-item">
                             <a href="{{ route('distributor.sales.create') }}" class="portal-nav-link {{ request()->routeIs('distributor.sales.create') ? 'active' : 'portal-nav-link-sale' }}">
@@ -958,7 +998,9 @@
                                 <span>Sale Screen</span>
                             </a>
                         </li>
+                        @endcan
 
+                        @can('Portal Stock')
                         <!-- 3. Stock Inventory -->
                         <li class="portal-nav-item">
                             <a href="{{ route('distributor.stock.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.stock.*') ? 'active' : '' }}">
@@ -966,7 +1008,19 @@
                                 <span>Stock</span>
                             </a>
                         </li>
+                        @endcan
 
+                        @can('Portal Products')
+                        <!-- 3b. Distribution Products -->
+                        <li class="portal-nav-item">
+                            <a href="{{ route('distributor.products.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.products.*') ? 'active' : '' }}">
+                                <i class="fas fa-box-open"></i>
+                                <span>Products</span>
+                            </a>
+                        </li>
+                        @endcan
+
+                        @can('Portal Demand Orders')
                         <!-- 4. Demand Orders -->
                         <li class="portal-nav-item">
                             <a href="{{ route('distributor.orders.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.orders.*') ? 'active' : '' }}">
@@ -974,14 +1028,72 @@
                                 <span>Demand Orders</span>
                             </a>
                         </li>
+                        @endcan
 
+                        @canany(['Portal Purchases', 'Portal Vendors'])
+                        <!-- 4b. Vendor Purchases (Dropdown) -->
+                        @php
+                            $isVendorPurchaseActive = request()->routeIs('distributor.purchases.*')
+                                || request()->routeIs('distributor.vendors.*');
+                        @endphp
+                        <li class="portal-nav-item dropdown">
+                            <a href="#" class="portal-nav-link dropdown-toggle {{ $isVendorPurchaseActive ? 'active' : '' }}" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                                <i class="fas fa-truck-loading"></i>
+                                <span>Vendor Purchases</span>
+                                <i class="fas fa-chevron-down nav-caret"></i>
+                            </a>
+                            <ul class="dropdown-menu dropdown-menu-start portal-dropdown-menu shadow-lg">
+                                @can('Portal Purchases Create')
+                                <li>
+                                    <a class="portal-dropdown-item {{ request()->routeIs('distributor.purchases.create') ? 'active' : '' }}" href="{{ route('distributor.purchases.create') }}">
+                                        <div class="portal-dd-icon bg-success-subtle text-success">
+                                            <i class="fas fa-cart-plus"></i>
+                                        </div>
+                                        <div>
+                                            <div class="portal-dd-title">New Vendor Purchase</div>
+                                            <div class="portal-dd-desc">Buy stock directly from a vendor</div>
+                                        </div>
+                                    </a>
+                                </li>
+                                @endcan
+                                @can('Portal Purchases')
+                                <li>
+                                    <a class="portal-dropdown-item {{ (request()->routeIs('distributor.purchases.index') || request()->routeIs('distributor.purchases.show')) ? 'active' : '' }}" href="{{ route('distributor.purchases.index') }}">
+                                        <div class="portal-dd-icon bg-primary-subtle text-primary">
+                                            <i class="fas fa-file-invoice"></i>
+                                        </div>
+                                        <div>
+                                            <div class="portal-dd-title">Purchase Register</div>
+                                            <div class="portal-dd-desc">All vendor bills & invoices</div>
+                                        </div>
+                                    </a>
+                                </li>
+                                @endcan
+                                @can('Portal Vendors')
+                                <li>
+                                    <a class="portal-dropdown-item {{ request()->routeIs('distributor.vendors.*') ? 'active' : '' }}" href="{{ route('distributor.vendors.index') }}">
+                                        <div class="portal-dd-icon bg-warning-subtle text-warning">
+                                            <i class="fas fa-truck"></i>
+                                        </div>
+                                        <div>
+                                            <div class="portal-dd-title">Vendors & Ledgers</div>
+                                            <div class="portal-dd-desc">Suppliers, balances & payments</div>
+                                        </div>
+                                    </a>
+                                </li>
+                                @endcan
+                            </ul>
+                        </li>
+                        @endcanany
+
+                        @canany(['Portal Customers', 'Portal Customer Payments', 'Portal Shop Bookings', 'Portal Booker Interface', 'Portal Employees'])
                         <!-- 5. Bookings & Retail (Dropdown) -->
                         @php
                             $isBookingsActive = request()->routeIs('distributor.customers.*') 
                                 || request()->routeIs('distributor.customer_payments.*')
                                 || request()->routeIs('distributor.shop_bookings.*') 
                                 || request()->routeIs('distributor.booker.create') 
-                                || request()->routeIs('distributor.bookers.*');
+                                || request()->routeIs('distributor.employees.*');
                         @endphp
                         <li class="portal-nav-item dropdown">
                             <a href="#" class="portal-nav-link dropdown-toggle {{ $isBookingsActive ? 'active' : '' }}" role="button" data-bs-toggle="dropdown" aria-expanded="false">
@@ -990,6 +1102,7 @@
                                 <i class="fas fa-chevron-down nav-caret"></i>
                             </a>
                             <ul class="dropdown-menu dropdown-menu-start portal-dropdown-menu shadow-lg">
+                                @can('Portal Customers')
                                 <li>
                                     <a class="portal-dropdown-item {{ request()->routeIs('distributor.customers.*') ? 'active' : '' }}" href="{{ route('distributor.customers.index') }}">
                                         <div class="portal-dd-icon bg-primary-subtle text-primary">
@@ -1001,6 +1114,8 @@
                                         </div>
                                     </a>
                                 </li>
+                                @endcan
+                                @can('Portal Customer Payments')
                                 <li>
                                     <a class="portal-dropdown-item {{ request()->routeIs('distributor.customer_payments.*') ? 'active' : '' }}" href="{{ route('distributor.customer_payments.index') }}">
                                         <div class="portal-dd-icon bg-success-subtle text-success">
@@ -1012,6 +1127,8 @@
                                         </div>
                                     </a>
                                 </li>
+                                @endcan
+                                @can('Portal Shop Bookings')
                                 <li>
                                     <a class="portal-dropdown-item {{ request()->routeIs('distributor.shop_bookings.*') ? 'active' : '' }}" href="{{ route('distributor.shop_bookings.index') }}">
                                         <div class="portal-dd-icon bg-warning-subtle text-warning">
@@ -1023,6 +1140,8 @@
                                         </div>
                                     </a>
                                 </li>
+                                @endcan
+                                @can('Portal Booker Create')
                                 <li>
                                     <a class="portal-dropdown-item {{ request()->routeIs('distributor.booker.create') ? 'active' : '' }}" href="{{ route('distributor.booker.create') }}">
                                         <div class="portal-dd-icon bg-success-subtle text-success">
@@ -1034,20 +1153,25 @@
                                         </div>
                                     </a>
                                 </li>
+                                @endcan
+                                @can('Portal Employees')
                                 <li>
-                                    <a class="portal-dropdown-item {{ request()->routeIs('distributor.bookers.*') ? 'active' : '' }}" href="{{ route('distributor.bookers.index') }}">
-                                        <div class="portal-dd-icon bg-info-subtle text-info">
-                                            <i class="fas fa-user-tie"></i>
+                                    <a class="portal-dropdown-item {{ request()->routeIs('distributor.employees.*') ? 'active' : '' }}" href="{{ route('distributor.employees.index') }}">
+                                        <div class="portal-dd-icon bg-primary-subtle text-primary">
+                                            <i class="fas fa-users"></i>
                                         </div>
                                         <div>
-                                            <div class="portal-dd-title">Order Bookers</div>
-                                            <div class="portal-dd-desc">Staff accounts, routes & targets</div>
+                                            <div class="portal-dd-title">Employees</div>
+                                            <div class="portal-dd-desc">Drivers, salesmen, loaders & staff</div>
                                         </div>
                                     </a>
                                 </li>
+                                @endcan
                             </ul>
                         </li>
+                        @endcanany
 
+                        @canany(['Portal Secondary Sales', 'Portal Sales Returns'])
                         <!-- 6. Sales & Returns (Dropdown) -->
                         @php
                             $isSalesActive = request()->routeIs('distributor.sales.index') 
@@ -1061,6 +1185,7 @@
                                 <i class="fas fa-chevron-down nav-caret"></i>
                             </a>
                             <ul class="dropdown-menu dropdown-menu-start portal-dropdown-menu shadow-lg">
+                                @can('Portal Secondary Sales')
                                 <li>
                                     <a class="portal-dropdown-item {{ (request()->routeIs('distributor.sales.index') || request()->routeIs('distributor.sales.receipt')) ? 'active' : '' }}" href="{{ route('distributor.sales.index') }}">
                                         <div class="portal-dd-icon" style="background: rgba(15, 118, 110, 0.12); color: #0f766e;">
@@ -1072,6 +1197,8 @@
                                         </div>
                                     </a>
                                 </li>
+                                @endcan
+                                @can('Portal Sales Returns')
                                 <li>
                                     <a class="portal-dropdown-item {{ request()->routeIs('distributor.returns.*') ? 'active' : '' }}" href="{{ route('distributor.returns.index') }}">
                                         <div class="portal-dd-icon bg-danger-subtle text-danger">
@@ -1083,15 +1210,19 @@
                                         </div>
                                     </a>
                                 </li>
+                                @endcan
                             </ul>
                         </li>
+                        @endcanany
 
+                        @canany(['Portal Company Ledger', 'Portal Payments to Company', 'Portal Claims', 'Portal Accounts', 'Portal Expenses'])
                         <!-- 7. Finance & Accounts (Dropdown) -->
                         @php
                             $isFinanceActive = request()->routeIs('distributor.company_ledger.*') 
                                 || request()->routeIs('distributor.payments.*') 
                                 || request()->routeIs('distributor.claims.*') 
-                                || request()->routeIs('distributor.accounts.*');
+                                || request()->routeIs('distributor.accounts.*')
+                                || request()->routeIs('distributor.expenses.*');
                         @endphp
                         <li class="portal-nav-item dropdown">
                             <a href="#" class="portal-nav-link dropdown-toggle {{ $isFinanceActive ? 'active' : '' }}" role="button" data-bs-toggle="dropdown" aria-expanded="false">
@@ -1100,6 +1231,7 @@
                                 <i class="fas fa-chevron-down nav-caret"></i>
                             </a>
                             <ul class="dropdown-menu dropdown-menu-start portal-dropdown-menu shadow-lg">
+                                @can('Portal Company Ledger')
                                 <li>
                                     <a class="portal-dropdown-item {{ request()->routeIs('distributor.company_ledger.*') ? 'active' : '' }}" href="{{ route('distributor.company_ledger.index') }}">
                                         <div class="portal-dd-icon bg-primary-subtle text-primary">
@@ -1111,6 +1243,8 @@
                                         </div>
                                     </a>
                                 </li>
+                                @endcan
+                                @can('Portal Payments to Company')
                                 <li>
                                     <a class="portal-dropdown-item {{ request()->routeIs('distributor.payments.*') ? 'active' : '' }}" href="{{ route('distributor.payments.index') }}">
                                         <div class="portal-dd-icon bg-success-subtle text-success">
@@ -1122,6 +1256,8 @@
                                         </div>
                                     </a>
                                 </li>
+                                @endcan
+                                @can('Portal Claims')
                                 <li>
                                     <a class="portal-dropdown-item {{ request()->routeIs('distributor.claims.*') ? 'active' : '' }}" href="{{ route('distributor.claims.index') }}">
                                         <div class="portal-dd-icon bg-warning-subtle text-warning">
@@ -1133,6 +1269,8 @@
                                         </div>
                                     </a>
                                 </li>
+                                @endcan
+                                @can('Portal Accounts')
                                 <li>
                                     <a class="portal-dropdown-item {{ request()->routeIs('distributor.accounts.*') ? 'active' : '' }}" href="{{ route('distributor.accounts.index') }}">
                                         <div class="portal-dd-icon bg-secondary-subtle text-secondary">
@@ -1144,8 +1282,23 @@
                                         </div>
                                     </a>
                                 </li>
+                                @endcan
+                                @can('Portal Expenses')
+                                <li>
+                                    <a class="portal-dropdown-item {{ request()->routeIs('distributor.expenses.*') ? 'active' : '' }}" href="{{ route('distributor.expenses.index') }}">
+                                        <div class="portal-dd-icon bg-danger-subtle text-danger">
+                                            <i class="fas fa-receipt"></i>
+                                        </div>
+                                        <div>
+                                            <div class="portal-dd-title">Expenses</div>
+                                            <div class="portal-dd-desc">Daily fuel, rent & operating costs</div>
+                                        </div>
+                                    </a>
+                                </li>
+                                @endcan
                             </ul>
                         </li>
+                        @endcanany
                     @endif
                 </ul>
             </div>
@@ -1209,81 +1362,144 @@
                         </a>
                     </li>
                 @else
+                    @can('Portal Dashboard')
                     <li class="nav-item">
                         <a href="{{ route('distributor.dashboard') }}" class="portal-nav-link {{ request()->routeIs('distributor.dashboard') ? 'active' : '' }} text-white w-100 py-2">
                             <i class="fas fa-chart-pie me-2"></i> Dashboard
                         </a>
                     </li>
+                    @endcan
+                    @can('Portal Secondary Sales')
                     <li class="nav-item">
                         <a href="{{ route('distributor.sales.create') }}" class="portal-nav-link {{ request()->routeIs('distributor.sales.create') ? 'active' : '' }} text-white w-100 py-2" style="background: rgba(20, 184, 166, 0.15); border: 1px solid rgba(20, 184, 166, 0.3);">
                             <i class="fas fa-cart-plus me-2 text-info"></i> + Make Sale (POS)
                         </a>
                     </li>
+                    @endcan
+                    @can('Portal Stock')
                     <li class="nav-item">
                         <a href="{{ route('distributor.stock.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.stock.*') ? 'active' : '' }} text-white w-100 py-2">
                             <i class="fas fa-boxes-stacked me-2"></i> Stock
                         </a>
                     </li>
+                    @endcan
+                    @can('Portal Products')
+                    <li class="nav-item">
+                        <a href="{{ route('distributor.products.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.products.*') ? 'active' : '' }} text-white w-100 py-2">
+                            <i class="fas fa-box-open me-2 text-info"></i> Products
+                        </a>
+                    </li>
+                    @endcan
+                    @can('Portal Demand Orders')
                     <li class="nav-item">
                         <a href="{{ route('distributor.orders.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.orders.*') ? 'active' : '' }} text-white w-100 py-2">
                             <i class="fas fa-clipboard-list me-2"></i> Demand Orders
                         </a>
                     </li>
+                    @endcan
+                    @can('Portal Purchases')
+                    <li class="nav-item">
+                        <a href="{{ route('distributor.purchases.create') }}" class="portal-nav-link {{ request()->routeIs('distributor.purchases.create') ? 'active' : '' }} text-white w-100 py-2">
+                            <i class="fas fa-cart-plus me-2 text-info"></i> New Vendor Purchase
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a href="{{ route('distributor.purchases.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.purchases.index') ? 'active' : '' }} text-white w-100 py-2">
+                            <i class="fas fa-file-invoice me-2"></i> Purchase Register
+                        </a>
+                    </li>
+                    @endcan
+                    @can('Portal Vendors')
+                    <li class="nav-item">
+                        <a href="{{ route('distributor.vendors.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.vendors.*') ? 'active' : '' }} text-white w-100 py-2">
+                            <i class="fas fa-truck me-2 text-warning"></i> Vendors & Ledgers
+                        </a>
+                    </li>
+                    @endcan
+                    @can('Portal Customers')
                     <li class="nav-item">
                         <a href="{{ route('distributor.customers.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.customers.*') ? 'active' : '' }} text-white w-100 py-2">
                             <i class="fas fa-store me-2"></i> Retail Customers
                         </a>
                     </li>
+                    @endcan
+                    @can('Portal Customer Payments')
                     <li class="nav-item">
                         <a href="{{ route('distributor.customer_payments.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.customer_payments.*') ? 'active' : '' }} text-white w-100 py-2">
                             <i class="fas fa-hand-holding-usd me-2 text-success"></i> Customer Collections
                         </a>
                     </li>
+                    @endcan
+                    @can('Portal Shop Bookings')
                     <li class="nav-item">
                         <a href="{{ route('distributor.shop_bookings.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.shop_bookings.*') ? 'active' : '' }} text-white w-100 py-2">
                             <i class="fas fa-boxes-packing me-2 text-warning"></i> Shop Bookings
                         </a>
                     </li>
+                    @endcan
+                    @can('Portal Booker Interface')
                     <li class="nav-item">
                         <a href="{{ route('distributor.booker.create') }}" class="portal-nav-link {{ request()->routeIs('distributor.booker.create') ? 'active' : '' }} text-white w-100 py-2">
                             <i class="fas fa-plus-circle me-2 text-success"></i> Take Order
                         </a>
                     </li>
+                    @endcan
+                    @can('Portal Employees')
                     <li class="nav-item">
-                        <a href="{{ route('distributor.bookers.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.bookers.*') ? 'active' : '' }} text-white w-100 py-2">
-                            <i class="fas fa-users-gear me-2 text-teal" style="color: #5eead4;"></i> Order Bookers
+                        <a href="{{ route('distributor.employees.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.employees.*') ? 'active' : '' }} text-white w-100 py-2">
+                            <i class="fas fa-users me-2 text-info"></i> Employees
                         </a>
                     </li>
+                    @endcan
+                    @can('Portal Secondary Sales')
                     <li class="nav-item">
                         <a href="{{ route('distributor.sales.index') }}" class="portal-nav-link {{ (request()->routeIs('distributor.sales.index') || request()->routeIs('distributor.sales.receipt')) ? 'active' : '' }} text-white w-100 py-2">
                             <i class="fas fa-cash-register me-2"></i> Sales Register
                         </a>
                     </li>
+                    @endcan
+                    @can('Portal Sales Returns')
                     <li class="nav-item">
                         <a href="{{ route('distributor.returns.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.returns.*') ? 'active' : '' }} text-danger w-100 py-2">
                             <i class="fas fa-undo-alt me-2 text-danger"></i> Sale Returns
                         </a>
                     </li>
+                    @endcan
+                    @can('Portal Company Ledger')
                     <li class="nav-item">
                         <a href="{{ route('distributor.company_ledger.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.company_ledger.*') ? 'active' : '' }} text-white w-100 py-2">
                             <i class="fas fa-file-invoice-dollar me-2"></i> Company Ledger
                         </a>
                     </li>
+                    @endcan
+                    @can('Portal Payments to Company')
                     <li class="nav-item">
                         <a href="{{ route('distributor.payments.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.payments.*') ? 'active' : '' }} text-white w-100 py-2">
                             <i class="fas fa-money-bill-wave me-2"></i> Payment Vouchers
                         </a>
                     </li>
+                    @endcan
+                    @can('Portal Claims')
                     <li class="nav-item">
                         <a href="{{ route('distributor.claims.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.claims.*') ? 'active' : '' }} text-white w-100 py-2">
                             <i class="fas fa-hand-holding-dollar me-2 text-warning"></i> Claims & Schemes
                         </a>
                     </li>
+                    @endcan
+                    @can('Portal Accounts')
                     <li class="nav-item">
                         <a href="{{ route('distributor.accounts.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.accounts.*') ? 'active' : '' }} text-white w-100 py-2">
                             <i class="fas fa-landmark me-2"></i> My Accounts (COA)
                         </a>
                     </li>
+                    @endcan
+                    @can('Portal Expenses')
+                    <li class="nav-item">
+                        <a href="{{ route('distributor.expenses.index') }}" class="portal-nav-link {{ request()->routeIs('distributor.expenses.*') ? 'active' : '' }} text-white w-100 py-2">
+                            <i class="fas fa-receipt me-2 text-danger"></i> Expenses
+                        </a>
+                    </li>
+                    @endcan
                 @endif
                 @if($isSuperAdmin)
                 <li class="nav-item mt-2 pt-2 border-top border-secondary-subtle">

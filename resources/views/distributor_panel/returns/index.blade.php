@@ -17,12 +17,16 @@
             <p class="mb-0 text-white-50 small">Manage and audit goods returned by shops, refund cash, or adjust their ledger balance</p>
         </div>
         <div class="d-flex align-items-center gap-2">
+            @can('Portal Secondary Sales')
             <a href="{{ route('distributor.sales.index') }}" class="btn btn-sm btn-outline-light rounded-pill px-3 py-2">
                 <i class="fas fa-cash-register me-1"></i> Sales Register
             </a>
+            @endcan
+            @can('Portal Returns Create')
             <a href="{{ route('distributor.returns.create') }}" class="btn btn-sm btn-light text-danger fw-bold rounded-pill px-3 py-2 shadow-sm">
                 <i class="fas fa-plus-circle me-1"></i> + New Sale Return
             </a>
+            @endcan
         </div>
     </div>
 

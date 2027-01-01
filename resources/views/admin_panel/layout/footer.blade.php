@@ -57,7 +57,7 @@
             // Auto-wrap bare tables so they scroll horizontally on small screens
             $('table').each(function() {
                 var $t = $(this);
-                if ($t.closest('.table-responsive, .pc-tbl-wrap, .dataTables_wrapper, .dt-scroll, .dataTables_scroll, .st-tbl-wrap, .st-table-wrapper, .sl-table-wrapper, .sr-table-wrapper, .pc-tbl-desk, .rp-tbl-wrap, .sa-tbl-wrap').length) return;
+                if ($t.closest('.table-responsive, .pc-tbl-wrap, .dataTables_wrapper, .dt-scroll, .dataTables_scroll, .st-tbl-wrap, .st-table-wrapper, .sl-table-wrapper, .sr-table-wrapper, .pl-table-wrapper, .pc-tbl-desk, .rp-tbl-wrap, .sa-tbl-wrap').length) return;
                 if ($t.attr('id') === 'datatable') return;
                 if (!$t.find('tbody tr').length && !$t.find('thead tr').length) return;
                 $t.wrap('<div class="table-responsive" style="overflow-x:auto;-webkit-overflow-scrolling:touch;width:100%;"></div>');

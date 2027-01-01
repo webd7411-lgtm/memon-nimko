@@ -26,10 +26,12 @@
             <button type="button" class="btn btn-outline-light btn-sm rounded-pill px-3 shadow-sm" onclick="window.print()">
                 <i class="fas fa-print me-1"></i> Print Sheet
             </button>
+            @can('Portal Customer Payments Create')
             <button type="button" class="btn btn-sm btn-teal rounded-pill px-3 py-2 shadow-sm fw-bold"
                     data-bs-toggle="modal" data-bs-target="#collectPaymentModal">
                 <i class="fas fa-hand-holding-usd me-1"></i> + Collect Payment
             </button>
+            @endcan
         </div>
     </div>
 
@@ -282,6 +284,7 @@
                                         <i class="fas fa-book text-teal"></i> Ledger
                                     </a>
                                     @endif
+                                    @can('Portal Customer Payments Delete')
                                     <form action="{{ route('distributor.customer_payments.destroy', $payment->id) }}"
                                           method="POST"
                                           class="d-inline"
@@ -292,6 +295,7 @@
                                             <i class="fas fa-trash-alt"></i>
                                         </button>
                                     </form>
+                                    @endcan
                                 </div>
                             </td>
                         </tr>

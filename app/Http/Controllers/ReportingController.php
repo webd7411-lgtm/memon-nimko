@@ -3708,13 +3708,19 @@ class ReportingController extends Controller
                     if ($vLabel) $pName .= " ({$vLabel})";
                 }
 
-                // Cost Determination (BOM Recipe Manufactured Cost -> Purchase Price -> Variant Cost -> Wholesale)
+                // Cost Determination:
+                // When a specific variant is sold ($vObj), prefer variant-specific BOM / Purchase / Variant Cost
+                // BEFORE falling back to generic product-level purchase price (which may belong to a pack/box).
                 $unitCost = 0;
                 $vKey = $pid . '_' . $vid;
                 $pKey = $pid . '_0';
 
                 if (isset($bomProductCostMap[$vKey]) && $bomProductCostMap[$vKey] > 0) {
                     $unitCost = (float)$bomProductCostMap[$vKey];
+                } elseif (isset($purchasePriceMap[$vKey]) && $purchasePriceMap[$vKey] > 0) {
+                    $unitCost = $purchasePriceMap[$vKey];
+                } elseif ($vObj && (float)$vObj->cost_price > 0) {
+                    $unitCost = (float)$vObj->cost_price;
                 } elseif (isset($bomProductCostMap[$pKey]) && $bomProductCostMap[$pKey] > 0) {
                     if ($p && ($p->unit_type === 'kg') && $vObj) {
                         $sVal = (float)$vObj->size_value;
@@ -3725,13 +3731,9 @@ class ReportingController extends Controller
                     } else {
                         $unitCost = (float)$bomProductCostMap[$pKey];
                     }
-                } elseif (isset($purchasePriceMap[$vKey]) && $purchasePriceMap[$vKey] > 0) {
-                    $unitCost = $purchasePriceMap[$vKey];
                 } elseif (isset($purchasePriceMap[$pKey]) && $purchasePriceMap[$pKey] > 0) {
                     $unitCost = $purchasePriceMap[$pKey];
-                } elseif ($vObj && $vObj->cost_price > 0) {
-                    $unitCost = (float)$vObj->cost_price;
-                } elseif ($p && ($firstV = $p->variants->first()) && $firstV->cost_price > 0) {
+                } elseif ($p && ($firstV = $p->variants->first()) && (float)$firstV->cost_price > 0) {
                     $unitCost = (float)$firstV->cost_price;
                 } elseif ($p && (float)$p->wholesale_price > 0) {
                     $unitCost = (float)$p->wholesale_price;
@@ -3765,12 +3767,26 @@ class ReportingController extends Controller
                             'total_cost'     => 0,
                             'profit'         => 0,
                             'margin_percent' => 0,
+                            'invoices'       => [],
                         ];
                     }
                     $agg[$key]['qty_sold']    += $qty;
                     $agg[$key]['total_sales'] += $lineTotal;
                     $agg[$key]['total_cost']  += $lineCost;
                     $agg[$key]['profit']      += $lineProfit;
+                    $agg[$key]['invoices'][]   = [
+                        'sale_id'    => $sale->id,
+                        'invoice_no' => $sale->invoice_no,
+                        'date'       => date('d M Y, h:i A', strtotime($sale->created_at)),
+                        'customer'   => $custName,
+                        'qty'        => $qty,
+                        'cost_price' => round($unitCost, 2),
+                        'sale_price' => round($qty != 0 ? ($lineTotal / $qty) : $unitPrice, 2),
+                        'total_cost' => round($lineCost, 2),
+                        'total_sale' => round($lineTotal, 2),
+                        'profit'     => round($lineProfit, 2),
+                        'url'        => route('sales.invoice', $sale->id),
+                    ];
                 } elseif ($reportType === 'category') {
                     $key = $catId ?: 0;
                     if (!isset($agg[$key])) {

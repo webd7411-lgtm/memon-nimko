@@ -56,6 +56,11 @@ class Distributor extends Model
         return $this->hasMany(User::class, 'distributor_id')->where('usertype', 'order_booker');
     }
 
+    public function staffUsers()
+    {
+        return $this->hasMany(User::class, 'distributor_id')->where('usertype', 'distributor_staff');
+    }
+
     public function shopBookings()
     {
         return $this->hasMany(DistributorShopBooking::class);
@@ -64,6 +69,36 @@ class Distributor extends Model
     public function claims()
     {
         return $this->hasMany(DistributorClaim::class);
+    }
+
+    public function vendors()
+    {
+        return $this->hasMany(DistributorVendor::class);
+    }
+
+    public function purchases()
+    {
+        return $this->hasMany(DistributorPurchase::class);
+    }
+
+    public function employees()
+    {
+        return $this->hasMany(DistributorEmployee::class);
+    }
+
+    public function expenses()
+    {
+        return $this->hasMany(DistributorExpense::class);
+    }
+
+    public function assignedProducts()
+    {
+        return $this->belongsToMany(Product::class, 'distributor_products')->withTimestamps();
+    }
+
+    public function products()
+    {
+        return $this->hasMany(Product::class);
     }
 
     public static function generateCode()

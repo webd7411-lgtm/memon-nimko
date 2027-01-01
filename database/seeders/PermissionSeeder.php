@@ -118,6 +118,7 @@ class PermissionSeeder extends Seeder
             'Delete Purchase',
             'Print Purchase Invoice',
             'Manage Inward Bill',
+            'Check Purchase',
 
             // ===================== PURCHASE RETURN =====================
             'Purchase Return',
@@ -317,6 +318,23 @@ class PermissionSeeder extends Seeder
             // ===================== SETTINGS =====================
             'Settings',
             'Update Settings',
+
+            // ===================== HR MANAGEMENT =====================
+            'Departments',
+            'Designations',
+            'Employees',
+            'Attendance',
+            'Attendance Ledger',
+            'Payroll',
+            'Salary Advance',
+            'Salary Sheet',
+            'Terms & Conditions',
+            'Leaves',
+            'Salary Structure',
+            'Shifts',
+            'Holidays',
+            'Loans',
+            'Biometric Devices',
         ];
 
         foreach ($permissions as $permission) {

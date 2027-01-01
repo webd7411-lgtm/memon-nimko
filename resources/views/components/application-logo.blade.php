@@ -1,1 +1,1 @@
-<img src="{{ asset('assets/images/logo.png') }}" alt="{{ function_exists('shop_name') ? shop_name() : 'ProWave Technologies' }}" {{ $attributes->merge(['class' => 'object-contain rounded-xl']) }} />
+<img src="{{ (function_exists('receipt_logo_url') && receipt_logo_url()) ? receipt_logo_url() : asset('assets/images/logo.png') }}" alt="{{ function_exists('shop_name') ? shop_name() : 'ProWave Technologies' }}" {{ $attributes->merge(['class' => 'object-contain rounded-xl']) }} />

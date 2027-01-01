@@ -124,7 +124,7 @@
                         <i class="fas fa-bars" style="font-size: 1rem;"></i>
                     </button>
                     <a class="nav_logo rt_logo rt_logo_badge text-decoration-none me-3" href="{{ url('/home') }}">
-                        <img src="{{ asset('assets/images/logo.png') }}" alt="{{ shop_name() }}" />
+                        <img src="{{ (function_exists('receipt_logo_url') && receipt_logo_url()) ? receipt_logo_url() : asset('assets/images/logo.png') }}" alt="{{ shop_name() }}" />
                     </a>
                     <div class="d-none d-md-block text-start">
                         <div class="d-flex align-items-center gap-2">
@@ -692,12 +692,14 @@
                                         <span class="fw-bold text-success">Take Order (Book Order)</span>
                                     </a>
                                 </li>
+                                @can('Distributor Staff Users')
                                 <li>
-                                    <a href="{{ route('distributor.bookers.index') }}">
+                                    <a href="{{ route('admin.distributors.staff_users') }}">
                                         <i class="fas fa-users-gear text-teal" style="color: #0f766e;"></i>
-                                        <span>Order Bookers Team</span>
+                                        <span>Order Bookers &amp; Staff Users</span>
                                     </a>
                                 </li>
+                                @endcan
                                 @can('Distribution Recovery & Chain Ledger')
                                 <li>
                                     <a href="{{ route('report.distribution_recovery_ledger') }}" style="background: rgba(220, 38, 38, 0.08); border-radius: 6px; margin: 4px 6px; padding: 6px 10px;">
@@ -861,6 +863,66 @@
                     </li>
                     @endcanany
 
+                    <!-- HR Management Menu -->
+                    @canany(['Departments','Designations','Employees','Attendance','Attendance Ledger','Payroll','Salary Sheet','Terms & Conditions','Leaves','Salary Structure','Shifts','Holidays','Loans','Biometric Devices'])
+                    @php
+                        $isHrActive = request()->is('hr*');
+                    @endphp
+                    <li class="nav-item {{ $isHrActive ? 'active' : '' }}">
+                        <a href="#" class="nav-link">
+                            <i class="menu_icon fas fa-users"></i>
+                            <span class="menu-title">HR Management</span>
+                            <i class="menu-arrow feather ft-chevron-down"></i>
+                        </a>
+                        <div class="submenu">
+                            <ul class="submenu-item">
+                                @can('Departments')
+                                <li><a href="{{ route('departments.index') }}"><i class="fas fa-sitemap"></i> Departments</a></li>
+                                @endcan
+                                @can('Designations')
+                                <li><a href="{{ route('designations.index') }}"><i class="fas fa-award"></i> Designations</a></li>
+                                @endcan
+                                @can('Employees')
+                                <li><a href="{{ route('employees.index') }}"><i class="fas fa-id-badge"></i> Employees</a></li>
+                                @endcan
+                                @can('Attendance')
+                                <li><a href="{{ route('attendance.index') }}"><i class="fas fa-calendar-check"></i> Attendance</a></li>
+                                @endcan
+                                @can('Attendance Ledger')
+                                <li><a href="{{ route('attendance.ledger') }}"><i class="fas fa-book"></i> Attendance Ledger</a></li>
+                                @endcan
+                                @can('Payroll')
+                                <li><a href="{{ route('payroll.index') }}"><i class="fas fa-money-bill-wave"></i> Payroll</a></li>
+                                @endcan
+                                @can('Salary Sheet')
+                                <li><a href="{{ route('salary-sheet.index') }}"><i class="fas fa-file-invoice-dollar"></i> Salary Sheet</a></li>
+                                @endcan
+                                @can('Terms & Conditions')
+                                <li><a href="{{ route('terms-conditions.index') }}"><i class="fas fa-file-contract"></i> Terms &amp; Conditions</a></li>
+                                @endcan
+                                @can('Leaves')
+                                <li><a href="{{ route('leaves.index') }}"><i class="fas fa-calendar-minus"></i> Leaves</a></li>
+                                @endcan
+                                @can('Salary Structure')
+                                <li><a href="{{ route('salary-structures.index') }}"><i class="fas fa-sliders-h"></i> Salary Structure</a></li>
+                                @endcan
+                                @can('Shifts')
+                                <li><a href="{{ route('shifts.index') }}"><i class="fas fa-clock"></i> Shifts</a></li>
+                                @endcan
+                                @can('Holidays')
+                                <li><a href="{{ route('holidays.index') }}"><i class="fas fa-umbrella-beach"></i> Holidays</a></li>
+                                @endcan
+                                @can('Loans')
+                                <li><a href="{{ route('loans.index') }}"><i class="fas fa-hand-holding-usd"></i> Loans</a></li>
+                                @endcan
+                                @can('Biometric Devices')
+                                <li><a href="{{ route('biometric-devices.index') }}"><i class="fas fa-fingerprint"></i> Biometric Devices</a></li>
+                                @endcan
+                            </ul>
+                        </div>
+                    </li>
+                    @endcanany
+
                     @can('Settings')
                     <li class="nav-item d-lg-none {{ request()->is('settings*') ? 'active' : '' }}">
                         <a href="{{ route('settings.index') }}" class="nav-link">
@@ -876,6 +938,21 @@
     </nav>
 <script>
 document.addEventListener('DOMContentLoaded', function() {
+    // 0. Sync fixed desktop navbar height to container-scroller padding-top
+    function syncHeaderOffset() {
+        var scroller = document.querySelector('.container-scroller');
+        var navHeader = document.querySelector('.rt_nav_header.horizontal-layout');
+        if (!scroller || !navHeader) return;
+        if (window.innerWidth >= 992) {
+            scroller.style.paddingTop = navHeader.offsetHeight + 'px';
+        } else {
+            scroller.style.paddingTop = '';
+        }
+    }
+    syncHeaderOffset();
+    window.addEventListener('resize', syncHeaderOffset);
+    window.addEventListener('load', syncHeaderOffset);
+
     // 1. Mobile Off-Canvas Sidebar Drawer Toggle
     var mobileBtn = document.getElementById('mobileNavToggle');
     var mobileCloseBtn = document.getElementById('mobileNavClose');

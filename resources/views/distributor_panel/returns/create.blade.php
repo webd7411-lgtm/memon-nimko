@@ -27,6 +27,17 @@
         <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
     </div>
     @endif
+    @if($errors->any())
+    <div class="alert alert-danger alert-dismissible fade show rounded-4 border-0 shadow-sm" role="alert">
+        <i class="fas fa-exclamation-triangle me-1"></i> <strong>Please fix the following errors:</strong>
+        <ul class="mb-0 mt-1 small">
+            @foreach($errors->all() as $err)
+                <li>{{ $err }}</li>
+            @endforeach
+        </ul>
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+    @endif
 
     <form action="{{ route('distributor.returns.store') }}" method="POST" id="returnForm">
         @csrf
@@ -347,8 +358,11 @@
         }
 
         const refundInput = document.getElementById('refundAmountInput');
-        if (refundInput && (!refundInput.value || parseFloat(refundInput.value) > grandTotal)) {
-            refundInput.value = grandTotal.toFixed(2);
+        if (refundInput) {
+            const currentVal = parseFloat(refundInput.value) || 0;
+            if (refundInput.dataset.userEdited !== 'true' || currentVal > grandTotal) {
+                refundInput.value = grandTotal.toFixed(2);
+            }
         }
     }
 
@@ -357,6 +371,12 @@
         const div = document.getElementById('cashRefundDiv');
         if (div) {
             div.style.display = (mode === 'cash') ? 'block' : 'none';
+        }
+        if (mode === 'cash') {
+            const refundInput = document.getElementById('refundAmountInput');
+            if (refundInput && refundInput.dataset.userEdited !== 'true') {
+                calculateTotals();
+            }
         }
     }
 
@@ -385,6 +405,12 @@
                 if (e.target.classList.contains('row-qty') || e.target.classList.contains('row-price')) {
                     calculateTotals();
                 }
+            });
+        }
+        const refundInput = document.getElementById('refundAmountInput');
+        if (refundInput) {
+            refundInput.addEventListener('input', () => {
+                refundInput.dataset.userEdited = 'true';
             });
         }
         calculateTotals();

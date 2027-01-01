@@ -172,12 +172,16 @@ html, body {
             <span class="text-muted small d-block sb-page-subtitle">Review market demand orders &amp; convert them to confirmed sales on dispatch</span>
         </div>
         <div class="d-flex gap-2 w-100 w-md-auto">
+            @can('Portal Booker Create')
             <a href="{{ route('distributor.booker.create') }}" class="btn btn-outline-success fw-bold rounded-pill px-3 shadow-xs sb-header-btn">
                 <i class="fas fa-plus me-1"></i> New Booking
             </a>
-            <a href="{{ route('distributor.bookers.index') }}" class="btn btn-dark fw-bold rounded-pill px-3 shadow-xs sb-header-btn">
+            @endcan
+            @can('Distributor Staff Users')
+            <a href="{{ route('admin.distributors.staff_users', ['usertype' => 'order_booker']) }}" class="btn btn-dark fw-bold rounded-pill px-3 shadow-xs sb-header-btn">
                 <i class="fas fa-users-gear me-1"></i> Manage Bookers
             </a>
+            @endcan
         </div>
     </div>
 

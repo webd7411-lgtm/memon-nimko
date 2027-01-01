@@ -22,7 +22,7 @@ class WarehouseStockController extends Controller
         /* ======================================================
        1️⃣ PRODUCTS
     ====================================================== */
-        $products = Product::with('unit', 'brand', 'variants')->get();
+        $products = Product::whereNull('distributor_id')->with('unit', 'brand', 'variants')->get();
         $variantsById = $products->pluck('variants')->flatten()->keyBy('id');
 
         // Helper to convert stocks rows into KG / PC units
@@ -190,7 +190,7 @@ class WarehouseStockController extends Controller
     public function create()
     {
         $warehouses = Warehouse::all();
-        $products = Product::all();
+        $products = Product::whereNull('distributor_id')->get();
         return view('admin_panel.warehouses.warehouse_stocks.create', compact('warehouses', 'products'));
     }
 
@@ -237,7 +237,7 @@ class WarehouseStockController extends Controller
     public function edit(WarehouseStock $warehouseStock)
     {
         $warehouses = Warehouse::all();
-        $products = Product::all();
+        $products = Product::whereNull('distributor_id')->get();
         return view('admin_panel.warehouses.warehouse_stocks.edit', compact('warehouseStock', 'warehouses', 'products'));
     }
 

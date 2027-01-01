@@ -90,6 +90,14 @@ class VendorController extends Controller
             ]);
         }
 
+        if ($request->ajax() || $request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'vendor'  => $vendor,
+                'message' => 'Vendor saved successfully.',
+            ]);
+        }
+
         return back()->with('success', 'Saved Successfully');
     }
 

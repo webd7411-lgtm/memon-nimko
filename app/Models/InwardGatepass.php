@@ -10,6 +10,16 @@ class InwardGatepass extends Model
     use HasFactory;
     protected $guarded = [];
 
+    protected $casts = [
+        'is_checked' => 'boolean',
+        'checked_at' => 'datetime',
+    ];
+
+    public function checkedBy()
+    {
+        return $this->belongsTo(User::class, 'checked_by');
+    }
+
     public static function generateInvoiceNo()
     {
         $prefix = 'IGP-';

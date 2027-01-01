@@ -483,6 +483,59 @@ select.pp-fld { appearance: none; background-image: url("data:image/svg+xml,%3Cs
   cursor: pointer; line-height: 1.3; user-select: none;
 }
 
+.pp-ptype-toggle {
+  display: inline-flex;
+  align-items: center;
+  background: #f1f5f9;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 9px;
+  padding: 2px;
+  gap: 2px;
+  height: 38px;
+}
+.pp-pt-btn {
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-size: .74rem;
+  font-weight: 700;
+  padding: 0 9px;
+  height: 30px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: all .18s ease;
+  white-space: nowrap;
+}
+.pp-pt-btn:hover { color: #0f172a; background: rgba(255,255,255,.7); }
+.pp-pt-btn.active {
+  background: #1d4ed8;
+  color: #fff;
+  box-shadow: 0 1px 3px rgba(29,78,216,.28);
+}
+.pp-plus-vendor-btn {
+  height: 38px;
+  min-width: 38px;
+  border: 1.5px solid #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border-radius: 9px;
+  font-size: .95rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all .18s ease;
+}
+.pp-plus-vendor-btn:hover {
+  background: #1d4ed8;
+  color: #fff;
+  border-color: #1d4ed8;
+}
+
 /* ═══════ MODAL ═══════ */
 #vModal .modal-content {
   border: none; border-radius: var(--p-radius);
@@ -694,14 +747,35 @@ select.pp-fld { appearance: none; background-image: url("data:image/svg+xml,%3Cs
               <label class="pp-lbl"><i class="bi bi-receipt"></i>Inv #</label>
               <input type="text" name="purchase_order_no" class="pp-fld" placeholder="e.g. INV-001">
             </div>
-            <div class="col-12 col-md-3 order-md-2">
-              <label class="pp-lbl"><i class="bi bi-building"></i>Vendor</label>
-              <select name="vendor_id" class="pp-fld select2">
-                <option disabled selected>Select Vendor</option>
-                @foreach($Vendor as $v)
-                <option value="{{ $v->id }}">{{ $v->name }}</option>
-                @endforeach
-              </select>
+            <div class="col-12 col-md-4 order-md-2">
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <label class="pp-lbl mb-0"><i class="bi bi-building"></i>Vendor</label>
+                <span id="vendorTypeBadge" class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style="font-size:.66rem;">Direct (Payment Required)</span>
+              </div>
+              <div class="d-flex gap-1 align-items-center">
+                <div id="walkinVendorWrap" class="flex-grow-1" style="min-width:0;">
+                  <input type="text" id="walkinVendorName" class="pp-fld" placeholder="Enter Direct Vendor Name...">
+                </div>
+                <div id="vendorSelectWrap" class="flex-grow-1" style="min-width:0; display:none;">
+                  <select name="vendor_id" id="vendorSelect" class="pp-fld select2">
+                    <option value="">Search Vendor...</option>
+                    @foreach($Vendor as $v)
+                    <option value="{{ $v->id }}">{{ $v->name }}</option>
+                    @endforeach
+                  </select>
+                </div>
+                <button type="button" id="btnQuickNewVendor" class="pp-plus-vendor-btn" data-bs-toggle="modal" data-bs-target="#newVendorModal" title="Add New Credit Vendor" style="display:none;">
+                  <i class="bi bi-plus-lg"></i>
+                </button>
+                <div class="pp-ptype-toggle flex-shrink-0" role="group" aria-label="Purchase Type">
+                  <button type="button" class="pp-pt-btn" id="btnPurchaseTypeVendor" data-mode="vendor">
+                    <i class="bi bi-building"></i> Vendor
+                  </button>
+                  <button type="button" class="pp-pt-btn active" id="btnPurchaseTypeWalkin" data-mode="walkin">
+                    <i class="bi bi-cash-coin"></i> Direct
+                  </button>
+                </div>
+              </div>
             </div>
             <div class="col-12 col-md-2 order-md-4">
               <label class="pp-lbl"><i class="bi bi-arrow-left-right"></i>Type</label>
@@ -716,7 +790,7 @@ select.pp-fld { appearance: none; background-image: url("data:image/svg+xml,%3Cs
                 </label>
               </div>
             </div>
-            <div class="col-12 col-md-3 order-md-5">
+            <div class="col-12 col-md-2 order-md-5">
               <label class="pp-lbl"><i class="bi bi-chat-text"></i>Note</label>
               <input type="text" name="note" class="pp-fld" placeholder="Optional reference note">
             </div>
@@ -813,7 +887,10 @@ select.pp-fld { appearance: none; background-image: url("data:image/svg+xml,%3Cs
 
             <div class="row g-2 g-md-3 align-items-end mt-2 pt-3 border-top">
               <div class="col-6 col-md-3">
-                <div class="sm-lbl text-primary"><i class="bi bi-cash-stack me-1"></i> Paid (Rs)</div>
+                <div class="sm-lbl text-primary d-flex align-items-center justify-content-between">
+                  <span><i class="bi bi-cash-stack me-1"></i> Paid (Rs)</span>
+                  <button type="button" id="payFullBtn" class="btn btn-xs btn-outline-primary py-0 px-2" style="font-size:.68rem;border-radius:5px;">Full Cash</button>
+                </div>
                 <input type="number" step="0.01" name="paid_amount" id="paidFld" class="sm-inp" value="0" min="0" placeholder="0.00" style="border-color:#3b82f6; font-weight:700; color:#1d4ed8;">
               </div>
               <div class="col-6 col-md-3 order-md-3">
@@ -886,6 +963,42 @@ select.pp-fld { appearance: none; background-image: url("data:image/svg+xml,%3Cs
         <button type="button" class="pp-btn-s" data-bs-dismiss="modal">Cancel</button>
         <button type="button" id="addBtn" class="pp-btn px-4"><i class="bi bi-plus-circle"></i>Add Item</button>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- Quick Add Vendor Modal -->
+<div class="modal fade" id="newVendorModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content" style="border-radius:14px;border:none;box-shadow:0 12px 32px rgba(0,0,0,.15);">
+      <div class="modal-header" style="background:linear-gradient(135deg,#0b1a33,#1a4d8c);color:#fff;border-radius:14px 14px 0 0;">
+        <h6 class="modal-title fw-bold mb-0"><i class="bi bi-building-add me-2"></i>Add New Vendor</h6>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <form id="quickVendorForm">
+        <div class="modal-body p-4">
+          <div class="mb-3">
+            <label class="form-label fw-bold small">Vendor Name <span class="text-danger">*</span></label>
+            <input type="text" name="name" class="form-control" required placeholder="Vendor / Supplier Name">
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-bold small">Phone</label>
+            <input type="text" name="phone" class="form-control" placeholder="03XXXXXXXXX">
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-bold small">Address</label>
+            <textarea name="address" class="form-control" rows="2" placeholder="Vendor address..."></textarea>
+          </div>
+          <div class="mb-1">
+            <label class="form-label fw-bold small">Opening Balance (PKR)</label>
+            <input type="number" step="any" name="opening_balance" class="form-control" value="0" placeholder="0.00">
+          </div>
+        </div>
+        <div class="modal-footer bg-light" style="border-radius:0 0 14px 14px;">
+          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary btn-sm fw-bold"><i class="bi bi-check-lg me-1"></i>Save Vendor</button>
+        </div>
+      </form>
     </div>
   </div>
 </div>
@@ -1171,11 +1284,99 @@ $(document).ready(function() {
 
   $('#discFld, #extFld, #paidFld').on('input', updS);
 
+  $('#payFullBtn').on('click', function() {
+    let net = parseFloat($('#netHid').val()) || 0;
+    $('#paidFld').val(net.toFixed(2));
+    updS();
+  });
+
+  // ─── VENDOR / WALK-IN TOGGLE & QUICK VENDOR ───
+  function setPurchaseTypeMode(mode, skipOpenDropdown) {
+    if (mode === 'vendor') {
+      $('#btnPurchaseTypeVendor').addClass('active');
+      $('#btnPurchaseTypeWalkin').removeClass('active');
+      $('#walkinVendorWrap').hide();
+      $('#vendorSelectWrap').show();
+      $('#btnQuickNewVendor').show();
+      $('#vendorTypeBadge')
+        .attr('class', 'badge bg-success-subtle text-success border border-success-subtle')
+        .text('Credit Vendor (Credit Allowed)');
+      if (!skipOpenDropdown && !$('#vendorSelect').val() && $.fn.select2) {
+        setTimeout(function() { $('#vendorSelect').select2('open'); }, 30);
+      }
+    } else {
+      $('#btnPurchaseTypeWalkin').addClass('active');
+      $('#btnPurchaseTypeVendor').removeClass('active');
+      $('#vendorSelectWrap').hide();
+      $('#btnQuickNewVendor').hide();
+      $('#walkinVendorWrap').show();
+      $('#vendorSelect').val('').trigger('change');
+      $('#vendorTypeBadge')
+        .attr('class', 'badge bg-warning-subtle text-warning-emphasis border border-warning-subtle')
+        .text('Direct (Payment Required)');
+    }
+  }
+
+  $('#btnPurchaseTypeVendor').on('click', function() { setPurchaseTypeMode('vendor'); });
+  $('#btnPurchaseTypeWalkin').on('click', function() { setPurchaseTypeMode('walkin'); });
+
+  $('#quickVendorForm').on('submit', function(e) {
+    e.preventDefault();
+    var $btn = $(this).find('button[type="submit"]');
+    $.ajax({
+      url: "{{ route('vendor.store') }}",
+      type: 'POST',
+      data: $(this).serialize(),
+      headers: { 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
+      beforeSend: function() { $btn.prop('disabled', true).text('Saving...'); },
+      success: function(resp) {
+        $btn.prop('disabled', false).html('<i class="bi bi-check-lg me-1"></i>Save Vendor');
+        if (resp.success && resp.vendor) {
+          setPurchaseTypeMode('vendor', true);
+          var opt = new Option(resp.vendor.name, resp.vendor.id, true, true);
+          $('#vendorSelect').append(opt).trigger('change');
+          $('#newVendorModal').modal('hide');
+          $('#quickVendorForm')[0].reset();
+          Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Vendor created and selected!', showConfirmButton: false, timer: 2000 });
+        }
+      },
+      error: function(xhr) {
+        $btn.prop('disabled', false).html('<i class="bi bi-check-lg me-1"></i>Save Vendor');
+        var msg = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Error creating vendor';
+        Swal.fire({ icon: 'error', title: 'Vendor Error', text: msg });
+      }
+    });
+  });
+
   // ─── SAVE ───
   $('#svBtn').on('click', function() {
     if (!items.length) { Swal.fire({ icon: 'warning', title: 'Empty', text: 'Add at least one product', timer: 1800, showConfirmButton: false }); return; }
-    let vd = $('select[name="vendor_id"]').val();
-    if (!vd) { Swal.fire({ icon: 'warning', title: 'Vendor Required', text: 'Please select a vendor', timer: 1800, showConfirmButton: false }); return; }
+    let isVendorMode = $('#btnPurchaseTypeVendor').hasClass('active');
+    let vd = $('#vendorSelect').val();
+    let net = parseFloat($('#netHid').val()) || 0;
+    let due = parseFloat($('#dueHid').val()) || 0;
+
+    if (isVendorMode && !vd) {
+      Swal.fire({
+        icon: 'warning',
+        title: 'Vendor Required',
+        text: 'Please select a vendor, click + to add a new vendor, or switch to Direct.',
+        timer: 2500,
+        showConfirmButton: false
+      });
+      return;
+    }
+
+    if (!isVendorMode && net > 0 && due > 0) {
+      Swal.fire({
+        icon: 'warning',
+        title: 'Payment Required',
+        text: 'Direct purchase requires full payment (Rs. ' + net.toFixed(2) + '). Select a Vendor for credit or click Full Cash.',
+      }).then(function() {
+        $('#paidFld').focus().select();
+      });
+      return;
+    }
     let pt = $('input[name="purchase_to"]:checked').val();
     if (!pt) { Swal.fire({ icon: 'warning', title: 'Type', text: 'Select Shop or Warehouse', timer: 1800, showConfirmButton: false }); return; }
     if (pt === 'warehouse' && !$('select[name="warehouse_id"]').val()) { Swal.fire({ icon: 'warning', title: 'Warehouse', text: 'Select a warehouse', timer: 1800, showConfirmButton: false }); return; }

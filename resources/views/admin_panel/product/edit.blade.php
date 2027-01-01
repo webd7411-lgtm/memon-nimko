@@ -1442,7 +1442,7 @@ $(document).ready(function() {
                 <div class="col-md-2 variant-stock-col" style="display: block">
                     <label class="pz-label small fw-bold">Stock</label>
                     <input type="number" name="variant_stock[]" class="pz-control"
-                        placeholder="0" step="0.01" value="${data.stock_qty || 0}" ${data.id ? 'readonly' : ''}>
+                        placeholder="0" step="0.01" value="${data.stock_qty || 0}">
                 </div>
             </div>
             <div class="variant-barcode-row">

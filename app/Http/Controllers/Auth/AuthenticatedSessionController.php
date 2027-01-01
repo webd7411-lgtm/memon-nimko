@@ -30,11 +30,17 @@ class AuthenticatedSessionController extends Controller
         $request->session()->regenerate();
 
         $user = Auth::user();
-        if ($user->usertype === 'order_booker' || ($user->distributor_id && !$user->distributor && !$user->hasRole('Super Admin') && $user->email !== 'admin@admin.com')) {
+        if ($user->usertype === 'order_booker') {
             return redirect()->route('distributor.booker.create');
         }
+        if ($user->usertype === 'distributor_staff') {
+            return redirect()->route($user->firstAllowedPortalRoute());
+        }
+        if ($user->distributor_id && !$user->distributor && !$user->hasRole('Super Admin') && $user->email !== 'admin@admin.com') {
+            return redirect()->route($user->firstAllowedPortalRoute());
+        }
         if ($user->usertype === 'distributor' || ($user->distributor && !$user->hasRole('Super Admin') && $user->email !== 'admin@admin.com')) {
-            return redirect()->route('distributor.dashboard');
+            return redirect()->route($user->firstAllowedPortalRoute());
         }
 
         return redirect()->intended(RouteServiceProvider::HOME);

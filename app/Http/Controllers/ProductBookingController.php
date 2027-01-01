@@ -96,7 +96,7 @@ class ProductBookingController extends Controller
 
     public function create()
     {
-        $products = Product::get();
+        $products = Product::whereNull('distributor_id')->get();
         $customerQuery = Customer::where('status', '!=', 'inactive');
         if (!is_all_branches()) {
             $customerQuery->where('branch_id', active_branch_id());

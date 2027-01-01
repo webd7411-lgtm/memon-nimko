@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Invoice #{{ $sale->invoice_no }} — {{ sys_setting('software_name', 'ProWave Technologies') }}</title>
+    <title>&nbsp;</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
@@ -11,160 +11,415 @@
             box-sizing: border-box;
         }
         body {
-            background-color: #f8fafc;
-            color: #0f172a;
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-            font-size: 13px;
+            background-color: #f1f5f9;
+            color: #000;
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 12px;
             margin: 0;
             padding: 0;
         }
 
-        .invoice-card {
-            max-width: 900px;
-            margin: 20px auto;
+        .invoice-half-portrait {
+            width: 148mm;
+            min-height: 210mm;
+            margin: 12px auto 24px;
             background: #ffffff;
-            border-radius: 12px;
-            padding: 32px 36px;
-            box-shadow: 0 4px 20px rgba(0,0,0,0.06);
-            border: 1px solid #e2e8f0;
+            border: 1px solid #cbd5e1;
+            padding: 5mm 6mm 5mm;
+            box-shadow: 0 4px 18px rgba(0, 0, 0, 0.08);
+            display: flex;
+            flex-direction: column;
         }
 
-        .invoice-header {
-            border-bottom: 2.5px solid #0f766e;
-            padding-bottom: 18px;
-            margin-bottom: 20px;
+        /* Top Header: Brand + Phones CENTERED, Date/Time/Invoice # big on top-right */
+        .bill-top-bar {
+            position: relative;
+            border-bottom: 1.5px solid #0f766e;
+            padding-bottom: 5px;
+            margin-bottom: 4px;
+            min-height: 54px;
         }
-
-        /* Prevent scrollbars from showing on screen or in PDF/print */
-        html, body, .invoice-card, .table-container, .table-responsive, table {
-            scrollbar-width: none !important;
-            -ms-overflow-style: none !important;
+        .bill-brand-col {
+            text-align: center;
+            padding: 0 36mm 0 10mm;
         }
-        *::-webkit-scrollbar {
-            display: none !important;
-            width: 0 !important;
-            height: 0 !important;
+        .bill-brand {
+            font-size: 24px;
+            font-weight: 900;
+            color: #000;
+            letter-spacing: 0.2px;
+            line-height: 1.1;
+            margin: 0;
         }
-
-        .table-container,
-        .table-responsive {
-            overflow: visible !important;
-            overflow-x: visible !important;
-            display: block !important;
-            width: 100% !important;
-        }
-
-        .table-invoice {
-            width: 100% !important;
-            table-layout: fixed;
-            border-collapse: collapse;
-            border-color: #cbd5e1;
-            margin-bottom: 0 !important;
-        }
-
-        .table-invoice th {
-            background: #f1f5f9;
+        .bill-type {
+            font-size: 11px;
+            font-weight: 800;
+            letter-spacing: 0.6px;
+            color: #000;
             text-transform: uppercase;
-            font-size: 0.72rem;
+            margin-top: 2px;
+        }
+        .bill-phones {
+            font-size: 12px;
+            font-weight: 800;
+            color: #000;
+            margin-top: 2px;
+            line-height: 1.25;
+        }
+        .bill-meta-right {
+            position: absolute;
+            top: 0;
+            right: 0;
+            text-align: right;
+            line-height: 1.25;
+            white-space: nowrap;
+        }
+        .bill-inv-no {
+            font-size: 19px;
+            font-weight: 900;
+            color: #000;
+            letter-spacing: 0.3px;
+            line-height: 1.15;
+            margin-top: 2px;
+        }
+        .bill-datetime {
+            font-size: 12px;
+            color: #000;
+            font-weight: 900;
+        }
+        .bill-submeta {
+            font-size: 11px;
+            color: #000;
+            font-weight: 900;
+            margin-top: 1px;
+        }
+
+        /* Customer + Address + Phone on ONE compact line */
+        .customer-line {
+            font-size: 12.5px;
             font-weight: 700;
-            color: #334155;
-            padding: 6px 4px;
-            border-bottom: 1.5px solid #cbd5e1;
+            color: #000;
+            padding: 3px 0 4px;
+            border-bottom: 1.5px solid #000;
+            margin-bottom: 4px;
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: 6px;
+        }
+        .customer-line .cust-main {
+            flex: 1;
+            line-height: 1.25;
+            font-size: 18px;
+            font-weight: 900;
+            color: #000;
+        }
+        .customer-line .cust-name {
+            font-size: 18px;
+            font-weight: 900;
+            color: #000;
+        }
+        .customer-line .cust-addr {
+            font-weight: 700;
+            font-size: 11px;
+            color: #000;
+        }
+        .customer-line .cust-ph {
+            font-weight: 800;
+            font-size: 11.5px;
+            color: #000;
             white-space: nowrap;
         }
 
-        .table-invoice td {
-            padding: 6px 4px;
-            font-size: 0.82rem;
+        /* Clean, bold, bigger bordered table — no overlapping headers */
+        .table-bill {
+            width: 100%;
+            border-collapse: collapse;
+            table-layout: fixed;
+            margin: 0;
+        }
+        .table-bill th {
+            background: #e2e8f0;
+            color: #000;
+            font-size: 12px;
+            font-weight: 900;
+            padding: 3px 4px;
+            border: 1.5px solid #000;
+            white-space: nowrap;
+        }
+        .table-bill td {
+            padding: 3px 4px;
+            font-size: 13px;
+            font-weight: 800;
+            line-height: 1.2;
+            border: 1px solid #334155;
             vertical-align: middle;
-            border-color: #e2e8f0;
             overflow: hidden;
             word-wrap: break-word;
+            color: #000;
+        }
+        .table-bill tbody tr:nth-child(even) {
+            background-color: #f8fafc;
+        }
+        .table-bill tfoot td {
+            background: #e2e8f0;
+            font-weight: 800;
+            font-size: 13px;
+            padding: 4px 5px;
+            border: 1.5px solid #000;
         }
 
-        .table-invoice tbody tr:nth-child(even) {
-            background-color: #fbfcfe;
+        .totals-wrap {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 8px;
+            margin-top: 8px;
+        }
+        .totals-notes {
+            flex: 1;
+            font-size: 11.5px;
+            font-weight: 700;
+            color: #000;
+            line-height: 1.35;
+        }
+        .totals-box {
+            width: 62mm;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+        .totals-box td {
+            padding: 2px 5px;
+            line-height: 1.2;
+        }
+        .totals-box td.lbl {
+            text-align: right;
+            font-weight: 800;
+            color: #000;
+            padding-right: 6px;
+            white-space: nowrap;
+        }
+        .totals-box td.val {
+            text-align: right;
+            border: 1.5px solid #000;
+            min-width: 26mm;
+            font-weight: 800;
+            color: #000;
+            background: #fff;
+        }
+        .totals-box tr.row-highlight td.val {
+            background: #f1f5f9;
+            font-size: 13.5px;
+            font-weight: 900;
         }
 
-        .info-box {
-            background: #f8fafc;
-            border: 1px solid #e2e8f0;
-            border-radius: 8px;
-            padding: 12px 16px;
+        /* Signatures pinned to bottom */
+        .sig-footer {
+            margin-top: auto;
+            padding-top: 32px;
+            padding-bottom: 10px;
+            display: flex;
+            justify-content: space-between;
+            gap: 12px;
+            font-size: 11px;
+            color: #000;
         }
-
-        .totals-table td {
-            padding: 4px 8px;
-            font-size: 0.86rem;
+        .sig-col {
+            flex: 1;
+            text-align: center;
+        }
+        .sig-line {
+            border-top: 1.5px solid #000;
+            padding-top: 4px;
+            font-weight: 800;
+            color: #000;
+            font-size: 11px;
+        }
+        .sig-sub {
+            font-size: 10.5px;
+            font-weight: 700;
+            color: #000;
+            margin-top: 2px;
         }
 
         @media print {
-            @page {
-                size: A4 portrait;
-                margin: 8mm 10mm 10mm 10mm;
-            }
             html, body {
                 background: #fff !important;
                 color: #000 !important;
-                font-size: 10pt;
-                overflow: visible !important;
-                scrollbar-width: none !important;
-            }
-            .table-container,
-            .table-responsive {
-                overflow: visible !important;
-                overflow-x: visible !important;
-            }
-            *::-webkit-scrollbar {
-                display: none !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                width: 100% !important;
             }
             .no-print {
                 display: none !important;
             }
-            .invoice-card {
-                box-shadow: none !important;
-                border: none !important;
+            .invoice-half-portrait {
+                width: 100% !important;
+                max-width: 100% !important;
+                min-height: 283mm !important;
                 margin: 0 !important;
                 padding: 0 !important;
-                max-width: 100% !important;
-                width: 100% !important;
+                border: none !important;
+                box-shadow: none !important;
+                display: flex !important;
+                flex-direction: column !important;
             }
-            .table-invoice {
-                width: 100% !important;
-                table-layout: fixed !important;
+            .sig-footer {
+                margin-top: auto !important;
+                padding-top: 16mm !important;
+                padding-bottom: 4mm !important;
             }
-            .table-invoice th {
-                background: #f1f5f9 !important;
+            .table-bill th,
+            .table-bill tfoot td,
+            .totals-box tr.row-highlight td.val {
+                background: #e2e8f0 !important;
                 -webkit-print-color-adjust: exact !important;
                 print-color-adjust: exact !important;
             }
-            .info-box {
+            .table-bill tbody tr:nth-child(even) {
                 background: #f8fafc !important;
                 -webkit-print-color-adjust: exact !important;
                 print-color-adjust: exact !important;
             }
+
+            .invoice-half-portrait.page-break {
+                page-break-after: always !important;
+                break-after: page !important;
+            }
+            /* A4 Half (Prints in top 210x148mm of A4 Portrait so Epson L3250 on A4 prints without scaling/auto-rotating) */
+            body.print-a4-half {
+                width: 210mm !important;
+                height: 297mm !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                overflow: hidden !important;
+            }
+            body.print-a4-half.multi-page {
+                height: auto !important;
+                overflow: visible !important;
+            }
+            body.print-a4-half.multi-page .invoice-half-portrait {
+                position: relative !important;
+                margin-bottom: 0 !important;
+            }
+            body.print-a4-half.multi-page .invoice-half-portrait.page-break {
+                page-break-after: always !important;
+                break-after: page !important;
+            }
+            body.print-a4-half .invoice-half-portrait {
+                position: fixed !important;
+                top: 0 !important;
+                left: 0 !important;
+                width: 148mm !important;
+                max-width: 148mm !important;
+                height: 210mm !important;
+                min-height: 210mm !important;
+                margin: 0 !important;
+                padding: 3mm 4mm 3mm !important;
+                border: none !important;
+                transform-origin: top left !important;
+                transform: translateY(148mm) rotate(-90deg) !important;
+                box-sizing: border-box !important;
+                page-break-after: avoid !important;
+                break-inside: avoid !important;
+            }
+            body.print-a4-half .bill-top-bar {
+                margin-top: 0 !important;
+                padding-top: 0 !important;
+            }
+            body.print-a4-half .sig-footer {
+                margin-top: auto !important;
+                margin-bottom: 0 !important;
+                padding-top: 0 !important;
+                padding-bottom: 0 !important;
+            }
+            body.print-a4-half .table-bill th {
+                font-size: 10px !important;
+                font-weight: 900 !important;
+                padding: 2.5px 3px !important;
+            }
+            body.print-a4-half .table-bill td {
+                font-size: 10.5px !important;
+                font-weight: 800 !important;
+                padding: 2px 3px !important;
+                line-height: 1.15 !important;
+            }
+            body.print-a4-half .table-bill tfoot td {
+                font-size: 10.5px !important;
+                font-weight: 900 !important;
+                padding: 2.5px 3px !important;
+            }
         }
+    </style>
+    <style id="dynamicPageRule">
+        @page { size: A4 portrait; margin: 5mm 8mm; }
     </style>
 </head>
 <body>
 
 @php
-    $receiptBranch = $receiptBranch 
-        ?? $sale->branch 
+    $receiptBranch = $receiptBranch
+        ?? $sale->branch
         ?? ($sale->branch_id ? \App\Models\Branch::find($sale->branch_id) : null)
         ?? \App\Models\Branch::find(active_branch_id())
         ?? \App\Models\Branch::first();
 
-    $branchAddress = !empty($receiptBranch?->address) ? $receiptBranch->address : 'Hyderabad, Sindh, Pakistan';
-    $rawPhone = !empty($receiptBranch?->number) ? $receiptBranch->number : (!empty($receiptBranch?->phone) ? $receiptBranch->phone : '0334 2615888');
+    $shopTitle = shop_name() ?: sys_setting('software_name', 'ProWave Technologies');
+    $branchAddress = !empty($receiptBranch?->address) ? $receiptBranch->address : '';
+    $rawPhone = !empty($receiptBranch?->number) ? $receiptBranch->number : (!empty($receiptBranch?->phone) ? $receiptBranch->phone : '');
     $branchPhone = preg_replace('/^Phone:\s*/i', '', $rawPhone);
     $returnTo = request('return_to', route('sale.screen'));
+
+    $invoiceDateTime = \Carbon\Carbon::parse($sale->created_at)->timezone(config('app.timezone', 'Asia/Karachi'));
+    $partyName = $distributor ? $distributor->name : $sale->customer_display_name;
+    $partyPhone = $distributor ? ($distributor->phone ?: '') : ($sale->customer_relation->phone ?? ($sale->customer_relation->mobile ?? ''));
+    $partyAddress = $distributor
+        ? ($distributor->address ?: ($distributor->area ?: ''))
+        : ($sale->customer_relation->address ?? '');
+
+    $totalQtySum = 0;
+    $totalTOSum = 0;
+    $totalItemDiscSum = 0;
+    $invReturnCost = 0;
+    $invNewCost = 0;
+    foreach ($saleItems as $it) {
+        $qVal = (float)($it['qty'] ?? 0);
+        $tVal = (float)($it['total'] ?? 0);
+        $totalQtySum += $qVal;
+        $totalTOSum += (float)($it['trade_offer'] ?? 0);
+        $totalItemDiscSum += (float)($it['discount'] ?? 0);
+        if ($qVal < 0) {
+            $invReturnCost += abs($tVal);
+        } else {
+            $invNewCost += $tVal;
+        }
+    }
+    if ($invReturnCost == 0 && isset($saleReturn) && $saleReturn) {
+        $invReturnCost = (float)($saleReturn->total_net ?? 0);
+    }
+
+    $extraDisc = (float)($sale->total_extradiscount ?? 0);
+    $grossTotal = (float)($sale->total_bill_amount ?? 0);
+    $netAmount = (float)($sale->total_net ?? max(0, $grossTotal - $extraDisc));
+    $cashPaid = (float)($sale->cash ?? 0);
+    $cardPaid = (float)($sale->card ?? 0);
+    $totalPaid = $cashPaid + $cardPaid;
+    $remainingBal = max(0, $netAmount - $totalPaid);
+    $hasCustomerAccount = ($distributor !== null) || ($sale->customer_relation !== null);
+    $totalCustBal = (float)($customerLedgerBalance ?? 0);
+    $billNewBal = $netAmount - $totalPaid;
+    $prevCustBal = $totalCustBal - $billNewBal;
+    $hasAnyDiscount = ($totalItemDiscSum > 0) || ($extraDisc > 0);
+    $paymentLabel = $cashPaid > 0 ? 'Cash' : ($cardPaid > 0 ? 'Bank' : 'Credit');
 @endphp
 
 <!-- Top Action Bar (Screen Only) -->
 <div class="container no-print py-3 text-center">
-    <button onclick="window.print()" class="btn btn-dark rounded-pill px-4 me-2 shadow-sm fw-bold">
+    <button type="button" onclick="printA4Full()" class="btn btn-dark rounded-pill px-4 me-2 shadow-sm fw-bold">
         <i class="fas fa-print me-1"></i> Print Invoice (A4)
+    </button>
+    <button type="button" onclick="printA4Half()" class="btn btn-success rounded-pill px-4 me-2 shadow-sm fw-bold">
+        <i class="fas fa-file-alt me-1"></i> Print A4 Half (A5)
     </button>
     <a href="{{ $returnTo }}" class="btn btn-outline-primary rounded-pill px-4 me-2 shadow-sm">
         <i class="fas fa-arrow-left me-1"></i> Back to Sale Screen
@@ -172,272 +427,233 @@
     <button onclick="window.close()" class="btn btn-outline-secondary rounded-pill px-3 shadow-sm">
         Close
     </button>
+    <div class="mt-2 small text-muted">
+        <i class="fas fa-info-circle me-1"></i>
+        <strong>A4 Half (Epson L3250):</strong> Paper <strong>A4</strong> &bull; Layout <strong>Portrait</strong> &bull; Margins <strong>None</strong> &bull; Scale <strong>100%</strong> (Top 210&times;148mm half-sheet par seedha print hoga)
+    </div>
 </div>
 
-<div class="invoice-card">
-    <!-- Header -->
-    <div class="invoice-header d-flex justify-content-between align-items-center">
-        <div class="d-flex align-items-center gap-3">
-            @if(file_exists(public_path('assets/images/logo_print.png')))
-                <img src="{{ asset('assets/images/logo_print.png') }}" alt="Logo" style="max-height: 70px; max-width: 150px; object-fit: contain;">
-            @elseif(file_exists(public_path('assets/images/logo.png')))
-                <img src="{{ asset('assets/images/logo.png') }}" alt="Logo" style="max-height: 70px; max-width: 150px; object-fit: contain;">
+@php
+    $itemChunks = count($saleItems ?? []) > 0 ? array_chunk($saleItems, 25, true) : [[]];
+    $totalPages = count($itemChunks);
+@endphp
+
+@foreach($itemChunks as $pageIdx => $pageItems)
+@php
+    $isLastPage = ($pageIdx === $totalPages - 1);
+@endphp
+<div class="invoice-half-portrait {{ !$isLastPage ? 'page-break' : '' }}">
+    <!-- Top Header: Brand + Address + Phone Centered, Date/Time/Big Invoice # Right -->
+    <div class="bill-top-bar">
+        <div class="bill-brand-col">
+            <h1 class="bill-brand">{{ $shopTitle }}</h1>
+            <div class="bill-type">
+                ESTIMATE @if($branchAddress) &bull; {{ $branchAddress }} @endif
+            </div>
+            @if($branchPhone)
+            <div class="bill-phones">
+                <i class="fas fa-phone-alt me-1" style="font-size: 9px;"></i>{{ $branchPhone }}
+            </div>
             @endif
-            <div>
-                <h3 class="fw-bold mb-0 text-dark" style="letter-spacing: -0.5px;">{{ shop_name() ?: sys_setting('software_name', 'ProWave Technologies') }}</h3>
-                <div class="text-muted small fw-semibold">{{ shop_tagline() }}</div>
-                <div class="text-muted small">{{ $branchAddress }}</div>
-                <div class="text-muted small"><strong>Phone:</strong> {{ $branchPhone }}</div>
-            </div>
         </div>
-
-        <div class="text-end">
-            <span class="badge text-white px-3 py-1.5 rounded-pill mb-1" style="background: #0f766e; font-size: 0.78rem; letter-spacing: 0.5px;">
-                DISTRIBUTOR COMMERCIAL INVOICE
-            </span>
-            <h4 class="fw-bold font-monospace text-dark mb-0 mt-1">{{ $sale->invoice_no }}</h4>
-            <div class="text-muted small"><strong>Date:</strong> {{ \Carbon\Carbon::parse($sale->created_at)->format('d M, Y - h:i A') }}</div>
-            <div class="text-muted small"><strong>Billed By:</strong> {{ $sale->user->name ?? 'Head Office' }}</div>
+        <div class="bill-meta-right">
+            <div class="bill-datetime">Date: {{ $invoiceDateTime->format('d-m-y') }}</div>
+            <div class="bill-datetime">Time: {{ $invoiceDateTime->format('h:i A') }}</div>
+            <div class="bill-inv-no">{{ $sale->invoice_no }}</div>
+            <div class="bill-submeta">{{ $paymentLabel }} &bull; {{ $sale->user->name ?? 'Admin' }}</div>
         </div>
     </div>
 
-    <!-- Distributor / Customer Info Box -->
-    <div class="row g-3 mb-3">
-        <div class="col-7">
-            <div class="info-box h-100">
-                <span class="text-muted small text-uppercase fw-bold" style="font-size: 0.7rem; color: #0f766e !important;">
-                    <i class="fas fa-truck me-1"></i> Billed To (Distributor Custody / Order):
-                </span>
-                <h5 class="fw-bold text-dark mt-1 mb-1">
-                    {{ $distributor ? $distributor->name : $sale->customer_display_name }}
-                </h5>
-                @if($distributor)
-                <div class="small text-muted"><strong>Distributor Code:</strong> <span class="badge bg-light text-dark border font-monospace">{{ $distributor->code }}</span></div>
-                <div class="small text-muted"><strong>Contact Phone:</strong> {{ $distributor->phone ?: '-' }}</div>
-                <div class="small text-muted"><strong>Territory / Area:</strong> {{ $distributor->address ?: ($distributor->area ?: 'Main Territory') }}</div>
-                @else
-                <div class="small text-muted"><strong>Contact:</strong> {{ $sale->customer_relation->phone ?? '-' }}</div>
-                <div class="small text-muted"><strong>Address:</strong> {{ $sale->customer_relation->address ?? '-' }}</div>
-                @endif
-            </div>
+    <!-- Customer / Distributor & Address on ONE line -->
+    <div class="customer-line">
+        <div class="cust-main">
+            <strong>{{ $distributor ? 'Distributor:' : 'Customer:' }}</strong> <span class="cust-name">{{ $partyName }}</span>
+            @if($distributor && !empty($distributor->code))
+                <span class="cust-addr">({{ $distributor->code }})</span>
+            @endif
+            @if($partyAddress)
+                <span class="cust-addr"> &mdash; {{ $partyAddress }}</span>
+            @endif
         </div>
-
-        <div class="col-5">
-            <div class="info-box h-100">
-                <span class="text-muted small text-uppercase fw-bold" style="font-size: 0.7rem; color: #0f766e !important;">
-                    <i class="fas fa-receipt me-1"></i> Dispatch & Account Meta:
-                </span>
-                <div class="mt-1 small text-muted">
-                    <strong>Dispatch Branch:</strong> {{ $receiptBranch->name ?? 'Main Branch / Factory' }}
-                </div>
-                <div class="small text-muted">
-                    <strong>Reference / M.Bill:</strong> {{ $sale->reference ?: '-' }}
-                </div>
-                <div class="small text-muted">
-                    <strong>Payment Mode:</strong> {{ $sale->cash > 0 ? 'Cash Paid' : ($sale->card > 0 ? 'Bank Transfer' : 'Credit Account') }}
-                </div>
-                @if($distributor)
-                <div class="small mt-1 pt-1 border-top">
-                    <strong>Distributor Ledger Balance:</strong> 
-                    <span class="fw-bold text-danger">Rs. {{ number_format($distributor->current_balance ?? 0, 2) }}</span>
-                </div>
-                @endif
-            </div>
-        </div>
+        @if($partyPhone)
+            <div class="cust-ph">Ph: {{ $partyPhone }}</div>
+        @endif
     </div>
 
-    <!-- Items Table -->
-    <div class="table-container mb-3">
-        <table class="table table-bordered table-invoice align-middle mb-0">
-            <thead>
-                <tr>
-                    <th style="width: 3%;" class="text-center">#</th>
-                    <th style="width: 27%;">Item Description & Variant</th>
-                    <th style="width: 10%;" class="text-center">Item Code</th>
-                    <th style="width: 7%;" class="text-center">Unit</th>
-                    <th style="width: 7%;" class="text-center">Quantity</th>
-                    <th style="width: 10%;" class="text-end">Unit Price</th>
-                    <th style="width: 8%;" class="text-center">Scheme / T.O</th>
-                    <th style="width: 9%;" class="text-center">Disc. / Unit</th>
-                    <th style="width: 9%;" class="text-end">Discount</th>
-                    <th style="width: 10%;" class="text-end">Total Amount</th>
-                </tr>
-            </thead>
-            <tbody>
-                @php 
-                    $totalQtySum = 0; 
-                    $totalTOSum = 0;
-                @endphp
-                @foreach($saleItems as $index => $item)
-                @php
-                    $qty = (float)($item['qty'] ?? 0);
-                    $price = (float)($item['price'] ?? 0);
-                    $itemDiscount = (float)($item['discount'] ?? 0);
-                    $to = (float)($item['trade_offer'] ?? 0);
-                    $totalQtySum += $qty;
-                    $totalTOSum += $to;
+    <!-- Clean Bordered Items Table -->
+    <table class="table-bill">
+        <thead>
+            <tr>
+                <th style="width: 6%;" class="text-center">Sr</th>
+                <th style="width: 14%;" class="text-center">Code</th>
+                <th style="width: {{ $hasAnyDiscount ? '35%' : '46%' }};">Item</th>
+                <th style="width: 8%;" class="text-center">Qty</th>
+                <th style="width: 11%;" class="text-end">Rate</th>
+                @if($hasAnyDiscount)
+                    <th style="width: 11%;" class="text-end">Disc</th>
+                @endif
+                <th style="width: 15%;" class="text-end">Amount</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach($pageItems as $idx => $item)
+            @php
+                $qty = (float)($item['qty'] ?? 0);
+                $price = (float)($item['price'] ?? 0);
+                $itemDiscount = (float)($item['discount'] ?? 0);
+                $to = (float)($item['trade_offer'] ?? 0);
+                $lineTotal = (float)($item['total'] ?? 0);
+                $qtyDisplay = rtrim(rtrim(number_format($qty, 2, '.', ''), '0'), '.');
+            @endphp
+            <tr>
+                <td class="text-center">{{ $idx + 1 }}</td>
+                <td class="text-center" style="white-space: nowrap; font-size: 11px;">{{ $item['item_code'] ?: '-' }}</td>
+                <td>
+                    {{ $item['item_name'] }}
+                    @if($qty < 0)
+                        <span style="font-size: 9px; font-weight: 800; color: #b91c1c;">[RETURN]</span>
+                    @endif
+                    @if($to > 0)
+                        <span style="font-size: 9px; font-weight: 700; color: #0f766e;"> +{{ (float)$to }}F</span>
+                    @endif
+                </td>
+                <td class="text-center">{{ $qtyDisplay }}</td>
+                <td class="text-end">{{ fmod($price, 1) == 0 ? number_format($price, 0) : number_format($price, 2) }}</td>
+                @if($hasAnyDiscount)
+                    <td class="text-end">{{ $itemDiscount > 0 ? (fmod($itemDiscount, 1) == 0 ? number_format($itemDiscount, 0) : number_format($itemDiscount, 2)) : '-' }}</td>
+                @endif
+                <td class="text-end">{{ number_format($lineTotal, 0) }}</td>
+            </tr>
+            @endforeach
+        </tbody>
+        @if($isLastPage)
+        <tfoot>
+            <tr>
+                <td colspan="3" class="text-end">Total:</td>
+                <td class="text-center">{{ rtrim(rtrim(number_format($totalQtySum, 2, '.', ''), '0'), '.') }}</td>
+                <td class="text-end">@if($totalTOSum > 0)<span style="font-size: 9px;">+{{ (float)$totalTOSum }}F</span>@endif</td>
+                @if($hasAnyDiscount)
+                    <td class="text-end">{{ $totalItemDiscSum > 0 ? (fmod($totalItemDiscSum, 1) == 0 ? number_format($totalItemDiscSum, 0) : number_format($totalItemDiscSum, 2)) : '-' }}</td>
+                @endif
+                <td class="text-end">{{ number_format($grossTotal, 0) }}</td>
+            </tr>
+        </tfoot>
+        @endif
+    </table>
 
-                    // Per unit discount & rate calculation
-                    $unitDisc = ($qty > 0 && $itemDiscount > 0) ? ($itemDiscount / $qty) : 0;
-                    $lineGross = $price * $qty;
-                    $discPct = ($lineGross > 0 && $itemDiscount > 0) ? (($itemDiscount / $lineGross) * 100) : 0;
-                    $isRoundPct = ($discPct > 0 && abs($discPct - round($discPct)) < 0.01);
-                @endphp
-                <tr>
-                    <td class="text-center text-muted">{{ $index + 1 }}</td>
-                    <td>
-                        <span class="fw-bold text-dark">{{ $item['item_name'] }}</span>
-                    </td>
-                    <td class="text-center font-monospace small text-muted">
-                        {{ $item['item_code'] ?: '-' }}
-                    </td>
-                    <td class="text-center">
-                        <span class="badge bg-light text-dark border" style="font-size: 0.72rem;">{{ strtoupper($item['unit'] ?: 'PC') }}</span>
-                    </td>
-                    <td class="text-center fw-bold fs-6 text-dark">
-                        {{ (float)$qty }}
-                    </td>
-                    <td class="text-end">
-                        Rs. {{ number_format($item['price'], 2) }}
-                    </td>
-                    <td class="text-center">
-                        @if($to > 0)
-                        <span class="badge bg-success-subtle text-success border border-success fw-bold" style="font-size: 0.75rem;">
-                            +{{ (float)$to }} Free
-                        </span>
-                        @else
-                        <span class="text-muted">-</span>
-                        @endif
-                    </td>
-                    <td class="text-center">
-                        @if($unitDisc > 0)
-                            @if($isRoundPct)
-                                <span class="fw-bold text-dark">{{ round($discPct) }}%</span>
-                                <div class="text-muted" style="font-size: 0.70rem;">Rs. {{ number_format($unitDisc, 2) }}/pc</div>
-                            @elseif($discPct > 0 && $discPct < 100)
-                                <span class="fw-bold text-dark">{{ round($discPct, 1) }}%</span>
-                                <div class="text-muted" style="font-size: 0.70rem;">Rs. {{ number_format($unitDisc, 2) }}/pc</div>
-                            @else
-                                <span class="fw-bold text-dark">Rs. {{ number_format($unitDisc, 2) }}</span>
-                                <div class="text-muted" style="font-size: 0.70rem;">per pc</div>
-                            @endif
-                        @else
-                            <span class="text-muted">-</span>
-                        @endif
-                    </td>
-                    <td class="text-end text-danger">
-                        {{ $itemDiscount > 0 ? ('- ' . number_format($itemDiscount, 2)) : '-' }}
-                    </td>
-                    <td class="text-end fw-bold text-dark">
-                        Rs. {{ number_format($item['total'], 2) }}
-                    </td>
-                </tr>
-                @endforeach
-            </tbody>
-            <tfoot style="background: #f8fafc; font-weight: 700;">
-                <tr>
-                    <td colspan="4" class="text-end text-uppercase" style="font-size: 0.78rem;">Total Quantity:</td>
-                    <td class="text-center text-dark fs-6">{{ (float)$totalQtySum }}</td>
-                    <td class="text-center text-uppercase" style="font-size: 0.78rem;">Total T.O:</td>
-                    <td class="text-center text-success">{{ $totalTOSum > 0 ? ('+' . (float)$totalTOSum . ' Free') : '-' }}</td>
-                    <td colspan="2" class="text-end text-uppercase" style="font-size: 0.78rem;">Subtotal:</td>
-                    <td class="text-end text-dark">Rs. {{ number_format($sale->total_bill_amount, 2) }}</td>
-                </tr>
-            </tfoot>
+    @if($isLastPage)
+    <!-- Totals Section -->
+    <div class="totals-wrap">
+        <div class="totals-notes">
+            @if(!empty($sale->reference))
+                <div><strong>Ref / M.Bill:</strong> {{ $sale->reference }}</div>
+            @endif
+            @if($distributor && isset($distributor->current_balance))
+                <div><strong>Ledger Bal:</strong> Rs. {{ number_format($distributor->current_balance, 2) }}</div>
+            @endif
+            <div style="margin-top: 2px;">Please check goods before leaving. Claims within 24 hrs.</div>
+        </div>
+        <table class="totals-box">
+            @if($extraDisc > 0)
+            <tr>
+                <td class="lbl">Gross:</td>
+                <td class="val">{{ number_format($grossTotal, 2) }}</td>
+            </tr>
+            <tr>
+                <td class="lbl">Disc:</td>
+                <td class="val">-{{ number_format($extraDisc, 2) }}</td>
+            </tr>
+            @endif
+            <tr>
+                <td class="lbl" style="color: #b91c1c;">Return:</td>
+                <td class="val" style="color: #b91c1c;">{{ $invReturnCost > 0 ? '-' . number_format($invReturnCost, 0) : '0' }}</td>
+            </tr>
+            <tr class="row-highlight">
+                <td class="lbl">Net:</td>
+                <td class="val">{{ number_format($netAmount, 0) }}</td>
+            </tr>
+            <tr>
+                <td class="lbl">Cash:</td>
+                <td class="val">{{ $cashPaid > 0 ? number_format($cashPaid, 0) : '' }}</td>
+            </tr>
+            @if($cardPaid > 0)
+            <tr>
+                <td class="lbl">Bank:</td>
+                <td class="val">{{ number_format($cardPaid, 0) }}</td>
+            </tr>
+            @endif
+            @php
+                $displayPrevBal = $hasCustomerAccount ? $prevCustBal : 0;
+                $displayNewBal  = $hasCustomerAccount ? $billNewBal : $remainingBal;
+                $displayTotBal  = $hasCustomerAccount ? $totalCustBal : $remainingBal;
+            @endphp
+            <tr>
+                <td class="lbl">Prev Bal:</td>
+                <td class="val">{{ number_format($displayPrevBal, 0) }}</td>
+            </tr>
+            <tr>
+                <td class="lbl">New Bal:</td>
+                <td class="val">{{ number_format($displayNewBal, 0) }}</td>
+            </tr>
+            <tr class="row-highlight">
+                <td class="lbl">Total Bal:</td>
+                <td class="val">{{ number_format($displayTotBal, 0) }}</td>
+            </tr>
         </table>
     </div>
 
-    <!-- Summary & Financial Settlement -->
-    <div class="row g-3 mb-4">
-        <!-- Left: In words & Terms -->
-        <div class="col-7">
-            <div class="p-3 rounded-3 h-100" style="background: #f8fafc; border: 1px dashed #cbd5e1;">
-                <div class="mb-2">
-                    <span class="text-muted small text-uppercase fw-semibold d-block">Amount in Words:</span>
-                    <strong class="text-dark" style="font-size: 0.88rem;">{{ $sale->total_amount_Words ?: 'Three Thousand Seven Hundred Eighty Rupees Only' }}</strong>
-                </div>
-
-                @if(!empty($sale->total_extradiscount) && $sale->total_extradiscount > 0)
-                <div class="small text-danger mb-1">
-                    <i class="fas fa-tag me-1"></i> Special Extra Discount Applied: Rs. {{ number_format($sale->total_extradiscount, 2) }}
-                </div>
-                @endif
-
-                <div class="mt-2 pt-2 border-top text-muted" style="font-size: 0.75rem; line-height: 1.4;">
-                    <strong>Terms & Conditions:</strong><br>
-                    1. Stock received in good condition. Claims or shortages must be reported within 24 hours of delivery.<br>
-                    2. Goods are supplied subject to distributor custody terms and commercial ledger agreement.
-                </div>
-            </div>
+    <!-- Bottom Signatures (Pinned to bottom of A4 page) -->
+    <div class="sig-footer">
+        <div class="sig-col">
+            <div class="sig-line">Prepared By (Cashier)</div>
+            <div class="sig-sub">{{ $sale->user->name ?? 'Admin' }}</div>
         </div>
-
-        <!-- Right: Totals Box -->
-        <div class="col-5">
-            <div class="info-box p-3">
-                <table class="w-100 totals-table">
-                    <tr>
-                        <td class="text-muted">Gross Total:</td>
-                        <td class="text-end fw-bold">Rs. {{ number_format($sale->total_bill_amount, 2) }}</td>
-                    </tr>
-                    @if(!empty($sale->total_extradiscount) && $sale->total_extradiscount > 0)
-                    <tr>
-                        <td class="text-danger">Extra Discount:</td>
-                        <td class="text-end fw-bold text-danger">- Rs. {{ number_format($sale->total_extradiscount, 2) }}</td>
-                    </tr>
-                    @endif
-                    <tr class="border-top border-bottom">
-                        <td class="py-2 fw-bold text-dark fs-6" style="color: #0f766e !important;">Net Amount:</td>
-                        <td class="py-2 text-end fw-bold fs-6" style="color: #0f766e !important;">Rs. {{ number_format($sale->total_net, 2) }}</td>
-                    </tr>
-                    <tr>
-                        <td class="text-muted pt-2">Cash Received:</td>
-                        <td class="text-end pt-2 fw-semibold">Rs. {{ number_format($sale->cash, 2) }}</td>
-                    </tr>
-                    @if($sale->card > 0)
-                    <tr>
-                        <td class="text-muted">Bank / Card Paid:</td>
-                        <td class="text-end fw-semibold">Rs. {{ number_format($sale->card, 2) }}</td>
-                    </tr>
-                    @endif
-                    <tr>
-                        <td class="text-muted">Balance / Change:</td>
-                        <td class="text-end fw-semibold text-muted">Rs. {{ number_format($sale->change, 2) }}</td>
-                    </tr>
-                </table>
-            </div>
+        <div class="sig-col">
+            <div class="sig-line">Checked &amp; Dispatched By</div>
+            <div class="sig-sub">Store / Warehouse Incharge</div>
+        </div>
+        <div class="sig-col">
+            <div class="sig-line">{{ $distributor ? 'Distributor' : 'Customer' }} Signature &amp; Stamp</div>
+            <div class="sig-sub">{{ $partyName }}</div>
         </div>
     </div>
-
-    <!-- Signatures -->
-    <div class="row pt-4 mt-2 text-center text-muted" style="font-size: 0.8rem;">
-        <div class="col-4">
-            <div class="border-top pt-2">
-                <strong>Prepared By (Cashier)</strong>
-                <div class="small">{{ $sale->user->name ?? 'Admin' }}</div>
-            </div>
-        </div>
-        <div class="col-4">
-            <div class="border-top pt-2">
-                <strong>Checked & Dispatched By</strong>
-                <div class="small">Store / Warehouse Incharge</div>
-            </div>
-        </div>
-        <div class="col-4">
-            <div class="border-top pt-2">
-                <strong>Distributor Signature & Stamp</strong>
-                <div class="small">{{ $distributor ? $distributor->name : 'Receiver' }}</div>
-            </div>
-        </div>
+    @else
+    <div style="margin-top: auto; padding-top: 6px; text-align: right; font-size: 11px; font-weight: 800; color: #000;">
+        Page {{ $pageIdx + 1 }} of {{ $totalPages }} &mdash; Continued on next page...
     </div>
+    @endif
 </div>
+@endforeach
 
 <script>
-    // Auto print if ?autoprint=1 is in URL
+    const INVOICE_TOTAL_PAGES = {{ $totalPages }};
+    function setPrintPageRule(css) {
+        const el = document.getElementById('dynamicPageRule');
+        if (el) el.textContent = css;
+    }
+
+    function printA4Full() {
+        document.body.classList.remove('print-a4-half', 'multi-page');
+        setPrintPageRule('@page { size: A4 portrait; margin: 5mm 8mm; }');
+        setTimeout(() => window.print(), 60);
+    }
+
+    function printA4Half() {
+        document.body.classList.add('print-a4-half');
+        document.body.classList.toggle('multi-page', INVOICE_TOTAL_PAGES > 1);
+        setPrintPageRule('@page { size: A4 portrait; margin: 0mm; }');
+        setTimeout(() => window.print(), 60);
+    }
+
     const urlParams = new URLSearchParams(window.location.search);
     if (urlParams.get('autoprint') === '1') {
         window.onload = function() {
             setTimeout(function() {
-                window.print();
+                if (urlParams.get('format') === 'half') {
+                    printA4Half();
+                } else {
+                    printA4Full();
+                }
             }, 350);
         };
     }

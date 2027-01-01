@@ -38,9 +38,11 @@ class SaleController extends Controller
                 $query->where('branch_id', active_branch_id());
             }
 
-            // 🔹 Restrict non-admin users to their own sales
-            if (auth()->id() !== 1 && !auth()->user()->hasRole('Admin') && !auth()->user()->hasRole('Super Admin')) {
-                 $query->where('user_id', auth()->id());
+            // 🔹 Restrict non-admin users to their own TODAY's sales only
+            $isAdminTableViewer = auth()->id() === 1 || auth()->user()->hasRole('Admin') || auth()->user()->hasRole('Super Admin');
+            if (!$isAdminTableViewer) {
+                 $query->where('user_id', auth()->id())
+                       ->whereDate('created_at', date('Y-m-d'));
             }
 
             // 🔹 Apply Filters
@@ -91,8 +93,9 @@ class SaleController extends Controller
             if (!is_all_branches()) {
                 $totalRecordsQuery->where('branch_id', active_branch_id());
             }
-            if (!auth()->user()->hasRole('Admin')) {
-                $totalRecordsQuery->where('user_id', auth()->id());
+            if (!$isAdminTableViewer) {
+                $totalRecordsQuery->where('user_id', auth()->id())
+                                  ->whereDate('created_at', date('Y-m-d'));
             }
             $totalRecords = $totalRecordsQuery->count();
             
@@ -326,6 +329,9 @@ class SaleController extends Controller
         }
         $todaySales = (clone $todaySalesQuery)->sum('total_bill_amount');
         $todayNetSales = (clone $todaySalesQuery)->sum(\Illuminate\Support\Facades\DB::raw('COALESCE(total_net, total_bill_amount - COALESCE(total_extradiscount, 0))'));
+        $todayCashReceived = (float) (clone $todaySalesQuery)->sum('cash');
+        $todayBankReceived = (float) (clone $todaySalesQuery)->sum('card');
+        $todayCreditSales = (float) (clone $todaySalesQuery)->sum(\Illuminate\Support\Facades\DB::raw('GREATEST(0, COALESCE(total_net, total_bill_amount - COALESCE(total_extradiscount, 0)) - (COALESCE(cash, 0) + COALESCE(card, 0)))'));
 
         // Calculate today's expenses
         $todayExpenseQuery = \App\Models\ExpenseVoucher::query()
@@ -341,7 +347,11 @@ class SaleController extends Controller
         }
         $todayExpense = $todayExpenseQuery->sum('total_amount');
 
-        $netCash = $openingBalance + $todayNetSales - $todayExpense;
+        $isAdminViewer = auth()->id() === 1 || (method_exists(auth()->user(), 'hasRole') && auth()->user()->hasRole(['Admin', 'Super Admin', 'super-admin']));
+        // For Cashier/non-Admin: Net Cash reflects ONLY today's cash in hand (no previous days' carry-over)
+        $netCash = $isAdminViewer
+            ? ($openingBalance + $todayNetSales - $todayExpense)
+            : ($todayCashReceived - $todayExpense);
 
         // KPI Summary Stats for ERP Header (exclude trials)
         $statsQuery = Sale::query()->where(function($q) {
@@ -350,8 +360,9 @@ class SaleController extends Controller
         if (!is_all_branches()) {
             $statsQuery->where('branch_id', active_branch_id());
         }
-        if (!auth()->user()->hasRole('Admin')) {
-            $statsQuery->where('user_id', auth()->id());
+        if (!$isAdminViewer) {
+            $statsQuery->where('user_id', auth()->id())
+                       ->whereDate('created_at', date('Y-m-d'));
         }
         $totalSalesCount = (clone $statsQuery)->count();
         $totalGrossSales = (clone $statsQuery)->sum('total_bill_amount');
@@ -359,7 +370,8 @@ class SaleController extends Controller
         $totalNetSales = (clone $statsQuery)->sum(\Illuminate\Support\Facades\DB::raw('COALESCE(total_net, total_bill_amount - COALESCE(total_extradiscount, 0))'));
 
         return view('admin_panel.sale.index', compact(
-            'openingBalance', 'todaySales', 'todayNetSales', 'todayExpense', 'netCash',
+            'openingBalance', 'todaySales', 'todayNetSales', 'todayCashReceived', 'todayBankReceived', 'todayCreditSales',
+            'todayExpense', 'netCash',
             'totalSalesCount', 'totalGrossSales', 'totalDiscountGiven', 'totalNetSales'
         ));
     }
@@ -414,8 +426,9 @@ class SaleController extends Controller
             if (!is_all_branches()) {
                 $totalRecordsQuery->where('branch_id', active_branch_id());
             }
-            if (!auth()->user()->hasRole('Admin')) {
-                $totalRecordsQuery->where('user_id', auth()->id());
+            if (!$isAdminTableViewer) {
+                $totalRecordsQuery->where('user_id', auth()->id())
+                                  ->whereDate('created_at', date('Y-m-d'));
             }
             $totalRecords = $totalRecordsQuery->count();
             $filteredRecords = $query->count();
@@ -579,6 +592,26 @@ class SaleController extends Controller
             ->get();
     }
 
+    private function attachCustomerBalances($customers): void
+    {
+        $ids = $customers->pluck('id')->all();
+        if (empty($ids)) {
+            return;
+        }
+        $closingBalances = \Illuminate\Support\Facades\DB::table('customer_ledgers')
+            ->select('customer_id', 'closing_balance')
+            ->whereIn('customer_id', $ids)
+            ->orderBy('id', 'asc')
+            ->get()
+            ->keyBy('customer_id');
+
+        foreach ($customers as $c) {
+            $c->closing_balance = isset($closingBalances[$c->id])
+                ? (float) $closingBalances[$c->id]->closing_balance
+                : (float) ($c->opening_balance ?? 0);
+        }
+    }
+
     public function saleScreen()
     {
         Product::autoSyncVariantStocks();
@@ -588,6 +621,7 @@ class SaleController extends Controller
             $customerQuery->where('branch_id', $branchId);
         }
         $customers = $customerQuery->orderBy('customer_name')->get();
+        $this->attachCustomerBalances($customers);
 
         // 🔹 Fetch Active Distributors
         $distributors = \App\Models\Distributor::where('status', 'active')
@@ -611,20 +645,20 @@ class SaleController extends Controller
         // 🔹 Fetch Sales Officers (Field Order Bookers)
         $salesOfficers = \App\Models\SalesOfficer::orderBy('name')->get();
 
-        // 🔹 Fetch Market Retail Customers (distributor_customers)
-        $distributorCustomers = \App\Models\DistributorCustomer::with('tier')->where('status', 'active')
-            ->orderBy('shop_name')
-            ->get();
+        // Keep Main ERP sale screen strictly isolated from distributor retail customers
+        $distributorCustomers = collect();
 
         $categories = \App\Models\Category::with(['products' => function($q) use ($branchId) {
-            $q->with(['brand', 'variants', 'activeDiscount'])
+            $q->whereNull('distributor_id')
+              ->with(['brand', 'variants', 'activeDiscount'])
               ->withSum(['stocks as total_stock' => function($sq) use ($branchId) {
                   $sq->where('branch_id', $branchId)->whereNull('warehouse_id');
               }], 'qty');
         }])->orderBy('name')->get();
 
         // ⚡ Fast In-Memory Product Catalog for 0ms Instant Client-Side Search & Scan
-        $allProducts = \App\Models\Product::with(['brand', 'variants', 'activeDiscount'])
+        $allProducts = \App\Models\Product::whereNull('distributor_id')
+            ->with(['brand', 'variants', 'activeDiscount'])
             ->withSum(['stocks as total_stock' => function($sq) use ($branchId) {
                 $sq->where('branch_id', $branchId)->whereNull('warehouse_id');
             }], 'qty')
@@ -1715,6 +1749,7 @@ class SaleController extends Controller
         $qtys         = is_array($request->qty) ? $request->qty : [];
         $prices       = is_array($request->price) ? $request->price : [];
         $trade_offers = is_array($request->trade_offer) ? $request->trade_offer : [];
+        $is_returns   = is_array($request->is_return) ? $request->is_return : [];
         $isTrialInput = $request->boolean('is_trial');
 
         $hasRow = false;
@@ -1736,6 +1771,22 @@ class SaleController extends Controller
                 ], 422);
             }
             return back()->withInput()->with('error', 'Please add at least one product with quantity or trial/trade offer pieces.');
+        }
+
+        // Enforce full payment for Walk-in Customer on completed sales (non-trial)
+        if ($action === 'sale' && !$isTrialInput && $request->customer === 'Walk-in Customer') {
+            $totalNet  = floatval($request->total_net ?? 0);
+            $totalPaid = floatval($request->cash ?? 0) + floatval($request->card ?? 0);
+            if ($totalNet > 0 && ($totalPaid + 0.01) < $totalNet) {
+                $msg = 'Payment is required for Walk-in Customer. Please enter full payment or select a Credit Customer.';
+                if ($request->ajax() || $request->wantsJson()) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => $msg
+                    ], 422);
+                }
+                return back()->withInput()->with('error', $msg);
+            }
         }
 
         DB::beginTransaction();
@@ -1770,7 +1821,16 @@ class SaleController extends Controller
 
             $variant_ids = is_array($request->variant_id) ? $request->variant_id : [];
 
-            // Prevent sale exchange if only return items are present without any new items
+            // Allow inline Return checkbox items (with or without new sale items)
+            $hasInlineReturnFlag = false;
+            foreach ($is_returns as $retFlag) {
+                if ((string) $retFlag === '1') {
+                    $hasInlineReturnFlag = true;
+                    break;
+                }
+            }
+
+            // Prevent legacy negative-qty exchange only if inline Return checkbox wasn't used
             $checkHasReturn = false;
             $checkHasNew = false;
             foreach ($product_ids as $idx => $pid) {
@@ -1782,7 +1842,7 @@ class SaleController extends Controller
                 }
             }
 
-            if ($checkHasReturn && !$checkHasNew) {
+            if (!$hasInlineReturnFlag && $checkHasReturn && !$checkHasNew) {
                 if ($request->ajax() || $request->wantsJson()) {
                     return response()->json([
                         'success' => false,
@@ -1808,16 +1868,23 @@ class SaleController extends Controller
 
             $processedProducts = [];
             foreach ($product_ids as $index => $product_id) {
-                if (in_array($product_id, $processedProducts)) {
+                $isReturnRow = !empty($is_returns[$index]) && (string) $is_returns[$index] === '1';
+                $rawVarId = $variant_ids[$index] ?? '';
+                $dedupeKey = $product_id . '_' . $rawVarId . '_' . ($isReturnRow ? 'ret' : 'sale');
+                if (in_array($dedupeKey, $processedProducts)) {
                     continue;
                 }
-                $processedProducts[] = $product_id;
+                $processedProducts[] = $dedupeKey;
                 
                 $qty   = isset($quantities[$index]) ? floatval($quantities[$index]) : 0;
                 $price = isset($prices[$index]) ? floatval($prices[$index]) : 0;
-                $toQty = isset($trade_offers[$index]) ? floatval($trade_offers[$index]) : 0;
+                $toQty = $isReturnRow ? 0 : (isset($trade_offers[$index]) ? floatval($trade_offers[$index]) : 0);
 
-                // skip incomplete rows (allow negative qty for exchange returns, and allow qty == 0 if trade_offer > 0)
+                if ($isReturnRow && $qty > 0) {
+                    $qty = -abs($qty);
+                }
+
+                // skip incomplete rows (allow negative qty for returns, and allow qty == 0 if trade_offer > 0)
                 if (empty($product_id) || ($qty == 0 && $toQty <= 0) || ($qty != 0 && $price <= 0 && $toQty <= 0)) {
                     continue;
                 }
@@ -1838,15 +1905,16 @@ class SaleController extends Controller
                 }
                 $combined_product_names[] = $pname;
 
-                $combined_codes[]      = $product_codes[$index] ?? '';
-                $combined_brands[]     = $brands[$index] ?? '';
-                $combined_units[]      = $units[$index] ?? '';
-                $combined_prices[]     = $prices[$index] ?? 0;
-                $combined_discounts[]  = $discounts[$index] ?? 0;
+                $combined_codes[]        = $product_codes[$index] ?? '';
+                $combined_brands[]       = $brands[$index] ?? '';
+                $combined_units[]        = $units[$index] ?? '';
+                $combined_prices[]       = $prices[$index] ?? 0;
+                $combined_discounts[]    = $isReturnRow ? 0 : ($discounts[$index] ?? 0);
                 $combined_trade_offers[] = $toQty;
-                $combined_qtys[]       = $quantities[$index] ?? 0;
-                $combined_totals[]     = $totals[$index] ?? 0;
-                $combined_colors[]     = $colors[$index] ?? '';
+                $combined_qtys[]         = $qty;
+                $lineTotalVal            = isset($totals[$index]) ? floatval($totals[$index]) : ($qty * $price);
+                $combined_totals[]       = $isReturnRow ? -abs($lineTotalVal) : $lineTotalVal;
+                $combined_colors[]       = $colors[$index] ?? '';
 
                 $vId   = $variant_ids[$index] ?? null;
                 if ($vId === '') $vId = null; // Ensure null strictly for DB
@@ -2105,14 +2173,21 @@ class SaleController extends Controller
                             $balanceChange = $net - $paidAmount;
                             $newBalance = $oldBalance + $balanceChange;
 
+                            $ledgerDebit = $net >= 0 ? $net : 0;
+                            $ledgerCredit = $net >= 0 ? $paidAmount : (abs($net) + $paidAmount);
+                            $ledgerType = $net < 0 ? 'return' : 'sale';
+                            $ledgerDesc = $net < 0
+                                ? "Return Invoice #{$model->invoice_no}"
+                                : "Sale Invoice #{$model->invoice_no}" . ($paidAmount > 0 ? " (Paid: Rs. " . number_format($paidAmount, 2) . ")" : " (Credit)");
+
                             \App\Models\DistributorLedger::create([
                                 'distributor_id' => $distributor->id,
                                 'date'           => $request->sale_date ?: now()->toDateString(),
-                                'type'           => 'sale',
+                                'type'           => $ledgerType,
                                 'reference_no'   => $model->invoice_no,
-                                'description'    => "Sale Invoice #{$model->invoice_no}" . ($paidAmount > 0 ? " (Paid: Rs. " . number_format($paidAmount, 2) . ")" : " (Credit)"),
-                                'debit'          => $net,
-                                'credit'         => $paidAmount,
+                                'description'    => $ledgerDesc,
+                                'debit'          => $ledgerDebit,
+                                'credit'         => $ledgerCredit,
                                 'balance'        => $newBalance,
                                 'created_by'     => auth()->id(),
                             ]);
@@ -2362,6 +2437,7 @@ class SaleController extends Controller
             $quantities     = $request->qty ?? [];
             $totals         = $request->total ?? [];
             $colors         = $request->color ?? [];
+            $is_returns     = is_array($request->is_return) ? $request->is_return : [];
 
             $combined_products    = [];
             $combined_codes       = [];
@@ -3868,16 +3944,29 @@ class SaleController extends Controller
             $distributor = \App\Models\Distributor::where('name', $sale->customer_relation->customer_name)->first();
         }
 
-        // Distributor invoices (or explicit A4 format requests) render professional A4 Invoice
-        if ($isDistributor || request('format') === 'a4' || request('a4') == 1) {
+        $customerLedgerBalance = null;
+        if ($distributor) {
+            $customerLedgerBalance = (float) ($distributor->current_balance ?? 0);
+        } elseif ($sale->customer_relation) {
+            $latestLedger = CustomerLedger::where('customer_id', $sale->customer_relation->id)
+                ->latest('id')
+                ->first();
+            $customerLedgerBalance = $latestLedger
+                ? (float) $latestLedger->closing_balance
+                : (float) ($sale->customer_relation->opening_balance ?? 0);
+        }
+
+        // Render A4 / A4-Half invoice by default for all roles & customers (unless thermal/token_only is explicitly requested)
+        if (request('format') !== 'thermal' && request('mode') !== 'token_only') {
             return view('admin_panel.sale.sale_invoice_a4', [
-                'sale'          => $sale,
-                'bill'          => $bill,
-                'saleItems'     => $items,
-                'saleReturn'    => $saleReturn,
-                'distributor'   => $distributor,
-                'isDistributor' => $isDistributor,
-                'receiptBranch' => $receiptBranch,
+                'sale'                  => $sale,
+                'bill'                  => $bill,
+                'saleItems'             => $items,
+                'saleReturn'            => $saleReturn,
+                'distributor'           => $distributor,
+                'isDistributor'         => $isDistributor,
+                'receiptBranch'         => $receiptBranch,
+                'customerLedgerBalance' => $customerLedgerBalance,
             ]);
         }
 
@@ -3907,6 +3996,7 @@ class SaleController extends Controller
             });
         }
         $customers = $customerQuery->orderBy('customer_name')->get();
+        $this->attachCustomerBalances($customers);
 
         // 2. Fetch Active Distributors
         $distributors = \App\Models\Distributor::where('status', 'active')
@@ -3928,21 +4018,21 @@ class SaleController extends Controller
         // 4. Fetch Sales Officers
         $salesOfficers = \App\Models\SalesOfficer::orderBy('name')->get();
 
-        // 5. Fetch Market Retail Customers
-        $distributorCustomers = \App\Models\DistributorCustomer::with('tier')->where('status', 'active')
-            ->orderBy('shop_name')
-            ->get();
+        // Keep Main ERP edit sale screen strictly isolated from distributor retail customers
+        $distributorCustomers = collect();
 
         // 6. Categories for quick panel
         $categories = \App\Models\Category::with(['products' => function($q) use ($branchId) {
-            $q->with(['brand', 'variants', 'activeDiscount'])
+            $q->whereNull('distributor_id')
+              ->with(['brand', 'variants', 'activeDiscount'])
               ->withSum(['stocks as total_stock' => function($sq) use ($branchId) {
                   $sq->where('branch_id', $branchId)->whereNull('warehouse_id');
               }], 'qty');
         }])->orderBy('name')->get();
 
         // 7. Fast In-Memory Product Catalog for 0ms instant search
-        $allProducts = \App\Models\Product::with(['brand', 'variants', 'activeDiscount'])
+        $allProducts = \App\Models\Product::whereNull('distributor_id')
+            ->with(['brand', 'variants', 'activeDiscount'])
             ->withSum(['stocks as total_stock' => function($sq) use ($branchId) {
                 $sq->where('branch_id', $branchId)->whereNull('warehouse_id');
             }], 'qty')
@@ -4088,7 +4178,9 @@ class SaleController extends Controller
 
             $disc = floatval($discounts[$index] ?? 0);
             $price = floatval($prices[$index] ?? 0);
-            $qty = floatval($qtys[$index] ?? 1);
+            $rawQty = floatval($qtys[$index] ?? 1);
+            $isRetItem = $rawQty < 0;
+            $qty = $isRetItem ? abs($rawQty) : $rawQty;
             $lineSubtotal = $price * $qty;
 
             $discType = 'pkr';
@@ -4110,6 +4202,7 @@ class SaleController extends Controller
                 'code'           => $codes[$index] ?? ($product->item_code ?? ''),
                 'barcode'        => $variant->barcode_path ?? $product->barcode_path ?? ($codes[$index] ?? ''),
                 'stock'          => $pStock,
+                'is_return'      => $isRetItem,
                 'qty'            => $qty,
                 'size'           => $sizeLabel,
                 'color'          => '-',
@@ -4160,6 +4253,7 @@ class SaleController extends Controller
             $quantities     = $request->qty ?? [];
             $totals         = $request->total ?? [];
             $colors         = $request->color ?? [];
+            $is_returns     = is_array($request->is_return) ? $request->is_return : [];
 
             $combined_products    = [];
             $combined_codes       = [];
@@ -4211,9 +4305,14 @@ class SaleController extends Controller
             foreach ($product_ids as $index => $product_id) {
                 $product_id = trim($product_id);
                 $vId   = trim($variant_ids[$index] ?? '');
+                $isReturnRow = !empty($is_returns[$index]) && (string) $is_returns[$index] === '1';
                 $qty   = isset($quantities[$index]) ? floatval($quantities[$index]) : 0;
                 $toQty = isset($trade_offers[$index]) ? floatval($trade_offers[$index]) : 0;
                 $price = isset($prices[$index]) ? floatval($prices[$index]) : 0;
+
+                if ($isReturnRow && $qty > 0) {
+                    $qty = -abs($qty);
+                }
 
                 if (!$product_id || ($qty == 0 && $toQty <= 0) || ($qty > 0 && $price <= 0)) continue;
 
@@ -4227,17 +4326,19 @@ class SaleController extends Controller
 
                 $key = $product_id . '_' . ($vId ?: '0');
 
-                $combined_products[]    = $product_id;
-                $combined_variant_ids[] = $vId;
-                $combined_codes[]       = $product_codes[$index] ?? '';
-                $combined_brands[]      = $brands[$index] ?? '';
-                $combined_units[]       = $units[$index] ?? '';
-                $combined_prices[]      = $prices[$index];
-                $combined_discounts[]   = $discounts[$index] ?? 0;
+                $combined_products[]     = $product_id;
+                $combined_variant_ids[]  = $vId;
+                $combined_codes[]        = $product_codes[$index] ?? '';
+                $combined_brands[]       = $brands[$index] ?? '';
+                $combined_units[]        = $units[$index] ?? '';
+                $combined_prices[]       = $prices[$index];
+                $combined_discounts[]    = $isReturnRow ? 0 : ($discounts[$index] ?? 0);
+                $toQty                   = $isReturnRow ? 0 : (isset($trade_offers[$index]) ? floatval($trade_offers[$index]) : 0);
                 $combined_trade_offers[] = $toQty;
-                $combined_qtys[]        = $qty;
-                $combined_totals[]      = $totals[$index] ?? 0;
-                $combined_colors[]      = $colors[$index] ?? '';
+                $combined_qtys[]         = $qty;
+                $lineTotalVal            = isset($totals[$index]) ? floatval($totals[$index]) : ($qty * $price);
+                $combined_totals[]       = $isReturnRow ? -abs($lineTotalVal) : $lineTotalVal;
+                $combined_colors[]       = $colors[$index] ?? '';
 
                 $newPhys = $qty >= 0 ? ($qty + $toQty) : ($qty - $toQty);
                 $total_items += $newPhys;
@@ -4311,7 +4412,7 @@ class SaleController extends Controller
 
             // Handle items that were removed (old qty becomes 0, so diff = -old_qty)
             foreach ($oldMap as $key => $old_qty) {
-                if ($old_qty <= 0) continue;
+                if ($old_qty == 0) continue;
                 $parts = explode('_', $key);
                 $pid = $parts[0];
                 $vid = $parts[1] === '0' ? null : $parts[1];

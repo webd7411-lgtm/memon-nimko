@@ -215,6 +215,67 @@
     color: #fff;
 }
 
+.ss-sale-type-toggle {
+    display: inline-flex;
+    align-items: center;
+    background: #f1f5f9;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 2px;
+    gap: 2px;
+    height: 34px;
+}
+
+.ss-st-btn {
+    border: none;
+    background: transparent;
+    color: #475569;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 0 10px;
+    height: 28px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    transition: all .18s ease;
+    white-space: nowrap;
+}
+
+.ss-st-btn:hover {
+    color: #0f172a;
+    background: rgba(255,255,255,.6);
+}
+
+.ss-st-btn.active {
+    background: #1d4ed8;
+    color: #fff;
+    box-shadow: 0 1px 3px rgba(29, 78, 216, .28);
+}
+
+.ss-plus-cust-btn {
+    height: 34px;
+    min-width: 36px;
+    border: 1px solid #93c5fd;
+    background: #eff6ff;
+    color: #1d4ed8;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all .18s ease;
+}
+
+.ss-plus-cust-btn:hover {
+    background: #1d4ed8;
+    color: #fff;
+    border-color: #1d4ed8;
+}
+
 /* SECTION HEADER & BARCODE */
 .ss-order-header {
     background: #ffffff;
@@ -257,22 +318,22 @@
 
 .ss-barcode-box i.fa-barcode {
     position: absolute;
-    left: 10px;
+    left: 14px;
     top: 50%;
     transform: translateY(-50%);
-    font-size: 16px;
+    font-size: 20px;
     color: #0284c7;
     pointer-events: none;
 }
 
 .ss-barcode-input {
     width: 100%;
-    height: 32px;
-    padding: 4px 30px 4px 34px;
-    border: 1.5px solid #bae6fd;
-    border-radius: 16px;
-    font-size: 12.5px;
-    font-weight: 600;
+    height: 44px;
+    padding: 8px 36px 8px 42px;
+    border: 2px solid #7dd3fc;
+    border-radius: 12px;
+    font-size: 14.5px;
+    font-weight: 700;
     outline: none;
     background: #f0f9ff;
     transition: all 0.2s ease;
@@ -281,19 +342,19 @@
 .ss-barcode-input:focus {
     border-color: #0284c7;
     background: #ffffff;
-    box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.18);
+    box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.2);
 }
 
 .ss-btn-clear-barcode {
     position: absolute;
-    right: 8px;
+    right: 12px;
     top: 50%;
     transform: translateY(-50%);
     background: none;
     border: none;
     color: #94a3b8;
     cursor: pointer;
-    font-size: 13px;
+    font-size: 15px;
     display: none;
 }
 .ss-btn-clear-barcode:hover { color: #ef4444; }
@@ -450,7 +511,7 @@
 
 /* Row Product Image Cell */
 .row-img-col {
-    width: 64px;
+    width: 48px;
     text-align: center;
     background: #ffffff;
 }
@@ -459,12 +520,12 @@
     align-items: center;
     justify-content: center;
     width: 100%;
-    height: 48px;
+    height: 44px;
     padding: 2px;
 }
 .ss-row-img {
-    width: 44px;
-    height: 44px;
+    width: 36px;
+    height: 36px;
     object-fit: cover;
     border-radius: 5px;
     border: 1px solid #cbd5e1;
@@ -477,8 +538,8 @@
     border-color: #0f766e;
 }
 .ss-row-img-placeholder {
-    width: 44px;
-    height: 44px;
+    width: 36px;
+    height: 36px;
     border-radius: 5px;
     border: 1px dashed #cbd5e1;
     background: #f8fafc;
@@ -486,7 +547,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 14px;
+    font-size: 13px;
 }
 .ss-prod-item-img {
     width: 34px;
@@ -549,6 +610,7 @@
 
 .ss-excel-table {
     width: 100%;
+    min-width: 840px;
     margin-bottom: 0;
     border-collapse: separate !important;
     border-spacing: 0 !important;
@@ -662,15 +724,15 @@
     height: 100%;
 }
 .ss-prod-search-wrap .ss-excel-input {
-    padding-right: 24px;
+    padding: 2px 20px 2px 5px;
 }
 .ss-prod-search-icon {
     position: absolute;
-    right: 7px;
+    right: 5px;
     top: 50%;
     transform: translateY(-50%);
     color: #94a3b8;
-    font-size: 11px;
+    font-size: 10px;
     pointer-events: none;
 }
 
@@ -686,21 +748,24 @@
     min-width: 0;
     height: 100%;
     border: none !important;
+    padding: 2px 2px;
+    text-align: center;
 }
 .ss-disc-toggle-btn {
     border: none;
     border-radius: 3px;
-    padding: 1px 5px;
-    font-size: 10.5px;
+    padding: 1px 4px;
+    font-size: 10px;
     font-weight: 800;
     cursor: pointer;
-    margin: 0 4px;
-    height: 22px;
+    margin: 0 2px;
+    height: 20px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     transition: all 0.15s ease;
     user-select: none;
+    flex-shrink: 0;
 }
 .ss-disc-toggle-btn.btn-pct {
     background: #0f766e;
@@ -758,6 +823,42 @@
     color: #0f172a;
     min-width: 110px;
     text-align: right;
+}
+
+/* RETURN COLUMN */
+.ss-excel-table thead th.ss-return-th {
+    background: #f1f5f9 !important;
+    color: #0f172a !important;
+    font-weight: 800 !important;
+    text-align: center !important;
+    white-space: nowrap;
+}
+.ss-excel-table tbody td.ss-return-cell {
+    background: #ffffff;
+    text-align: center;
+    vertical-align: middle;
+    padding: 0 4px !important;
+}
+.ss-return-checkbox {
+    width: 17px;
+    height: 17px;
+    cursor: pointer;
+    accent-color: #0f172a;
+    vertical-align: middle;
+}
+.ss-excel-table tbody tr.ss-grid-row.ss-row-return td {
+    background-color: #fff7ed !important;
+}
+.ss-excel-table tbody tr.ss-grid-row.ss-row-return td.ss-return-cell {
+    background-color: #ffedd5 !important;
+}
+tr.ss-grid-row.ss-row-return .row-amount {
+    color: #dc2626 !important;
+    background-color: #ffedd5 !important;
+}
+tr.ss-grid-row.ss-row-return .ss-prod-search-input {
+    color: #9a3412 !important;
+    font-weight: 700 !important;
 }
 
 /* RIGHT COLUMN: SUMMARY & PAYMENT */
@@ -1163,6 +1264,7 @@
     .ss-excel-table tbody {
         display: block !important;
         width: 100% !important;
+        min-width: 0 !important;
         table-layout: auto !important;
         background: transparent !important;
     }
@@ -1469,12 +1571,12 @@
              ========================================== -->
         <div class="ss-topbar-card">
             <div class="row g-2 align-items-end">
-                <!-- 1. Customer (FIRST & PROMINENT) -->
-                <div class="col-lg-4 col-md-5 col-12">
+                <!-- 1. Customer / Sale Type (FIRST & PROMINENT) -->
+                <div class="col-lg-5 col-md-6 col-12">
                     <div class="ss-field-group">
                         <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-1">
                             <label>
-                                <i class="fas fa-user-check me-1 text-success"></i> Customer / Booker / Dist. <span class="text-danger">*</span>
+                                <i class="fas fa-user-check me-1 text-success"></i> Customer <span class="text-danger">*</span>
                                 @if(isset($sale))
                                     <span class="badge bg-warning text-dark ms-1" style="font-size: 10px;"><i class="fas fa-edit me-1"></i> Edit Mode: {{ $sale->invoice_no }}</span>
                                     <a href="{{ route('sale.screen') }}" class="btn btn-outline-secondary btn-sm py-0 px-1 ms-1" style="font-size: 10px;" title="Exit Edit Mode"><i class="fas fa-plus"></i> New</a>
@@ -1488,14 +1590,20 @@
                                     </label>
                                 </div>
                                 <span id="customerTypeBadge" class="badge bg-light text-secondary border" style="font-size: 10px; padding: 2px 6px;">
-                                    <i class="fas fa-user me-1"></i> Walk-in
+                                    <i class="fas fa-user me-1"></i> Walk-in (Payment Required)
                                 </span>
                             </div>
                         </div>
+                        @php
+                            $isWalkinInitial = !isset($sale) || $sale->customer === 'Walk-in Customer';
+                        @endphp
                         <div class="d-flex gap-1 align-items-center">
-                            <div class="flex-grow-1" style="min-width: 0;">
+                            <div id="walkinInputWrap" class="flex-grow-1" style="min-width: 0; {{ $isWalkinInitial ? '' : 'display:none;' }}">
+                                <input type="text" id="walkinNameInput" class="ss-input-control w-100" placeholder="Enter Walk-in Name..." autocomplete="off">
+                            </div>
+                            <div id="customerSelectWrap" class="flex-grow-1" style="min-width: 0; {{ $isWalkinInitial ? 'display:none;' : '' }}">
                                 <select name="customer" id="customerSelect" class="ss-select-control w-100" required>
-                                    <option value="Walk-in Customer" data-type="walkin" {{ (!isset($sale) || $sale->customer === "Walk-in Customer") ? "selected" : "" }}>👤 Walk-in Customer</option>
+                                    <option value="Walk-in Customer" data-type="walkin" {{ $isWalkinInitial ? 'selected' : '' }}>👤 Walk-in Customer</option>
 
                                     @if((isset($orderBookers) && $orderBookers->count() > 0) || (isset($salesOfficers) && $salesOfficers->count() > 0))
                                         <optgroup label="🛵 ORDER BOOKERS">
@@ -1529,30 +1637,25 @@
                                     @if(isset($customers) && $customers->count() > 0)
                                         <optgroup label="📋 REGULAR CUSTOMERS">
                                             @foreach($customers as $c)
-                                                <option value="{{ $c->id }}" data-type="customer" {{ (isset($sale) && $sale->customer == $c->id) ? "selected" : "" }} data-credit="{{ $c->credit_allowed ? '1' : '0' }}" data-phone="{{ $c->mobile }}">
-                                                    👤 {{ $c->customer_name }} {{ $c->mobile ? '- ' . $c->mobile : '' }}
-                                                </option>
-                                            @endforeach
-                                        </optgroup>
-                                    @endif
-
-                                    @if(isset($distributorCustomers) && $distributorCustomers->count() > 0)
-                                        <optgroup label="🏪 MARKET / RETAIL SHOPS">
-                                            @foreach($distributorCustomers as $dc)
-                                                <option value="dc_{{ $dc->id }}" data-type="distributor_customer" {{ (isset($sale) && $sale->customer === "dc_" . $dc->id) ? "selected" : "" }} data-phone="{{ $dc->phone }}" data-balance="{{ (float)$dc->current_balance }}" data-approved-discount="{{ (float)$dc->effective_discount }}" data-to-buy="{{ (float)$dc->effective_trade_offer_buy_qty }}" data-to-free="{{ (float)$dc->effective_trade_offer_free_qty }}" data-tier="{{ $dc->tier?->name ?? 'Standard Retailer' }}" data-scheme-label="{{ $dc->scheme_label }}">
-                                                    🏪 {{ $dc->shop_name }} ({{ $dc->owner_name }}) {{ $dc->area ? '- ' . $dc->area : '' }}
+                                                <option value="{{ $c->id }}" data-type="customer" {{ (isset($sale) && $sale->customer == $c->id) ? "selected" : "" }} data-credit="{{ $c->credit_allowed ? '1' : '0' }}" data-phone="{{ $c->mobile }}" data-code="{{ $c->customer_id }}" data-balance="{{ (float)($c->closing_balance ?? 0) }}">
+                                                    👤 {{ $c->customer_id ? '[' . $c->customer_id . '] ' : '' }}{{ $c->customer_name }} {{ $c->mobile ? '- ' . $c->mobile : '' }}
                                                 </option>
                                             @endforeach
                                         </optgroup>
                                     @endif
                                 </select>
                             </div>
-                            <button type="button" class="ss-top-btn ss-btn-new-cust px-2" data-bs-toggle="modal" data-bs-target="#newCustomerModal" title="Create New Customer">
-                                <i class="fas fa-plus"></i> New
+                            <button type="button" id="btnQuickNewCust" class="ss-plus-cust-btn" data-bs-toggle="modal" data-bs-target="#newCustomerModal" title="Add New Credit Customer" style="{{ $isWalkinInitial ? 'display:none;' : '' }}">
+                                <i class="fas fa-plus"></i>
                             </button>
-                            <button type="button" class="ss-top-btn ss-btn-walkin px-2" id="btnSetWalkin" title="Reset to Walk-in (Alt+W)">
-                                <i class="fas fa-undo"></i>
-                            </button>
+                            <div class="ss-sale-type-toggle flex-shrink-0" role="group" aria-label="Sale Type">
+                                <button type="button" class="ss-st-btn {{ $isWalkinInitial ? '' : 'active' }}" id="btnSaleTypeCustomer" data-mode="customer" title="Select or Add Credit Customer">
+                                    <i class="fas fa-users"></i> Customer
+                                </button>
+                                <button type="button" class="ss-st-btn {{ $isWalkinInitial ? 'active' : '' }}" id="btnSaleTypeWalkin" data-mode="walkin" title="Walk-in Customer (Payment Required) (Alt+W)">
+                                    <i class="fas fa-walking"></i> Walk-in
+                                </button>
+                            </div>
                         </div>
                         <div id="custDiscountAlert" class="mt-1" style="display: none;"></div>
                     </div>
@@ -1574,18 +1677,16 @@
                     </div>
                 </div>
 
-                <!-- 4. Quick Products Panel Toggle Button -->
-                <div class="col-lg-2 col-md-1 col-6">
-                    <button type="button" class="ss-panel-toggle-btn w-100 justify-content-center" id="btnToggleQuickPanel" style="height: 34px;">
-                        <i class="fas fa-th-large me-1"></i> Quick Panel
-                    </button>
-                </div>
-
-                <!-- 5. Quick Save Top Button -->
-                <div class="col-lg-2 col-md-2 col-6 text-end">
-                    <button type="button" class="ss-top-btn btn-save-sale w-100" id="btnTopSave" style="height: 34px;">
-                        <i class="fas fa-{{ isset($sale) ? 'save' : 'check' }} me-1"></i> {{ isset($sale) ? 'Update Sale (F9)' : 'Save Sale (F9)' }}
-                    </button>
+                <!-- 4 & 5. Quick Products Panel + Quick Save Top Button -->
+                <div class="col-lg-3 col-md-2 col-12">
+                    <div class="d-flex gap-1 align-items-center">
+                        <button type="button" class="ss-panel-toggle-btn flex-fill justify-content-center" id="btnToggleQuickPanel" style="height: 34px;">
+                            <i class="fas fa-th-large me-1"></i> Quick Panel
+                        </button>
+                        <button type="button" class="ss-top-btn btn-save-sale flex-fill" id="btnTopSave" style="height: 34px;">
+                            <i class="fas fa-{{ isset($sale) ? 'save' : 'check' }} me-1"></i> {{ isset($sale) ? 'Update (F9)' : 'Save (F9)' }}
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -1603,7 +1704,7 @@
                         <input type="text" id="barcodeScanner" class="ss-barcode-input" placeholder="Search Product Name, Barcode, SKU or Group Code..." autocomplete="off" autofocus>
                         <button type="button" id="btnClearBarcode" class="ss-btn-clear-barcode">✕</button>
                     </div>
-                    <button type="button" class="ss-btn-add-row" id="btnAddGridRow" title="Add New Row (F4)" style="height: 32px; white-space: nowrap;">
+                    <button type="button" class="ss-btn-add-row" id="btnAddGridRow" title="Add New Row (F4)" style="height: 44px; white-space: nowrap;">
                         <i class="fas fa-plus"></i> Add Row (F4)
                     </button>
                 </div>
@@ -1660,17 +1761,18 @@
                         <table class="ss-excel-table" id="saleGridTable">
                             <thead>
                                 <tr>
-                                    <th style="width: 36px;">#</th>
-                                    <th style="width: 38%;">PRODUCT</th>
-                                    <th style="width: 70px;">STOCK</th>
-                                    <th style="width: 75px;">QTY</th>
-                                    <th style="width: 85px;">SIZE</th>
-                                    <th style="width: 90px;">PRICE</th>
-                                    <th style="width: 64px;" class="text-center">IMG</th>
-                                    <th style="width: 75px;" class="text-center" title="Trade Offer (Free / Scheme Qty)">T.O</th>
-                                    <th style="width: 130px;">DISCOUNT</th>
-                                    <th style="width: 115px;">AMOUNT</th>
-                                    <th style="width: 36px;">✕</th>
+                                    <th style="width: 28px;">#</th>
+                                    <th style="width: auto;">PRODUCT</th>
+                                    <th style="width: 54px;">STOCK</th>
+                                    <th style="width: 54px;">QTY</th>
+                                    <th style="width: 64px;">SIZE</th>
+                                    <th style="width: 72px;">PRICE</th>
+                                    <th style="width: 48px;" class="text-center">IMG</th>
+                                    <th style="width: 48px;" class="text-center" title="Trade Offer (Free / Scheme Qty)">T.O</th>
+                                    <th style="width: 58px;">DISC</th>
+                                    <th style="width: 86px;">AMOUNT</th>
+                                    <th style="width: 52px;" class="ss-return-th" title="Check to Return this item in this bill">Return</th>
+                                    <th style="width: 28px;">✕</th>
                                 </tr>
                             </thead>
                             <tbody id="saleGridBody">
@@ -1707,6 +1809,11 @@
                         <span class="val" id="summaryLineDiscount">0.00</span>
                     </div>
 
+                    <div class="ss-summary-row" id="summaryReturnRow" style="color: #ea580c; font-weight: 700;">
+                        <span class="label">Ret. (Return)</span>
+                        <span class="val" id="summaryReturnAmount">0.00</span>
+                    </div>
+
                     <div class="ss-summary-row net-total">
                         <span class="label">Net Total</span>
                         <span class="val" id="summaryNetTotal">0.00</span>
@@ -1720,6 +1827,21 @@
                     <div class="ss-change-box" id="summaryChangeBox">
                         <span>Change / Balance:</span>
                         <span id="summaryChangeAmount">0.00</span>
+                    </div>
+
+                    <div id="summaryCustomerBalanceBox" style="border-top: 1.5px dashed #cbd5e1; margin-top: 8px; padding-top: 6px;">
+                        <div class="ss-summary-row">
+                            <span class="label">Previous Balance</span>
+                            <span class="val" id="summaryPrevBalance">0.00</span>
+                        </div>
+                        <div class="ss-summary-row">
+                            <span class="label">New Balance</span>
+                            <span class="val" id="summaryNewBalance">0.00</span>
+                        </div>
+                        <div class="ss-summary-row net-total" style="margin-bottom: 0; border-bottom: none; padding-bottom: 2px;">
+                            <span class="label">Total Balance</span>
+                            <span class="val" id="summaryTotalBalance" style="color: #0f766e;">0.00</span>
+                        </div>
                     </div>
                 </div>
 
@@ -1803,6 +1925,12 @@
                     <div class="mb-3">
                         <label class="form-label fw-bold small">Opening Balance (PKR)</label>
                         <input type="number" step="any" name="opening_balance" class="form-control" placeholder="0.00" value="0">
+                    </div>
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" name="credit_allowed" id="quickCustCreditAllowed" value="1" checked>
+                        <label class="form-check-label fw-bold small text-success" for="quickCustCreditAllowed">
+                            <i class="fas fa-check-circle me-1"></i> Credit Customer (Allow Credit / Udhar)
+                        </label>
                     </div>
                 </div>
                 <div class="modal-footer bg-light" style="border-radius: 0 0 12px 12px;">
@@ -2107,6 +2235,7 @@ $(document).ready(function() {
             calcDisc = Math.min(qty * price, Math.max(0, calcDisc));
         }
         const amount = Math.max(0, (qty * price) - calcDisc);
+        const isReturn = !!(item && item.is_return);
 
         let stockColorClass = 'text-muted';
         if (hasItem) {
@@ -2114,7 +2243,7 @@ $(document).ready(function() {
         }
 
         return `
-            <tr class="ss-grid-row" id="gridRow_${rowCounter}">
+            <tr class="ss-grid-row ${isReturn ? 'ss-row-return' : ''}" id="gridRow_${rowCounter}">
                 <td class="excel-cell-idx text-center fw-bold text-muted row-idx">${rowCounter}</td>
                 <td class="excel-cell-prod">
                     <div class="ss-prod-search-wrap">
@@ -2152,6 +2281,10 @@ $(document).ready(function() {
                 </td>
                 <td class="excel-cell">
                     <input type="number" step="any" readonly name="total[]" class="ss-excel-input text-end fw-bold row-amount" value="${amount.toFixed(2)}" style="background: #f8fafc; color: #0f172a;">
+                </td>
+                <td class="excel-cell ss-return-cell">
+                    <input type="hidden" name="is_return[]" class="row-is-return" value="${isReturn ? '1' : '0'}">
+                    <input type="checkbox" class="ss-return-checkbox" title="Return this item in this bill" ${isReturn ? 'checked' : ''}>
                 </td>
                 <td class="excel-cell text-center">
                     <button type="button" class="ss-btn-del-row" title="Delete / Clear Row">✕</button>
@@ -2232,6 +2365,9 @@ $(document).ready(function() {
         $row.find('.row-disc-type').val('percent');
         $row.find('.row-disc-amount').val('0.00');
         $row.find('.row-amount').val('0.00');
+        $row.find('.row-is-return').val('0');
+        $row.find('.ss-return-checkbox').prop('checked', false);
+        $row.removeClass('ss-row-return');
 
         const $btn = $row.find('.ss-disc-toggle-btn');
         $btn.text('%').removeClass('btn-pkr').addClass('btn-pct').attr('title', 'Switch to PKR');
@@ -2390,20 +2526,41 @@ $(document).ready(function() {
         recalculateRow($row);
     });
 
+    // --- INLINE RETURN CHECKBOX ---
+    $(document).on('change', '.ss-return-checkbox', function() {
+        const $cb = $(this);
+        const $row = $cb.closest('tr.ss-grid-row');
+        const isChecked = $cb.is(':checked');
+        $row.find('.row-is-return').val(isChecked ? '1' : '0');
+        $row.toggleClass('ss-row-return', isChecked);
+        if (isChecked) {
+            $row.find('.row-trade-offer').val('').data('manual-override', true).prop('readonly', true);
+        } else {
+            $row.find('.row-trade-offer').data('manual-override', false).prop('readonly', false);
+        }
+        recalculateRow($row);
+    });
+
     function recalculateRow($row) {
         const qty      = parseFloat($row.find('.row-qty').val()) || 0;
         const price    = parseFloat($row.find('.row-price').val()) || 0;
-        const discVal  = parseFloat($row.find('.row-disc-val').val()) || 0;
+        const isReturn = $row.find('.row-is-return').val() === '1';
+        const discVal  = isReturn ? 0 : (parseFloat($row.find('.row-disc-val').val()) || 0);
         const discType = $row.find('.row-disc-type').val() || 'percent';
 
-        let calculatedDisc = 0;
-        if (discType === 'percent') {
-            calculatedDisc = (qty * price) * (discVal / 100);
-        } else {
-            calculatedDisc = discVal;
+        if (isReturn) {
+            $row.find('.row-trade-offer').val('').prop('readonly', true);
         }
 
-        calculatedDisc = Math.min(qty * price, Math.max(0, calculatedDisc));
+        let calculatedDisc = 0;
+        if (!isReturn) {
+            if (discType === 'percent') {
+                calculatedDisc = (qty * price) * (discVal / 100);
+            } else {
+                calculatedDisc = discVal;
+            }
+            calculatedDisc = Math.min(qty * price, Math.max(0, calculatedDisc));
+        }
         const lineAmount = Math.max(0, (qty * price) - calculatedDisc);
 
         $row.find('.row-disc-amount').val(calculatedDisc.toFixed(2));
@@ -2416,9 +2573,11 @@ $(document).ready(function() {
     function recalculateTotals() {
         let totalAmount = 0;
         let lineDiscount = 0;
-        let netTotal = 0;
+        let returnTotal = 0;
+        let saleNet = 0;
         let totalQty = 0;
         let itemCount = 0;
+        let returnCount = 0;
 
         $('#saleGridBody tr.ss-grid-row').each(function() {
             const pid = $(this).find('.row-product-id').val();
@@ -2427,25 +2586,40 @@ $(document).ready(function() {
             const price = parseFloat($(this).find('.row-price').val()) || 0;
             const discAmount = parseFloat($(this).find('.row-disc-amount').val()) || 0;
             const amount = parseFloat($(this).find('.row-amount').val()) || 0;
+            const isReturn = $(this).find('.row-is-return').val() === '1';
 
             // ONLY accumulate for rows where a product is actually selected!
             if (pid && (qty > 0 || tradeOffer > 0)) {
                 itemCount++;
-                totalQty += (qty + tradeOffer);
-                totalAmount += (qty * price);
-                lineDiscount += discAmount;
-                netTotal += amount;
+                if (isReturn) {
+                    returnCount++;
+                    totalQty += qty;
+                    returnTotal += amount;
+                } else {
+                    totalQty += (qty + tradeOffer);
+                    totalAmount += (qty * price);
+                    lineDiscount += discAmount;
+                    saleNet += amount;
+                }
             }
         });
 
+        const netTotal = saleNet - returnTotal;
+
         // Update Grid Footer
-        $('#gridTotalAmountDisplay').text('Rs. ' + netTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-        $('#gridItemsCountSummary').text(`${itemCount} Item(s) | ${totalQty} Total Qty`);
+        const gridPrefix = netTotal < 0 ? '-Rs. ' : 'Rs. ';
+        $('#gridTotalAmountDisplay').text(gridPrefix + Math.abs(netTotal).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+        const retTxt = returnCount > 0 ? ` (${returnCount} Return)` : '';
+        $('#gridItemsCountSummary').text(`${itemCount} Item(s) | ${totalQty} Total Qty${retTxt}`);
 
         // Update Summary Card
         $('#summaryTotalAmount').text(totalAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
         $('#summaryLineDiscount').text(lineDiscount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-        $('#summaryNetTotal').text(netTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+        $('#summaryReturnAmount').text(
+            (returnTotal > 0 ? '- ' : '') + returnTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        );
+        const netPrefix = netTotal < 0 ? '-' : '';
+        $('#summaryNetTotal').text(netPrefix + Math.abs(netTotal).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
         // Form Hiddens
         $('#inputTotalSubtotal').val(totalAmount.toFixed(2));
@@ -2456,8 +2630,10 @@ $(document).ready(function() {
 
         // Auto-update first payment input if untouched
         const $firstPmInput = $('#paymentMethodsContainer .pm-amount-input').first();
-        if ($('#paymentMethodsContainer .ss-pm-row').length === 1 && ($firstPmInput.data('user-edited') !== true)) {
-            $firstPmInput.val(netTotal.toFixed(2));
+        if (netTotal < 0 && $('#paymentMethodsContainer .ss-pm-row').length === 1) {
+            $firstPmInput.val('0.00');
+        } else if ($('#paymentMethodsContainer .ss-pm-row').length === 1 && ($firstPmInput.data('user-edited') !== true)) {
+            $firstPmInput.val(Math.max(0, netTotal).toFixed(2));
         }
 
         recalculatePayments(netTotal);
@@ -2509,6 +2685,21 @@ $(document).ready(function() {
             $changeBox.removeClass('paid');
             $('#summaryChangeAmount').text(change.toFixed(2));
         }
+
+        // Customer Previous Balance + New Balance = Total Balance
+        const $selectedCust = $('#customerSelect').find(':selected');
+        const custType = $selectedCust.data('type') || 'walkin';
+        const custVal = $('#customerSelect').val();
+        const isWalkin = !custVal || custVal === 'Walk-in Customer' || custType === 'walkin';
+        const prevBalance = isWalkin ? 0 : (parseFloat($selectedCust.data('balance')) || 0);
+        const newBalance = netTotal - totalPaid;
+        const totalCustomerBalance = prevBalance + newBalance;
+
+        const fmtBal = (v) => (v < 0 ? '-' : '') + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        $('#summaryPrevBalance').text(fmtBal(prevBalance));
+        $('#summaryNewBalance').text(fmtBal(newBalance));
+        $('#summaryTotalBalance').text(fmtBal(totalCustomerBalance))
+            .css('color', totalCustomerBalance > 0 ? '#dc2626' : '#0f766e');
     }
 
     $(document).on('input change', '.pm-amount-input, .pm-account-select', function() {
@@ -3240,10 +3431,10 @@ $(document).ready(function() {
         const balance = parseFloat($selected.data('balance') || 0);
 
         if (!val || val === 'Walk-in Customer' || type === 'walkin') {
-            $badge.attr('class', 'badge bg-light text-secondary border')
+            $badge.attr('class', 'badge bg-warning-subtle text-warning-emphasis border border-warning-subtle fw-semibold')
                   .removeAttr('style')
                   .attr('style', 'font-size: 10px; padding: 2px 6px;')
-                  .html('<i class="fas fa-user me-1"></i> Walk-in');
+                  .html('<i class="fas fa-user me-1"></i> Walk-in (Payment Required)');
         } else if (type === 'order_booker') {
             $badge.attr('class', 'badge bg-warning text-dark border-0 fw-bold')
                   .removeAttr('style')
@@ -3264,18 +3455,24 @@ $(document).ready(function() {
                   .html('<i class="fas fa-store me-1"></i> Retail Shop' + dueText);
         } else if (type === 'customer') {
             const creditAllowed = $selected.data('credit') == '1';
+            const custCode = $selected.data('code') || '';
+            const codeTag = custCode ? ` [${custCode}]` : '';
+            const balText = balance > 0
+                ? ` (Due: Rs. ${balance.toLocaleString()})`
+                : (balance < 0 ? ` (Adv: Rs. ${Math.abs(balance).toLocaleString()})` : ' (Bal: Rs. 0)');
             if (creditAllowed) {
                 $badge.attr('class', 'badge bg-success text-white border-0 fw-bold')
                       .removeAttr('style')
                       .attr('style', 'font-size: 10px; padding: 2px 6px;')
-                      .html('<i class="fas fa-check-circle me-1"></i> Credit Customer');
+                      .html(`<i class="fas fa-check-circle me-1"></i> Credit Customer${codeTag}${balText}`);
             } else {
-                $badge.attr('class', 'badge bg-secondary text-white border-0')
+                $badge.attr('class', 'badge bg-secondary text-white border-0 fw-bold')
                       .removeAttr('style')
                       .attr('style', 'font-size: 10px; padding: 2px 6px;')
-                      .html('<i class="fas fa-user-tag me-1"></i> Regular Customer');
+                      .html(`<i class="fas fa-user-tag me-1"></i> Regular Customer${codeTag}${balText}`);
             }
         }
+        recalculatePayments();
     }
 
     function applyCustomerPolicy(isInitialLoad = false) {
@@ -3379,8 +3576,47 @@ $(document).ready(function() {
             }
         } else if (e.altKey && (e.key === 'w' || e.key === 'W')) {
             e.preventDefault();
-            $('#btnSetWalkin').trigger('click');
+            setSaleTypeMode('walkin');
         }
+    });
+
+    // --- SALE TYPE TOGGLE (CUSTOMER vs WALK-IN) ---
+    function setSaleTypeMode(mode, skipOpenDropdown = false) {
+        if (mode === 'customer') {
+            $('#btnSaleTypeCustomer').addClass('active');
+            $('#btnSaleTypeWalkin').removeClass('active');
+            $('#walkinInputWrap').hide();
+            $('#customerSelectWrap').show();
+            $('#btnQuickNewCust').show();
+
+            if (!skipOpenDropdown && $('#customerSelect').val() === 'Walk-in Customer') {
+                if ($.fn.select2) {
+                    setTimeout(function() {
+                        $('#customerSelect').select2('open');
+                    }, 30);
+                } else {
+                    $('#customerSelect').focus();
+                }
+            }
+        } else {
+            $('#btnSaleTypeWalkin').addClass('active');
+            $('#btnSaleTypeCustomer').removeClass('active');
+            $('#customerSelectWrap').hide();
+            $('#btnQuickNewCust').hide();
+            $('#walkinInputWrap').show();
+            $('#customerSelect').val('Walk-in Customer').trigger('change');
+            if ($.fn.select2) {
+                $('#customerSelect').trigger('change.select2');
+            }
+        }
+    }
+
+    $('#btnSaleTypeCustomer').on('click', function() {
+        setSaleTypeMode('customer');
+    });
+
+    $('#btnSaleTypeWalkin').on('click', function() {
+        setSaleTypeMode('walkin');
     });
 
     // --- QUICK CUSTOMER MODAL AJAX SUBMIT ---
@@ -3399,8 +3635,14 @@ $(document).ready(function() {
                 $btn.prop('disabled', false).html('<i class="fas fa-check me-1"></i> Save Customer');
                 if (resp.success && resp.customer) {
                     const cust = resp.customer;
-                    const opt = new Option(`👤 ${cust.customer_name} (${cust.mobile || 'No Ph'})`, cust.id, true, true);
-                    $(opt).attr('data-type', 'customer');
+                    setSaleTypeMode('customer', true);
+                    const idPrefix = cust.customer_id ? `[${cust.customer_id}] ` : '';
+                    const opt = new Option(`👤 ${idPrefix}${cust.customer_name}${cust.mobile ? ' - ' + cust.mobile : ''}`, cust.id, true, true);
+                    $(opt).attr('data-type', 'customer')
+                          .attr('data-credit', cust.credit_allowed ? '1' : '0')
+                          .attr('data-phone', cust.mobile || '')
+                          .attr('data-code', cust.customer_id || '')
+                          .attr('data-balance', parseFloat(cust.opening_balance || 0));
                     $('#customerSelect').append(opt).trigger('change');
                     if ($.fn.select2) {
                         $('#customerSelect').trigger('change.select2');
@@ -3408,6 +3650,7 @@ $(document).ready(function() {
 
                     $('#newCustomerModal').modal('hide');
                     $('#quickCustomerForm')[0].reset();
+                    $('#quickCustCreditAllowed').prop('checked', true);
 
                     Swal.fire({
                         toast: true,
@@ -3429,10 +3672,7 @@ $(document).ready(function() {
 
     // --- RESET WALK-IN CUSTOMER BUTTON ---
     $('#btnSetWalkin').on('click', function() {
-        $('#customerSelect').val('Walk-in Customer').trigger('change');
-        if ($.fn.select2) {
-            $('#customerSelect').trigger('change.select2');
-        }
+        setSaleTypeMode('walkin');
     });
 
     // --- QUICK PRODUCT MODAL AJAX SUBMIT ---
@@ -3599,6 +3839,33 @@ $(document).ready(function() {
             return;
         }
 
+        // 1b. Customer / Walk-in validation
+        const isCustomerMode = $('#btnSaleTypeCustomer').hasClass('active');
+        const custVal = $('#customerSelect').val();
+        const formAction = $('#formAction').val() || 'sale';
+        const netTotal = parseFloat($('#inputTotalNet').val()) || 0;
+        const totalPaid = (parseFloat($('#inputCash').val()) || 0) + (parseFloat($('#inputCard').val()) || 0);
+
+        if (isCustomerMode && (!custVal || custVal === 'Walk-in Customer')) {
+            Swal.fire({
+                icon: 'warning',
+                title: 'Customer Required',
+                text: 'Please select a Credit Customer, click + to add a new customer, or switch Sale Type to Walk-in.'
+            });
+            return;
+        }
+
+        if (formAction === 'sale' && !isTrial && (!isCustomerMode || custVal === 'Walk-in Customer') && netTotal > 0 && (totalPaid + 0.01) < netTotal) {
+            Swal.fire({
+                icon: 'warning',
+                title: 'Payment Required',
+                text: 'Walk-in Customer requires full payment (Rs. ' + netTotal.toFixed(2) + '). Select a Credit Customer or click + to add one.',
+            }).then(function() {
+                $('#paymentMethodsContainer .pm-amount-input').first().focus().select();
+            });
+            return;
+        }
+
         // 2. CRITICAL: Disable all blank rows so that serialize() completely skips them!
         // Blank rows will NEVER be sent to the server or saved to the DB!
         const $blankRows = $('#saleGridBody tr.ss-grid-row').filter(function() {
@@ -3667,9 +3934,17 @@ $(document).ready(function() {
     });
 
     function resetSaleScreen() {
+        if (window.IS_EDIT_MODE) {
+            window.IS_EDIT_MODE = false;
+            $('#saleScreenForm').attr('action', "{{ route('sales.store') }}");
+            $('#saleScreenForm').find('input[name="_method"], #editSaleId').remove();
+            window.location.href = "{{ route('sale.screen') }}";
+            return;
+        }
         $('#saleGridBody').empty();
         $('#remarksInput').val('');
-        $('#customerSelect').val('Walk-in Customer').trigger('change');
+        $('#walkinNameInput').val('');
+        setSaleTypeMode('walkin');
         $('#saleDateInput').val("{{ date('Y-m-d') }}");
 
         let defaultOptionsHtml = '';

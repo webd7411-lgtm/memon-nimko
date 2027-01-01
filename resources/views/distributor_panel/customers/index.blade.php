@@ -19,13 +19,17 @@
             <p class="mb-0 text-white-50 small">Manage your shop accounts, customer ledgers, and credit limits</p>
         </div>
         <div class="d-flex align-items-center gap-2">
+            @can('Portal Customer Payments')
             <a href="{{ route('distributor.customer_payments.index') }}" class="btn btn-sm btn-outline-light rounded-pill px-3 py-2 shadow-sm fw-bold">
                 <i class="fas fa-hand-holding-usd me-1"></i> Customer Collections (Date-wise)
             </a>
+            @endcan
+            @can('Portal Customers Create')
             <button type="button" class="btn btn-sm btn-teal rounded-pill px-3 py-2 shadow-sm fw-bold"
                     data-bs-toggle="modal" data-bs-target="#addCustomerModal">
                 <i class="fas fa-plus me-1"></i> + Add New Retailer
             </button>
+            @endcan
         </div>
     </div>
 
@@ -173,15 +177,19 @@
                         </td>
                         <td class="text-end pe-4">
                             <div class="btn-group btn-group-sm">
+                                @can('Portal Sales Create')
                                 <a href="{{ route('distributor.sales.create', ['customer_id' => $cust->id]) }}" class="btn btn-outline-primary rounded-pill px-2.5 py-1" title="Sell to Shop">
                                     <i class="fas fa-cash-register me-1"></i> Sell
                                 </a>
+                                @endcan
                                 <a href="{{ route('distributor.customers.ledger', $cust->id) }}" class="btn btn-outline-secondary rounded-pill px-2.5 py-1 ms-1" title="View Shop Ledger">
                                     <i class="fas fa-file-invoice-dollar me-1"></i> Ledger
                                 </a>
+                                @can('Portal Customers Edit')
                                 <button type="button" class="btn btn-outline-dark rounded-pill px-2.5 py-1 ms-1" data-bs-toggle="modal" data-bs-target="#editCustomerModal{{ $cust->id }}" title="Edit Shop Details & Discount Limit">
                                     <i class="fas fa-edit"></i>
                                 </button>
+                                @endcan
                             </div>
                         </td>
                     </tr>
@@ -349,7 +357,7 @@
                                 <input type="text" name="shop_name" class="form-control form-control-sm" value="{{ $cust->shop_name }}" required>
                             </div>
 
-                            <div class="row g-2">
+                            <div class="row g-2 mb-3">
                                 <div class="col-6">
                                     <label class="form-label fw-semibold small text-dark mb-1">Owner / Proprietor</label>
                                     <input type="text" name="owner_name" class="form-control form-control-sm" value="{{ $cust->owner_name }}">
@@ -358,6 +366,17 @@
                                     <label class="form-label fw-semibold small text-dark mb-1">Mobile Number</label>
                                     <input type="text" name="phone" class="form-control form-control-sm" value="{{ $cust->phone }}">
                                 </div>
+                            </div>
+
+                            <div class="mb-2">
+                                <label class="form-label fw-semibold small text-dark mb-1">
+                                    <i class="fas fa-wallet text-teal me-1" style="color: #0f766e;"></i> Opening Balance (Rs)
+                                </label>
+                                <div class="input-group input-group-sm">
+                                    <span class="input-group-text">Rs.</span>
+                                    <input type="number" step="0.01" min="0" name="opening_balance" class="form-control fw-semibold" value="{{ number_format($cust->opening_balance ?? 0, 2, '.', '') }}">
+                                </div>
+                                <div class="form-text small" style="font-size: 0.72rem;">Current Balance: Rs. {{ number_format($cust->current_balance ?? 0, 2) }} — changing opening balance auto-updates the ledger &amp; receivable balance.</div>
                             </div>
                         </div>
 

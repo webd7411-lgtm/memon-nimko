@@ -14,9 +14,16 @@
 }
 .pe-desk { overflow-x: auto; }
 .pe-tbl { table-layout: fixed; width: 100% !important; margin: 0; border-collapse: separate; border-spacing: 0; font-size: .8rem; }
-.pe-tbl thead th { background: #f8fafc; font-size: .65rem; font-weight: 700; text-transform: uppercase; letter-spacing: .45px; color: var(--pe-muted); padding: .5rem .6rem; border-bottom: 2px solid var(--pe-border); white-space: normal; overflow-wrap: break-word; }
-.pe-tbl tbody td { padding: .4rem .5rem; border-bottom: 1px solid #f1f4f9; vertical-align: middle; }
-.pe-tbl .form-control { font-size: .78rem; padding: .3rem .45rem; }
+.pe-tbl thead th { position: sticky; top: 0; z-index: 5; background: #f8fafc; font-size: .68rem; font-weight: 800; text-transform: uppercase; letter-spacing: .45px; color: var(--pe-muted); padding: .5rem .45rem; border-bottom: 2px solid var(--pe-border); white-space: nowrap; }
+.pe-tbl tbody td { padding: .35rem .35rem; border-bottom: 1px solid #f1f4f9; vertical-align: middle; }
+.pe-tbl .form-control { font-size: .8rem; padding: .32rem .45rem; }
+.pe-top-search-wrap { position: relative; margin-bottom: .75rem; }
+.pe-top-search-input { width: 100%; height: 44px; padding: 8px 14px 8px 40px; border: 2px solid #7dd3fc; border-radius: 10px; font-size: 14px; font-weight: 700; background: #f0f9ff; outline: none; }
+.pe-top-search-input:focus { border-color: #0284c7; background: #ffffff; box-shadow: 0 0 0 3px rgba(2, 132, 199, .18); }
+.pe-top-search-icon { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: #0284c7; font-size: 17px; pointer-events: none; }
+#topSearchResults { position: absolute; left: 0; right: 0; top: 100%; z-index: 9999; max-height: 280px; overflow-y: auto; box-shadow: 0 10px 25px rgba(15, 23, 42, .18); border-radius: 8px; }
+#topSearchResults .top-search-item { cursor: pointer; font-weight: 600; font-size: 13px; }
+#topSearchResults .top-search-item.active, #topSearchResults .top-search-item:hover { background: #0f766e; color: #fff; }
 
 .pec-cards { display: none; }
 .pec-card { background: var(--pe-surface); border: 1.5px solid var(--pe-border); border-left: 4px solid var(--pe-accent); border-radius: 10px; box-shadow: var(--pe-shadow); padding: .7rem .8rem; margin-bottom: .65rem; }
@@ -56,6 +63,16 @@
                             <div class="col-lg-12 col-md-12 mb-30">
                                 <div class="card">
                                     <div class="card-body">
+
+                                        @if ($errors->any())
+                                            <div class="alert alert-danger">
+                                                <ul class="mb-0">
+                                                    @foreach ($errors->all() as $error)
+                                                        <li>{{ $error }}</li>
+                                                    @endforeach
+                                                </ul>
+                                            </div>
+                                        @endif
 
                                         <form action="{{ route('purchase.update', $purchase->id) }}" method="POST">
                                             @csrf
@@ -119,20 +136,27 @@
                                                 </div>
                                             </div>
 
+                                            <!-- Top Prominent Product Search Bar -->
+                                            <div class="pe-top-search-wrap mt-2">
+                                                <i class="bi bi-search pe-top-search-icon"></i>
+                                                <input type="text" id="topProductSearch" class="pe-top-search-input" placeholder="Search Product Name or Code to Add New Item..." autocomplete="off">
+                                                <ul id="topSearchResults" class="list-group mt-1"></ul>
+                                            </div>
+
                                             <!-- Items (Desktop table) -->
-                                            <div class="pe-desk" style="max-height: 320px; overflow-y: auto;">
-                                                <table class="table mt-3 table-bordered pe-tbl">
+                                            <div class="pe-desk" style="max-height: 460px; overflow-y: auto;">
+                                                <table class="table mt-2 table-bordered pe-tbl">
                                                     <thead>
                                                         <tr class="text-center">
-                                                            <th>Product</th>
-                                                            <th>Item Code</th>
-                                                            <th>Brand</th>
-                                                            <th>Unit</th>
-                                                            <th>Price</th>
-                                                            <th>Discount</th>
-                                                            <th>Qty</th>
-                                                            <th>Total</th>
-                                                            <th>Action</th>
+                                                            <th style="width: 28%;">Product</th>
+                                                            <th style="width: 10%;">Code</th>
+                                                            <th style="width: 10%;">Brand</th>
+                                                            <th style="width: 11%;">Unit</th>
+                                                            <th style="width: 11%;">Price</th>
+                                                            <th style="width: 9%;">Disc</th>
+                                                            <th style="width: 8%;">Qty</th>
+                                                            <th style="width: 9%;">Total</th>
+                                                            <th style="width: 4%;">✕</th>
                                                         </tr>
                                                     </thead>
                                                     <tbody id="purchaseItems">
@@ -273,7 +297,7 @@
             const qty = num($row.find('.quantity').val());
             const price = num($row.find('.price').val());
             const disc = num($row.find('.item_disc').val());
-            let total = (qty * price) - (qty * disc);
+            let total = (qty * price) - disc;
             if (total < 0) total = 0;
             $row.find('.row-total').val(total.toFixed(2));
         }
@@ -355,6 +379,125 @@
 
         // Edit form me bhi ek extra blank row ho, taake user naya product search kare
         appendBlankRow();
+
+        // ---------- Top Product Search Bar (0ms Instant Client-Side Search like Sale Screen) ----------
+        const PURCHASE_CATALOG = @json($productsCatalog ?? []);
+
+        function renderTopSearch(q) {
+            const $box = $('#topSearchResults');
+            const query = (q || '').trim().toLowerCase();
+            if (!query) {
+                $box.empty();
+                return;
+            }
+            const tokens = query.split(/\s+/).filter(Boolean);
+            const matches = PURCHASE_CATALOG.filter(function(p) {
+                const hay = (p.item_name + ' ' + p.item_code + ' ' + p.barcode + ' ' + p.brand).toLowerCase();
+                return tokens.every(t => hay.indexOf(t) !== -1);
+            }).slice(0, 30);
+
+            if (!matches.length) {
+                $box.html('<li class="list-group-item text-muted small">No matching product found</li>');
+                return;
+            }
+
+            let html = '';
+            matches.forEach(function(p, i) {
+                html += `
+                <li class="list-group-item top-search-item ${i === 0 ? 'active' : ''}"
+                    data-product-id="${p.id}"
+                    data-product-name="${$('<div>').text(p.item_name).html()}"
+                    data-product-uom="${$('<div>').text(p.brand).html()}"
+                    data-product-unit="${$('<div>').text(p.unit).html()}"
+                    data-product-code="${$('<div>').text(p.item_code).html()}"
+                    data-price="${p.price}">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span><strong>${$('<div>').text(p.item_name).html()}</strong> <small class="opacity-75">(${$('<div>').text(p.item_code || '-').html()}${p.brand ? ' • ' + $('<div>').text(p.brand).html() : ''})</small></span>
+                        <span class="badge bg-light text-dark border">Rs. ${p.price}</span>
+                    </div>
+                </li>`;
+            });
+            $box.html(html);
+        }
+
+        $('#topProductSearch').on('keydown', function(e) {
+            const $box = $('#topSearchResults');
+            const $items = $box.children('.top-search-item');
+
+            if (e.key === 'ArrowDown' && $items.length) {
+                e.preventDefault();
+                let idx = $items.index($items.filter('.active'));
+                idx = (idx + 1) % $items.length;
+                $items.removeClass('active').eq(idx).addClass('active');
+                return;
+            }
+            if (e.key === 'ArrowUp' && $items.length) {
+                e.preventDefault();
+                let idx = $items.index($items.filter('.active'));
+                idx = (idx <= 0 ? $items.length - 1 : idx - 1);
+                $items.removeClass('active').eq(idx).addClass('active');
+                return;
+            }
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                if ($items.length) {
+                    const $active = $items.filter('.active').first();
+                    ($active.length ? $active : $items.first()).trigger('click');
+                }
+                return;
+            }
+            if (e.key === 'Escape') {
+                $box.empty();
+            }
+        });
+
+        $('#topProductSearch').on('input focus', function() {
+            renderTopSearch($(this).val());
+        });
+
+        $(document).on('click', '.top-search-item', function() {
+            const $li = $(this);
+            let $targetRow = $('.pec-row:visible').filter(function() {
+                return !$(this).find('.product_id').val();
+            }).first();
+
+            if (!$targetRow.length) {
+                appendBlankRow();
+                $targetRow = $('.pec-row:visible').last();
+            }
+
+            const rid = $targetRow.data('rid');
+            const $bothRows = $('.pec-row[data-rid="' + rid + '"]');
+
+            $bothRows.find('.productSearch').val($li.data('product-name'));
+            $bothRows.find('.item_code input').val($li.data('product-code'));
+            $bothRows.find('.uom input').val($li.data('product-uom'));
+            $bothRows.find('.unit input').val($li.data('product-unit'));
+            $bothRows.find('.price').val($li.data('price'));
+            $bothRows.find('.product_id').val($li.data('product-id'));
+            $bothRows.find('.quantity').val(1);
+            $bothRows.find('.item_disc').val(0);
+
+            recalcRow($targetRow);
+            recalcSummary();
+
+            $('#topSearchResults').empty();
+            $('#topProductSearch').val('');
+
+            const hasBlank = $('.pec-row:visible').filter(function() {
+                return !$(this).find('.product_id').val();
+            }).length > 0;
+            if (!hasBlank) {
+                appendBlankRow();
+            }
+            $targetRow.find('.quantity').focus().select();
+        });
+
+        $(document).on('click', function(e) {
+            if (!$(e.target).closest('.pe-top-search-wrap').length) {
+                $('#topSearchResults').empty();
+            }
+        });
 
         // ---------- Product Search (AJAX) ----------
         $(document).on('keydown', '.productSearch', function(e) {

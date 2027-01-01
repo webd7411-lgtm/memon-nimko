@@ -34,7 +34,7 @@ class DistributorAdminController extends Controller
      */
     public function index(Request $request)
     {
-        $query = Distributor::with('user')->withCount(['customers', 'stocks', 'orders']);
+        $query = Distributor::with('user')->withCount(['customers', 'stocks', 'orders', 'assignedProducts']);
 
         if ($request->search) {
             $search = $request->search;
@@ -171,6 +171,10 @@ class DistributorAdminController extends Controller
     public function update(Request $request, $id)
     {
         $distributor = Distributor::with('user')->findOrFail($id);
+        $email = trim((string) $request->input('email', ''));
+        $request->merge(['email' => $email !== '' ? $email : null]);
+        $linkedUser = $distributor->user;
+        $ignoreUserId = $linkedUser ? $linkedUser->id : 'NULL';
 
         $request->validate([
             'name'            => 'required|string|max:255',
@@ -179,6 +183,7 @@ class DistributorAdminController extends Controller
             'area'            => 'nullable|string|max:100',
             'address'         => 'nullable|string',
             'status'          => 'required|in:active,inactive',
+            'email'           => 'nullable|email|max:255|unique:users,email,' . $ignoreUserId . ',id',
             'password'        => 'nullable|string|min:6',
             'opening_balance' => 'nullable|numeric|min:0',
         ]);
@@ -235,16 +240,60 @@ class DistributorAdminController extends Controller
                 }
             }
 
-            if ($distributor->user) {
-                $distributor->user->update([
+            if ($linkedUser) {
+                $userData = [
                     'name' => $request->name,
+                ];
+
+                if ($request->filled('email')) {
+                    $userData['email'] = $request->email;
+                }
+
+                if ($request->filled('password')) {
+                    $userData['password'] = Hash::make($request->password);
+                }
+
+                $linkedUser->update($userData);
+            } elseif ($email !== '') {
+                if (!$request->filled('password')) {
+                    DB::rollBack();
+                    return back()->withInput()->with('error', 'Please enter a password (min 6 characters) to create a login account for this distributor.');
+                }
+
+                $user = User::create([
+                    'name'     => $request->name,
+                    'email'    => $email,
+                    'password' => Hash::make($request->password),
+                    'usertype' => 'distributor',
                 ]);
 
-                if (!empty($request->password)) {
-                    $distributor->user->update([
-                        'password' => Hash::make($request->password),
-                    ]);
+                try {
+                    if (class_exists(\Spatie\Permission\Models\Role::class)) {
+                        $role = \Spatie\Permission\Models\Role::firstOrCreate([
+                            'name'       => 'Distributor',
+                            'guard_name' => 'web',
+                        ]);
+
+                        if (class_exists(\Spatie\Permission\Models\Permission::class)) {
+                            $portalPerm = \Spatie\Permission\Models\Permission::firstOrCreate([
+                                'name'       => 'Distributor Portal',
+                                'guard_name' => 'web',
+                            ]);
+                            if (!$role->hasPermissionTo($portalPerm)) {
+                                $role->givePermissionTo($portalPerm);
+                            }
+                        }
+
+                        if (method_exists($user, 'assignRole')) {
+                            $user->assignRole($role);
+                        }
+                    }
+                } catch (\Throwable $roleEx) {
+                    \Illuminate\Support\Facades\Log::warning('Distributor role auto-assignment notice: ' . $roleEx->getMessage());
                 }
+
+                $distributor->user_id = $user->id;
+                $distributor->save();
             }
 
             DB::commit();
@@ -287,7 +336,7 @@ class DistributorAdminController extends Controller
     {
         $distributors = Distributor::where('status', 'active')->get();
         $warehouses = Warehouse::all();
-        $products = Product::with(['unit', 'variants'])->orderBy('item_name')->get();
+        $products = Product::whereNull('distributor_id')->with(['unit', 'variants'])->orderBy('item_name')->get();
 
         return view('admin_panel.distributors.direct_sale', compact('distributors', 'warehouses', 'products'));
     }
@@ -674,7 +723,7 @@ class DistributorAdminController extends Controller
         }
 
         $distributors = Distributor::orderBy('name')->get();
-        $products = Product::with(['unit', 'variants'])->orderBy('item_name')->get();
+        $products = Product::whereNull('distributor_id')->with(['unit', 'variants'])->orderBy('item_name')->get();
 
         return view('admin_panel.distributors.order_edit', compact('order', 'distributors', 'products'));
     }
@@ -789,7 +838,7 @@ class DistributorAdminController extends Controller
 
         $stocks = $query->latest('updated_at')->paginate(20);
         $distributors = Distributor::where('status', 'active')->get();
-        $products = Product::select('id', 'item_name')->orderBy('item_name')->get();
+        $products = Product::whereNull('distributor_id')->select('id', 'item_name')->orderBy('item_name')->get();
 
         return view('admin_panel.distributors.stocks', compact(
             'stocks',
@@ -808,7 +857,7 @@ class DistributorAdminController extends Controller
     public function createOpeningStock()
     {
         $distributors = Distributor::where('status', 'active')->orderBy('name')->get();
-        $products = Product::with(['unit', 'variants'])->orderBy('item_name')->get();
+        $products = Product::whereNull('distributor_id')->with(['unit', 'variants'])->orderBy('item_name')->get();
 
         return view('admin_panel.distributors.opening_stock', compact('distributors', 'products'));
     }
@@ -1917,7 +1966,7 @@ class DistributorAdminController extends Controller
         $distributors = Distributor::where('status', 'active')->orderBy('name')->get();
         $expenseHeads = AccountHead::where('status', 1)->orderBy('name')->get();
         $expenseAccounts = Account::where('status', 1)->orderBy('title')->get();
-        $products = Product::select('id', 'item_name', 'price', 'wholesale_price')->orderBy('item_name')->get();
+        $products = Product::whereNull('distributor_id')->select('id', 'item_name', 'price', 'wholesale_price')->orderBy('item_name')->get();
 
         $query = DistributorClaim::with(['distributor', 'sales.customer', 'items.product', 'expenseHead', 'expenseAccount', 'approver', 'submitter'])
             ->latest('id');
@@ -2302,4 +2351,346 @@ class DistributorAdminController extends Controller
         return back()->with('success', "Customer Tier '{$tier->name}' policy updated successfully!");
     }
 
+    /**
+     * Show assigned products page for a distributor.
+     */
+    public function assignedProducts($id)
+    {
+        $distributor = Distributor::findOrFail($id);
+        $products = Product::whereNull('distributor_id')->with(['category_relation', 'brand', 'unit'])
+            ->orderBy('item_name')
+            ->get();
+        $assignedIds = $distributor->assignedProducts()->pluck('products.id')->toArray();
+
+        return view('admin_panel.distributors.products', compact('distributor', 'products', 'assignedIds'));
+    }
+
+    /**
+     * Sync assigned products for a distributor.
+     */
+    public function syncAssignedProducts(Request $request, $id)
+    {
+        $distributor = Distributor::findOrFail($id);
+
+        $request->validate([
+            'product_ids'   => 'nullable|array',
+            'product_ids.*' => 'exists:products,id',
+        ]);
+
+        $ids = $request->input('product_ids', []);
+        $distributor->assignedProducts()->sync($ids);
+
+        return redirect()->route('admin.distributors.products', $distributor->id)
+            ->with('success', count($ids) . " product(s) assigned to '{$distributor->name}' successfully.");
+    }
+
+    /**
+     * Grouped Distributor Portal page & action-level permissions managed by Company Admin.
+     */
+    protected function portalPermissionModules(): array
+    {
+        return [
+            'Dashboard' => [
+                'Portal Dashboard' => 'View',
+            ],
+            'Stock' => [
+                'Portal Stock'         => 'View',
+                'Portal Stock Opening' => 'Opening Stock',
+            ],
+            'Products' => [
+                'Portal Products'        => 'View',
+                'Portal Products Create' => 'Create',
+                'Portal Products Edit'   => 'Edit',
+                'Portal Products Delete' => 'Delete',
+            ],
+            'Demand Orders' => [
+                'Portal Demand Orders' => 'View',
+                'Portal Orders Create' => 'Create',
+                'Portal Orders Edit'   => 'Edit',
+                'Portal Orders Delete' => 'Delete',
+            ],
+            'Retail Customers' => [
+                'Portal Customers'        => 'View',
+                'Portal Customers Create' => 'Create',
+                'Portal Customers Edit'   => 'Edit',
+            ],
+            'Customer Payments' => [
+                'Portal Customer Payments'        => 'View',
+                'Portal Customer Payments Create' => 'Create',
+                'Portal Customer Payments Delete' => 'Delete',
+            ],
+            'Secondary Sales' => [
+                'Portal Secondary Sales' => 'View',
+                'Portal Sales Create'    => 'Create',
+                'Portal Sales Print'     => 'Print',
+            ],
+            'Sales Returns' => [
+                'Portal Sales Returns' => 'View',
+                'Portal Returns Create' => 'Create',
+                'Portal Returns Print'  => 'Print',
+            ],
+            'Accounts (COA)' => [
+                'Portal Accounts'        => 'View',
+                'Portal Accounts Create' => 'Create',
+                'Portal Accounts Delete' => 'Delete',
+            ],
+            'Company Ledger' => [
+                'Portal Company Ledger' => 'View',
+            ],
+            'Payments to Company' => [
+                'Portal Payments to Company' => 'View',
+                'Portal Payments Create'     => 'Create',
+                'Portal Payments Edit'       => 'Edit',
+                'Portal Payments Delete'     => 'Delete',
+            ],
+            'Claims' => [
+                'Portal Claims'        => 'View',
+                'Portal Claims Create' => 'Create',
+            ],
+            'Shop Bookings' => [
+                'Portal Shop Bookings'         => 'View',
+                'Portal Shop Bookings Edit'    => 'Edit',
+                'Portal Shop Bookings Deliver' => 'Deliver',
+                'Portal Shop Bookings Cancel'  => 'Cancel',
+            ],
+            'Booker Interface' => [
+                'Portal Booker Interface' => 'View',
+                'Portal Booker Create'    => 'Create',
+                'Portal Booker Edit'      => 'Edit',
+            ],
+            'Vendors' => [
+                'Portal Vendors'         => 'View',
+                'Portal Vendors Create'  => 'Create',
+                'Portal Vendors Edit'    => 'Edit',
+                'Portal Vendors Payment' => 'Payment',
+            ],
+            'Purchases' => [
+                'Portal Purchases'        => 'View',
+                'Portal Purchases Create' => 'Create',
+                'Portal Purchases Edit'   => 'Edit',
+                'Portal Purchases Delete' => 'Delete',
+            ],
+            'Employees' => [
+                'Portal Employees'        => 'View',
+                'Portal Employees Create' => 'Create',
+                'Portal Employees Edit'   => 'Edit',
+                'Portal Employees Delete' => 'Delete',
+                'Portal Employees Salary' => 'Salary',
+            ],
+            'Expenses' => [
+                'Portal Expenses'        => 'View',
+                'Portal Expenses Create' => 'Create',
+                'Portal Expenses Edit'   => 'Edit',
+                'Portal Expenses Delete' => 'Delete',
+            ],
+        ];
+    }
+
+    /**
+     * Flat list of all Distributor Portal permission names.
+     */
+    protected function portalPermissionNames(): array
+    {
+        $names = [];
+        foreach ($this->portalPermissionModules() as $perms) {
+            foreach (array_keys($perms) as $name) {
+                $names[] = $name;
+            }
+        }
+        return $names;
+    }
+
+    /**
+     * Company-only management page for Distributor Staff Users & Order Bookers.
+     */
+    public function staffUsers(Request $request)
+    {
+        $distributors = Distributor::where('status', 'active')->orderBy('name')->get();
+        $portalPermissionModules = $this->portalPermissionModules();
+        $portalPermissions = $this->portalPermissionNames();
+        $roles = \Spatie\Permission\Models\Role::where('guard_name', 'web')->orderBy('name')->get();
+
+        $query = User::with(['assignedDistributor', 'roles', 'permissions'])
+            ->whereIn('usertype', ['distributor_staff', 'order_booker', 'inactive_booker', 'inactive_staff']);
+
+        if ($request->filled('distributor_id')) {
+            $query->where('distributor_id', $request->distributor_id);
+        }
+
+        if ($request->filled('usertype')) {
+            $query->where('usertype', $request->usertype);
+        }
+
+        if ($request->filled('search')) {
+            $s = $request->search;
+            $query->where(function ($q) use ($s) {
+                $q->where('name', 'like', "%{$s}%")
+                  ->orWhere('email', 'like', "%{$s}%");
+            });
+        }
+
+        $staffUsers = $query->latest()->paginate(20)->withQueryString();
+
+        $stats = [
+            'total_staff'   => User::where('usertype', 'distributor_staff')->count(),
+            'total_bookers' => User::where('usertype', 'order_booker')->count(),
+            'inactive'      => User::whereIn('usertype', ['inactive_booker', 'inactive_staff'])->count(),
+        ];
+
+        return view('admin_panel.distributors.staff_users', compact(
+            'staffUsers',
+            'distributors',
+            'portalPermissionModules',
+            'portalPermissions',
+            'roles',
+            'stats'
+        ));
+    }
+
+    /**
+     * Create a new Distributor Staff User or Order Booker (Company-only).
+     */
+    public function storeStaffUser(Request $request)
+    {
+        $request->validate([
+            'distributor_id' => 'required|exists:distributors,id',
+            'name'           => 'required|string|max:255',
+            'email'          => 'required|email|unique:users,email',
+            'password'       => 'required|string|min:6',
+            'usertype'       => 'required|in:distributor_staff,order_booker',
+            'permissions'    => 'nullable|array',
+            'permissions.*'  => 'string',
+            'roles'          => 'nullable|array',
+            'roles.*'        => 'string',
+        ]);
+
+        $distributor = Distributor::findOrFail($request->distributor_id);
+
+        $user = User::create([
+            'name'           => $request->name,
+            'email'          => $request->email,
+            'password'       => Hash::make($request->password),
+            'usertype'       => $request->usertype,
+            'distributor_id' => $distributor->id,
+            'branch_id'      => $distributor->user ? $distributor->user->branch_id : null,
+        ]);
+
+        $allowedPortalPerms = $this->portalPermissionNames();
+
+        if ($request->usertype === 'order_booker') {
+            $user->syncRoles([]);
+            $user->syncPermissions(['Distributor Portal', 'Portal Booker Interface', 'Portal Booker Create', 'Portal Booker Edit']);
+        } else {
+            $selectedRoles = $request->input('roles', []);
+            if (!empty($selectedRoles)) {
+                $user->syncRoles($selectedRoles);
+            } else {
+                $user->syncRoles([]);
+            }
+
+            $selectedPerms = array_values(array_intersect(
+                $request->input('permissions', []),
+                $allowedPortalPerms
+            ));
+
+            if (!in_array('Distributor Portal', $selectedPerms, true)) {
+                $selectedPerms[] = 'Distributor Portal';
+            }
+
+            $user->syncPermissions($selectedPerms);
+        }
+
+        app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
+
+        $label = $request->usertype === 'order_booker' ? 'Order Booker' : 'Distributor Staff User';
+        return redirect()->route('admin.distributors.staff_users')
+            ->with('success', "{$label} '{$user->name}' created for '{$distributor->name}'.");
+    }
+
+    /**
+     * Update an existing Distributor Staff User or Order Booker (Company-only).
+     */
+    public function updateStaffUser(Request $request, $id)
+    {
+        $user = User::whereIn('usertype', ['distributor_staff', 'order_booker', 'inactive_booker', 'inactive_staff'])
+            ->findOrFail($id);
+
+        $request->validate([
+            'distributor_id' => 'required|exists:distributors,id',
+            'name'           => 'required|string|max:255',
+            'email'          => 'required|email|unique:users,email,' . $user->id,
+            'password'       => 'nullable|string|min:6',
+            'usertype'       => 'required|in:distributor_staff,order_booker,inactive_staff,inactive_booker',
+            'permissions'    => 'nullable|array',
+            'permissions.*'  => 'string',
+            'roles'          => 'nullable|array',
+            'roles.*'        => 'string',
+        ]);
+
+        $distributor = Distributor::findOrFail($request->distributor_id);
+
+        $user->name = $request->name;
+        $user->email = $request->email;
+        $user->distributor_id = $distributor->id;
+        $user->usertype = $request->usertype;
+        if ($request->filled('password')) {
+            $user->password = Hash::make($request->password);
+        }
+        $user->save();
+
+        $allowedPortalPerms = $this->portalPermissionNames();
+
+        if ($request->usertype === 'order_booker') {
+            $user->syncRoles([]);
+            $user->syncPermissions(['Distributor Portal', 'Portal Booker Interface', 'Portal Booker Create', 'Portal Booker Edit']);
+        } elseif (in_array($request->usertype, ['inactive_staff', 'inactive_booker'], true)) {
+            $user->syncRoles([]);
+            $user->syncPermissions([]);
+        } else {
+            $selectedRoles = $request->input('roles', []);
+            $user->syncRoles(!empty($selectedRoles) ? $selectedRoles : []);
+
+            $selectedPerms = array_values(array_intersect(
+                $request->input('permissions', []),
+                $allowedPortalPerms
+            ));
+            if (!in_array('Distributor Portal', $selectedPerms, true)) {
+                $selectedPerms[] = 'Distributor Portal';
+            }
+            $user->syncPermissions($selectedPerms);
+        }
+
+        app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
+
+        return redirect()->route('admin.distributors.staff_users')
+            ->with('success', "User '{$user->name}' updated successfully.");
+    }
+
+    /**
+     * Delete or deactivate a Distributor Staff User or Order Booker (Company-only).
+     */
+    public function destroyStaffUser($id)
+    {
+        $user = User::whereIn('usertype', ['distributor_staff', 'order_booker', 'inactive_booker', 'inactive_staff'])
+            ->findOrFail($id);
+
+        $hasBookings = \App\Models\DistributorShopBooking::where('booker_user_id', $user->id)->exists();
+        if ($hasBookings && $user->usertype === 'order_booker') {
+            $user->usertype = 'inactive_booker';
+            $user->syncRoles([]);
+            $user->syncPermissions([]);
+            $user->save();
+
+            app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
+            return redirect()->route('admin.distributors.staff_users')
+                ->with('success', "Order Booker '{$user->name}' marked inactive (booking history preserved).");
+        }
+
+        $name = $user->name;
+        $user->delete();
+
+        app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
+        return redirect()->route('admin.distributors.staff_users')
+            ->with('success', "User '{$name}' deleted successfully.");
+    }
 }

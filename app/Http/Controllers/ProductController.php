@@ -12,6 +12,8 @@ use App\Models\Unit;
 use App\Models\ProductRawMaterialBom;
 use App\Models\RawMaterial;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Validator;
 // use App\Models\Size;
 use Carbon\Carbon;
 use Milon\Barcode\DNS1D;
@@ -25,7 +27,7 @@ class ProductController extends Controller
     {
         $q = $request->get('q');
 
-        $products = Product::with('brand')->where(function ($query) use ($q) {
+        $products = Product::with('brand')->whereNull('distributor_id')->where(function ($query) use ($q) {
             $query->where('item_name', 'like', "%{$q}%")
                 ->orWhere('item_code', 'like', "%{$q}%")
                 ->orWhere('barcode_path', 'like', "%{$q}%");
@@ -54,7 +56,7 @@ class ProductController extends Controller
     {
         $search = $request->search;
 
-        $products = Product::with([
+        $products = Product::whereNull('distributor_id')->with([
             'category_relation',
             'sub_category_relation',
             'unit',
@@ -232,24 +234,50 @@ class ProductController extends Controller
         $userId = Auth::id();
 
         // basic validation
-        $request->validate([
-            'product_name'    => 'required|string|max:255',
-            'category_id'     => 'nullable|integer',
-            'barcode_path'    => 'nullable|unique:products,barcode_path',
-            'sub_category_id' => 'nullable|integer',
-            'unit_type'       => 'required|string|in:kg,piece,pound',
-            'image'           => 'nullable|image|mimes:jpeg,png,jpg,webp|max:2048',
-            'variant_image.*' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:2048',
+        $validator = Validator::make($request->all(), [
+            'product_name'      => 'required|string|max:255',
+            'category_id'       => 'nullable|integer',
+            'barcode_path'      => 'nullable|unique:products,barcode_path',
+            'sub_category_id'   => 'nullable|integer',
+            'unit_type'         => 'required|string|in:kg,piece,pound',
+            'image'             => 'nullable|image|mimes:jpeg,png,jpg,webp|max:2048',
+            'variant_image.*'   => 'nullable|image|mimes:jpeg,png,jpg,webp|max:2048',
+            'variant_barcode.*' => 'nullable|string|max:100',
         ]);
 
-        // Generate next item code
+        $validator->after(function ($validator) use ($request) {
+            $barcodes = $request->input('variant_barcode', []);
+            if (!is_array($barcodes)) {
+                return;
+            }
+            $seen = [];
+            foreach ($barcodes as $idx => $rawBarcode) {
+                $code = trim((string) $rawBarcode);
+                if ($code === '') {
+                    continue;
+                }
+                if (isset($seen[$code])) {
+                    $validator->errors()->add("variant_barcode.$idx", "Duplicate barcode '{$code}' entered in multiple variants.");
+                    continue;
+                }
+                $seen[$code] = true;
+                if ($this->codeExists($code)) {
+                    $validator->errors()->add("variant_barcode.$idx", "Barcode '{$code}' already exists in another product or variant.");
+                }
+            }
+        });
 
-        // Generate next item code (format: ITEM-1, ITEM-2, ...)
-        $maxNum = Product::where('item_code', 'LIKE', 'ITEM-%')
-            ->selectRaw("MAX(CAST(SUBSTRING(item_code, 6) AS UNSIGNED)) as max_num")
-            ->value('max_num');
-        $nextNum = $maxNum !== null ? ((int)$maxNum + 1) : (Product::max('id') ? Product::max('id') + 1 : 1);
-        $nextCode = 'ITEM-' . $nextNum;
+        $validator->validate();
+
+        // Prevent duplicate form submissions (double-click / resubmit)
+        $submissionToken = trim((string) $request->input('submission_token', ''));
+        $submissionCacheKey = null;
+        if ($submissionToken !== '') {
+            $submissionCacheKey = 'product_submit_' . hash('sha256', $userId . '|' . $submissionToken);
+            if (!Cache::add($submissionCacheKey, true, 300)) {
+                return redirect('Product')->with('success', 'Product already saved (duplicate submission ignored).');
+            }
+        }
 
         // Image upload
         $imagePath = null;
@@ -272,6 +300,15 @@ class ProductController extends Controller
 
         try {
             DB::beginTransaction();
+
+            // Generate next item code inside transaction (format: ITEM-1, ITEM-2, ...)
+            $maxNum = Product::withTrashed()
+                ->where('item_code', 'LIKE', 'ITEM-%')
+                ->selectRaw("MAX(CAST(SUBSTRING(item_code, 6) AS UNSIGNED)) as max_num")
+                ->lockForUpdate()
+                ->value('max_num');
+            $nextNum = $maxNum !== null ? ((int)$maxNum + 1) : (Product::withTrashed()->max('id') ? Product::withTrashed()->max('id') + 1 : 1);
+            $nextCode = 'ITEM-' . $nextNum;
 
             $product = Product::create([
                 'creater_id'      => $userId,
@@ -479,6 +516,9 @@ class ProductController extends Controller
             return redirect('Product')->with('success', 'Product created successfully with variants and recipe BOM!');
         } catch (\Exception $e) {
             DB::rollBack();
+            if (!empty($submissionCacheKey)) {
+                Cache::forget($submissionCacheKey);
+            }
             return back()->withInput()->with('error', 'Error creating product: ' . $e->getMessage());
         }
     }
@@ -634,10 +674,96 @@ class ProductController extends Controller
                     if ($vId) {
                         // Update existing
                         $variant = ProductVariant::findOrFail($vId);
+                        if ($request->input('unit_type') != 'kg') {
+                            $variantData['stock_qty'] = $vStock;
+                        }
                         $variant->update($variantData);
                         $updatedVariantMap[$index] = $variant->id;
                         $updatedVariantMap[$vId] = $variant->id;
-                        // Stock is preserved for existing variants
+
+                        // Sync active branch stock for existing non-KG variants
+                        if ($request->input('unit_type') != 'kg' && array_key_exists($index, $variantStocks)) {
+                            $stockRec = DB::table('stocks')
+                                ->where('product_id', $product->id)
+                                ->where('variant_id', $variant->id)
+                                ->where('branch_id', active_branch_id())
+                                ->where(function($q) {
+                                    $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0);
+                                })
+                                ->first();
+
+                            $baseStockRec = DB::table('stocks')
+                                ->where('product_id', $product->id)
+                                ->whereNull('variant_id')
+                                ->where('branch_id', active_branch_id())
+                                ->where(function($q) {
+                                    $q->whereNull('warehouse_id')->orWhere('warehouse_id', 0);
+                                })
+                                ->first();
+
+                            $prevVarQty = $stockRec ? (float)$stockRec->qty : 0;
+                            $prevBaseQty = $baseStockRec ? (float)$baseStockRec->qty : 0;
+                            $oldStock = $prevVarQty + ($isDefault ? $prevBaseQty : 0);
+
+                            // Clear unassigned base stock on default variant to avoid duplication
+                            if ($isDefault && $baseStockRec && (float)$baseStockRec->qty != 0) {
+                                DB::table('stocks')
+                                    ->where('id', $baseStockRec->id)
+                                    ->update(['qty' => 0, 'updated_at' => now()]);
+                            }
+
+                            if ($stockRec) {
+                                DB::table('stocks')
+                                    ->where('id', $stockRec->id)
+                                    ->update(['qty' => $vStock, 'updated_at' => now()]);
+                            } else {
+                                DB::table('stocks')->insert([
+                                    'branch_id'    => active_branch_id(),
+                                    'warehouse_id' => null,
+                                    'product_id'   => $product->id,
+                                    'variant_id'   => $variant->id,
+                                    'qty'          => $vStock,
+                                    'created_at'   => now(),
+                                    'updated_at'   => now(),
+                                ]);
+                            }
+
+                            // Auto-log stock adjustment when stock value changes
+                            $diff = $vStock - $oldStock;
+                            if ($diff != 0) {
+                                $adjType = $diff > 0 ? 'increase' : 'decrease';
+                                $adjQty = abs($diff);
+
+                                $refNo = 'ADJ-' . date('Ymd') . '-' . str_pad(
+                                    (\App\Models\StockAdjustment::whereDate('created_at', today())->count() + 1), 3, '0', STR_PAD_LEFT
+                                ) . '-' . strtoupper(\Illuminate\Support\Str::random(3));
+
+                                $adjId = DB::table('stock_adjustments')->insertGetId([
+                                    'ref_no'          => $refNo,
+                                    'adjustment_date' => now()->toDateString(),
+                                    'type'            => $adjType,
+                                    'reason'          => 'Product Edit Stock Adjustment',
+                                    'notes'           => 'Updated from Product Edit (Old: ' . $oldStock . ', New: ' . $vStock . ')',
+                                    'created_by'      => Auth::id(),
+                                    'branch_id'       => active_branch_id(),
+                                    'warehouse_id'    => null,
+                                    'created_at'      => now(),
+                                    'updated_at'      => now(),
+                                ]);
+
+                                DB::table('stock_adjustment_items')->insert([
+                                    'adjustment_id' => $adjId,
+                                    'product_id'    => $product->id,
+                                    'variant_id'    => $variant->id,
+                                    'unit'          => $product->unit->name ?? 'Pc',
+                                    'qty'           => $adjQty,
+                                    'qty_stock'     => $adjQty,
+                                    'notes'         => 'Product edit adjustment',
+                                    'created_at'    => now(),
+                                    'updated_at'    => now(),
+                                ]);
+                            }
+                        }
                     } else {
                         // Create new
                         $variantData['stock_qty'] = $vStock;
@@ -880,7 +1006,7 @@ class ProductController extends Controller
 
     public function getAllProductsForSearch()
     {
-        $products = Product::with(['brand', 'variants', 'unit'])
+        $products = Product::whereNull('distributor_id')->with(['brand', 'variants', 'unit'])
             ->select('id', 'item_name', 'item_code', 'barcode_path', 'price', 'unit_id', 'unit_type', 'brand_id', 'note')
             ->get();
 
@@ -961,7 +1087,7 @@ class ProductController extends Controller
         if (empty($ids)) {
             return redirect()->route('product')->with('error', 'No products selected');
         }
-        $products = Product::with([
+        $products = Product::whereNull('distributor_id')->with([
             'category_relation', 'sub_category_relation', 'unit', 'brand', 'variants'
         ])->whereIn('id', $ids)->orderByRaw("CASE WHEN item_code LIKE 'ITEM-%' THEN CAST(SUBSTRING(item_code, 6) AS UNSIGNED) ELSE id END ASC")->get();
 
