@@ -56,7 +56,10 @@ class LeftoverController extends Controller
 
         $summary = [
             'available_entries' => (clone $summaryBase)->where('status', ProductionLeftover::STATUS_AVAILABLE)->count(),
-            'available_qty'     => (float) (clone $summaryBase)->where('status', ProductionLeftover::STATUS_AVAILABLE)->sum('qty'),
+            'available_qty'     => (float) (clone $summaryBase)
+                ->where('status', ProductionLeftover::STATUS_AVAILABLE)
+                ->selectRaw('COALESCE(SUM(GREATEST(qty - COALESCE(used_qty, 0), 0)), 0) as rem')
+                ->value('rem'),
             'reused_entries'    => (clone $summaryBase)->where('status', ProductionLeftover::STATUS_REUSED)->count(),
             'disposed_entries'  => (clone $summaryBase)->where('status', ProductionLeftover::STATUS_DISPOSED)->count(),
         ];
@@ -138,6 +141,11 @@ class LeftoverController extends Controller
         }
 
         $leftover->status = $validated['status'];
+        if ($validated['status'] === ProductionLeftover::STATUS_REUSED) {
+            $leftover->used_qty = (float) $leftover->qty;
+        } elseif ($validated['status'] === ProductionLeftover::STATUS_AVAILABLE && (float) ($leftover->used_qty ?? 0) >= (float) $leftover->qty) {
+            $leftover->used_qty = 0;
+        }
         if (!empty($validated['notes'])) {
             $leftover->notes = trim(($leftover->notes ? $leftover->notes . "\n" : '') . $validated['notes']);
         }

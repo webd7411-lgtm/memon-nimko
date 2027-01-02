@@ -11,6 +11,7 @@ class ProductionLeftover extends Model
     protected $casts = [
         'leftover_date' => 'date',
         'qty'           => 'float',
+        'used_qty'      => 'float',
         'qty_stock'     => 'float',
     ];
 
@@ -80,6 +81,16 @@ class ProductionLeftover extends Model
     public function creator()
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function usages()
+    {
+        return $this->hasMany(ProductionLeftoverUsage::class, 'production_leftover_id');
+    }
+
+    public function remainingQty(): float
+    {
+        return max(0.0, round((float) $this->qty - (float) ($this->used_qty ?? 0), 3));
     }
 
     public function statusLabel(): string

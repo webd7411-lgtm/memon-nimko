@@ -380,10 +380,10 @@
         <table class="pc-table" id="recipesTable">
           <thead>
             <tr>
-              <th class="text-start" style="width:55%;">
+              <th class="text-start" style="width:30%;">
                 <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
                   <span>Recipe Name</span>
-                  <button type="button" class="btn btn-sm btn-warning fw-bold py-1 px-2" style="font-size:0.75rem;" data-bs-toggle="modal" data-bs-target="#leftoverBatchesModal">
+                  <button type="button" class="btn btn-sm btn-warning fw-bold py-1 px-2" style="font-size:0.74rem;" data-bs-toggle="modal" data-bs-target="#leftoverBatchesModal">
                     <i class="bi bi-archive me-1"></i> Leftover Batches
                     (<span id="leftoverBtnTotal">{{ rtrim(rtrim(number_format($availableLeftoverKg ?? 0, 3), '0'), '.') ?: '0' }}</span> KG)
                   </button>
@@ -391,14 +391,17 @@
                 <div id="selectedLeftoverSummary" class="small text-warning-emphasis fw-semibold mt-1" style="display:none;"></div>
                 <div id="selectedLeftoverInputs"></div>
               </th>
-              <th style="width:20%;">Batches</th>
-              <th style="width:18%;">Total Weight (KG)</th>
+              <th style="width:11%;">Batches</th>
+              <th class="text-start" style="width:24%;">Leftover (Brand / Batch)</th>
+              <th style="width:13%;">Use Leftover (KG)</th>
+              <th style="width:15%;">Total Weight (KG)</th>
               <th style="width:7%;">Action</th>
             </tr>
           </thead>
           <tbody id="recipesBody">
             <tr class="recipe-entry-row">
               <td>
+                <span class="mobile-lbl">Recipe Name</span>
                 <select name="recipe_id[]" class="pc-select recipe-row-select">
                   <option value="">-- Select Recipe --</option>
                   @foreach($recipes ?? [] as $rcp)
@@ -409,7 +412,36 @@
                 </select>
               </td>
               <td>
+                <span class="mobile-lbl">Batches</span>
                 <input type="number" name="batch_count[]" step="any" min="0.001" value="1" class="pc-input fw-bold text-center recipe-batch-input" placeholder="1">
+              </td>
+              <td>
+                <span class="mobile-lbl">Leftover (Brand / Batch)</span>
+                <select name="row_leftover_id[]" class="pc-select recipe-leftover-select">
+                  <option value="">-- No Leftover --</option>
+                  @foreach($availableLeftovers ?? [] as $lo)
+                    @php
+                      $remKg = $lo->remainingQty();
+                      $remFmt = rtrim(rtrim(number_format($remKg, 3), '0'), '.');
+                      $pName = $lo->product?->item_name ?? 'Leftover';
+                      $vName = $lo->variant ? ' (' . ($lo->variant->size_label ?: $lo->variant->variant_name) . ')' : '';
+                      $unitStr = $lo->unit ?: 'KG';
+                      $deptStr = $lo->department ? ' | ' . $lo->department->name : '';
+                    @endphp
+                    <option value="{{ $lo->id }}"
+                            data-max="{{ $remKg }}"
+                            data-unit="{{ $unitStr }}"
+                            data-no="{{ $lo->leftover_no }}">
+                      {{ $pName }}{{ $vName }} — {{ $lo->leftover_no }} ({{ $remFmt }} {{ $unitStr }}){{ $deptStr }}
+                    </option>
+                  @endforeach
+                </select>
+                <div class="small text-muted mt-1 row-leftover-rem" style="font-size:0.72rem;"></div>
+              </td>
+              <td>
+                <span class="mobile-lbl">Use Leftover (KG)</span>
+                <input type="number" step="any" min="0" name="row_leftover_qty[]" class="pc-input fw-bold text-center recipe-leftover-qty" placeholder="0" disabled>
+                <div class="text-danger fw-semibold mt-1 row-leftover-error d-none" style="font-size:0.72rem;"></div>
               </td>
               <td class="text-center fw-bold text-success recipe-row-weight">0 KG</td>
               <td class="text-center">
@@ -663,12 +695,13 @@
               </thead>
               <tbody>
                 @foreach($availableLeftovers as $lo)
+                  @php $loRem = $lo->remainingQty(); @endphp
                   <tr>
                     <td>
                       <input type="checkbox" class="form-check-input leftover-check"
                              data-id="{{ $lo->id }}"
                              data-no="{{ $lo->leftover_no }}"
-                             data-max="{{ (float) $lo->qty }}">
+                             data-max="{{ $loRem }}">
                     </td>
                     <td>
                       <div class="fw-bold small">{{ $lo->leftover_no }}</div>
@@ -683,9 +716,9 @@
                       @endif
                     </td>
                     <td class="small text-muted">{{ $lo->leftover_date ? \Carbon\Carbon::parse($lo->leftover_date)->format('d M Y') : '—' }}</td>
-                    <td class="text-end fw-bold text-success small">{{ rtrim(rtrim(number_format((float)$lo->qty, 3), '0'), '.') }} {{ $lo->unit ?: 'KG' }}</td>
+                    <td class="text-end fw-bold text-success small">{{ rtrim(rtrim(number_format($loRem, 3), '0'), '.') }} {{ $lo->unit ?: 'KG' }}</td>
                     <td>
-                      <input type="number" step="any" min="0" max="{{ (float) $lo->qty }}"
+                      <input type="number" step="any" min="0" max="{{ $loRem }}"
                              class="form-control form-control-sm text-end fw-bold leftover-use-qty"
                              data-id="{{ $lo->id }}"
                              value=""
@@ -988,7 +1021,11 @@ $(document).ready(function() {
     }
     calcTotalCost();
   });
-  $('form').on('submit', function() {
+  $('form').on('submit', function(e) {
+    if (typeof validateInlineLeftoverRows === 'function' && !validateInlineLeftoverRows(true)) {
+      e.preventDefault();
+      return false;
+    }
     var btn = $('#saveProductionBtn');
     if (btn.prop('disabled')) return false;
     btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span> Saving...');
@@ -1051,49 +1088,140 @@ $(document).ready(function() {
     ]];
   })->all()) !!};
 
+  window.modalLeftoverKg = 0;
   window.selectedLeftoverKg = 0;
   window.grandTotalRecipeKg = 0;
 
+  function validateInlineLeftoverRows(showAlert) {
+    let isValid = true;
+    let firstError = '';
+    const usedById = {};
+
+    // Include any modal-selected leftover quantities first
+    $('#selectedLeftoverInputs input[name^="use_leftover_qty["]').each(function() {
+      const m = $(this).attr('name').match(/\[(\d+)\]/);
+      if (m) {
+        const lid = m[1];
+        usedById[lid] = (usedById[lid] || 0) + (parseFloat($(this).val()) || 0);
+      }
+    });
+
+    $('#recipesBody .recipe-entry-row').each(function() {
+      const $row = $(this);
+      const $sel = $row.find('.recipe-leftover-select');
+      const $opt = $sel.find(':selected');
+      const lid = $sel.val();
+      const maxAvail = parseFloat($opt.data('max')) || 0;
+      const unit = $opt.data('unit') || 'KG';
+      const $qtyInp = $row.find('.recipe-leftover-qty');
+      const $errBox = $row.find('.row-leftover-error');
+      const $remBox = $row.find('.row-leftover-rem');
+      const rawQty = parseFloat($qtyInp.val()) || 0;
+
+      $qtyInp.removeClass('is-invalid border-danger');
+      $errBox.addClass('d-none').text('');
+
+      if (!lid) {
+        $qtyInp.prop('disabled', true).val('').removeAttr('max');
+        $remBox.text('');
+        return;
+      }
+
+      $qtyInp.prop('disabled', false).attr('max', maxAvail);
+      usedById[lid] = (usedById[lid] || 0) + rawQty;
+
+      if (rawQty < 0) {
+        isValid = false;
+        const msg = 'Quantity 0 se kam nahi ho sakti.';
+        if (!firstError) firstError = msg;
+        $qtyInp.addClass('is-invalid border-danger');
+        $errBox.removeClass('d-none').text(msg);
+        $remBox.text('Available: ' + Number(maxAvail.toFixed(3)) + ' ' + unit);
+      } else if (usedById[lid] > maxAvail + 0.0001) {
+        isValid = false;
+        const msg = 'Available (' + Number(maxAvail.toFixed(3)) + ' ' + unit + ') se zyada nahi daal sakte!';
+        if (!firstError) firstError = msg;
+        $qtyInp.addClass('is-invalid border-danger');
+        $errBox.removeClass('d-none').text(msg);
+        $remBox.text('Available: ' + Number(maxAvail.toFixed(3)) + ' ' + unit);
+      } else {
+        const remAfter = Math.max(0, Number((maxAvail - usedById[lid]).toFixed(3)));
+        $remBox.html('Available: <strong>' + Number(maxAvail.toFixed(3)) + ' ' + unit + '</strong> &rarr; Remaining: <strong class="text-success">' + remAfter + ' ' + unit + '</strong>');
+      }
+    });
+
+    if (!isValid && showAlert) {
+      if (typeof Swal !== 'undefined') {
+        Swal.fire({ icon: 'error', title: 'Invalid Leftover Qty', text: firstError });
+      } else {
+        alert(firstError);
+      }
+    }
+    return isValid;
+  }
+
   function applyRecipesToForm() {
     $('#rmUsageBody .recipe-auto-row').remove();
+    validateInlineLeftoverRows(false);
 
     let totalWeightKg = 0;
+    let inlineLeftoverKg = 0;
     const aggregatedRm = {};
 
     $('#recipesBody .recipe-entry-row').each(function() {
       const $row = $(this);
       const recipeId = $row.find('.recipe-row-select').val();
       const batches = Math.max(0, parseFloat($row.find('.recipe-batch-input').val()) || 0);
+      const lid = $row.find('.recipe-leftover-select').val();
+      const maxAvail = parseFloat($row.find('.recipe-leftover-select option:selected').data('max')) || 0;
+      const rawLoQty = lid ? (parseFloat($row.find('.recipe-leftover-qty').val()) || 0) : 0;
+      const validLoQty = (lid && rawLoQty > 0 && !$row.find('.recipe-leftover-qty').hasClass('is-invalid') && rawLoQty <= maxAvail + 0.0001)
+        ? rawLoQty : 0;
 
-      if (!recipeId || !recipesData[recipeId] || batches <= 0) {
-        $row.find('.recipe-row-weight').text('0 KG');
-        return;
+      let rowRecipeKg = 0;
+      if (recipeId && recipesData[recipeId] && batches > 0) {
+        const rcp = recipesData[recipeId];
+        rowRecipeKg = rcp.batch_weight_kg * batches;
+        totalWeightKg += rowRecipeKg;
+
+        rcp.items.forEach(function(item) {
+          const key = String(item.raw_material_id);
+          const reqQty = item.qty * batches;
+          if (!aggregatedRm[key]) {
+            aggregatedRm[key] = {
+              raw_material_id: item.raw_material_id,
+              name: item.name,
+              qty: 0,
+              cost: item.cost,
+              factor: item.factor,
+            };
+          }
+          aggregatedRm[key].qty += reqQty;
+        });
       }
 
-      const rcp = recipesData[recipeId];
-      const rowKg = rcp.batch_weight_kg * batches;
-      totalWeightKg += rowKg;
-      $row.find('.recipe-row-weight').text(Number(rowKg.toFixed(3)) + ' KG');
+      inlineLeftoverKg += validLoQty;
+      const rowTotalKg = rowRecipeKg + validLoQty;
 
-      rcp.items.forEach(function(item) {
-        const key = String(item.raw_material_id);
-        const reqQty = item.qty * batches;
-        if (!aggregatedRm[key]) {
-          aggregatedRm[key] = {
-            raw_material_id: item.raw_material_id,
-            name: item.name,
-            qty: 0,
-            cost: item.cost,
-            factor: item.factor,
-          };
-        }
-        aggregatedRm[key].qty += reqQty;
-      });
+      if (validLoQty > 0 && rowRecipeKg > 0) {
+        $row.find('.recipe-row-weight').html(
+          Number(rowTotalKg.toFixed(3)) + ' KG' +
+          '<div class="text-muted fw-normal" style="font-size:0.7rem;">' + Number(rowRecipeKg.toFixed(3)) + ' + ' + Number(validLoQty.toFixed(3)) + ' LO</div>'
+        );
+      } else if (validLoQty > 0) {
+        $row.find('.recipe-row-weight').html(
+          Number(validLoQty.toFixed(3)) + ' KG' +
+          '<div class="text-primary fw-normal" style="font-size:0.7rem;">Leftover only</div>'
+        );
+      } else {
+        $row.find('.recipe-row-weight').text(Number(rowRecipeKg.toFixed(3)) + ' KG');
+      }
     });
 
-    const grandTotalKg = totalWeightKg + (window.selectedLeftoverKg || 0);
+    window.selectedLeftoverKg = Number((inlineLeftoverKg + (window.modalLeftoverKg || 0)).toFixed(3));
+    const grandTotalKg = totalWeightKg + window.selectedLeftoverKg;
     window.grandTotalRecipeKg = grandTotalKg;
-    if ((window.selectedLeftoverKg || 0) > 0) {
+    if (window.selectedLeftoverKg > 0) {
       $('#totalRecipesWeightBadge').text('Total: ' + Number(grandTotalKg.toFixed(3)) + ' KG (' + Number(totalWeightKg.toFixed(3)) + ' + ' + Number(window.selectedLeftoverKg.toFixed(3)) + ' Leftover)');
     } else {
       $('#totalRecipesWeightBadge').text('Total: ' + Number(totalWeightKg.toFixed(3)) + ' KG');
@@ -1125,6 +1253,10 @@ $(document).ready(function() {
     const $first = $('#recipesBody .recipe-entry-row:first').clone();
     $first.find('.recipe-row-select').val('');
     $first.find('.recipe-batch-input').val('1');
+    $first.find('.recipe-leftover-select').val('');
+    $first.find('.recipe-leftover-qty').val('').prop('disabled', true).removeClass('is-invalid border-danger').removeAttr('max');
+    $first.find('.row-leftover-error').addClass('d-none').text('');
+    $first.find('.row-leftover-rem').text('');
     $first.find('.recipe-row-weight').text('0 KG');
     $('#recipesBody').append($first);
   });
@@ -1136,6 +1268,10 @@ $(document).ready(function() {
       const $row = $(this).closest('.recipe-entry-row');
       $row.find('.recipe-row-select').val('');
       $row.find('.recipe-batch-input').val('1');
+      $row.find('.recipe-leftover-select').val('');
+      $row.find('.recipe-leftover-qty').val('').prop('disabled', true).removeClass('is-invalid border-danger').removeAttr('max');
+      $row.find('.row-leftover-error').addClass('d-none').text('');
+      $row.find('.row-leftover-rem').text('');
       $row.find('.recipe-row-weight').text('0 KG');
     }
     applyRecipesToForm();
@@ -1143,6 +1279,14 @@ $(document).ready(function() {
 
   $(document).on('change', '.recipe-row-select', applyRecipesToForm);
   $(document).on('input change', '.recipe-batch-input', applyRecipesToForm);
+  $(document).on('change', '.recipe-leftover-select', function() {
+    const $row = $(this).closest('.recipe-entry-row');
+    if (!$(this).val()) {
+      $row.find('.recipe-leftover-qty').val('');
+    }
+    applyRecipesToForm();
+  });
+  $(document).on('input change', '.recipe-leftover-qty', applyRecipesToForm);
 
   // ── Sync Self Packing Recipe Dropdowns from Above Recipes ──
   function getActiveRecipeOptions() {
@@ -1344,7 +1488,7 @@ $(document).ready(function() {
       }
     });
 
-    window.selectedLeftoverKg = total;
+    window.modalLeftoverKg = total;
     $('#selectedLeftoverInputs').html(inputsHtml);
     if (count > 0) {
       $('#selectedLeftoverSummary')

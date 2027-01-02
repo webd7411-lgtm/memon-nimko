@@ -99,16 +99,19 @@ class ProductionController extends Controller
         $availableLeftoverKg = 0;
         $availableLeftovers = collect();
         if (\Illuminate\Support\Facades\Schema::hasTable('production_leftovers')) {
-            $loQuery = \App\Models\ProductionLeftover::with(['batch', 'product', 'department'])
+            $hasUsedQty = \Illuminate\Support\Facades\Schema::hasColumn('production_leftovers', 'used_qty');
+            $loQuery = \App\Models\ProductionLeftover::with(['batch', 'product', 'variant', 'department'])
                 ->where('status', \App\Models\ProductionLeftover::STATUS_AVAILABLE)
-                ->where('qty', '>', 0)
+                ->when($hasUsedQty, fn ($q) => $q->whereRaw('qty > COALESCE(used_qty, 0)'), fn ($q) => $q->where('qty', '>', 0))
                 ->orderByDesc('leftover_date')
                 ->orderByDesc('id');
             if (!is_all_branches()) {
-                $loQuery->where('branch_id', active_branch_id());
+                $loQuery->where(function ($qq) {
+                    $qq->where('branch_id', active_branch_id())->orWhereNull('branch_id');
+                });
             }
             $availableLeftovers = $loQuery->get();
-            $availableLeftoverKg = (float) $availableLeftovers->sum('qty');
+            $availableLeftoverKg = round((float) $availableLeftovers->sum(fn ($lo) => $lo->remainingQty()), 3);
         }
 
         return view('admin_panel.production.create', compact('products', 'rawMaterials', 'containers', 'departments', 'recipes', 'brands', 'availableLeftoverKg', 'availableLeftovers'));
@@ -124,6 +127,11 @@ class ProductionController extends Controller
             'qty' => 'nullable|array',
             'recipe_id' => 'nullable|array',
             'batch_count' => 'nullable|array',
+            'row_leftover_id' => 'nullable|array',
+            'row_leftover_id.*' => 'nullable|integer|exists:production_leftovers,id',
+            'row_leftover_qty' => 'nullable|array',
+            'row_leftover_qty.*' => 'nullable|numeric|min:0',
+            'use_leftover_qty' => 'nullable|array',
         ], [
             'department_id.required' => 'Select the production department first. Production happens in a department, so finished goods stay there.',
         ]);
@@ -171,29 +179,89 @@ class ProductionController extends Controller
                 'updated_at' => now(),
             ]);
 
-            // ── 1. Deduct any previous leftover batches used in this production ──
+            // ── 1. Validate & deduct any previous leftover batches used in this production ──
             $totalUsedLeftoverKg = 0.0;
+            $requestedLeftovers = [];
+
+            // Inline row leftover inputs from Recipes (Multiple Batches) table
+            $rowLoIds  = is_array($request->input('row_leftover_id')) ? $request->input('row_leftover_id') : [];
+            $rowLoQtys = is_array($request->input('row_leftover_qty')) ? $request->input('row_leftover_qty') : [];
+            foreach ($rowLoIds as $rIdx => $rawLoId) {
+                $loId = (int) $rawLoId;
+                $useQty = round((float) ($rowLoQtys[$rIdx] ?? 0), 3);
+                if ($loId > 0 && $useQty > 0) {
+                    $requestedLeftovers[$loId] = round(($requestedLeftovers[$loId] ?? 0.0) + $useQty, 3);
+                }
+            }
+
+            // Legacy/modal leftover inputs (if used without inline rows)
             $useLeftovers = $request->input('use_leftover_qty', []);
-            if (is_array($useLeftovers) && \Illuminate\Support\Facades\Schema::hasTable('production_leftovers')) {
+            if (is_array($useLeftovers)) {
                 foreach ($useLeftovers as $loId => $rawUseQty) {
-                    $useQty = (float) $rawUseQty;
-                    if ($useQty <= 0) continue;
-
-                    $lo = \App\Models\ProductionLeftover::lockForUpdate()->find((int) $loId);
-                    if (!$lo) continue;
-
-                    $actualUse = min($useQty, (float) $lo->qty);
-                    if ($actualUse <= 0) continue;
-
-                    $newQty = max(0, round((float) $lo->qty - $actualUse, 3));
-                    $lo->qty = $newQty;
-                    $lo->qty_stock = $newQty;
-                    if ($newQty <= 0.0001) {
-                        $lo->status = \App\Models\ProductionLeftover::STATUS_REUSED;
+                    $loId = (int) $loId;
+                    $useQty = round((float) $rawUseQty, 3);
+                    if ($loId > 0 && $useQty > 0) {
+                        $requestedLeftovers[$loId] = round(($requestedLeftovers[$loId] ?? 0.0) + $useQty, 3);
                     }
-                    $lo->notes = trim(($lo->notes ? $lo->notes . ' | ' : '') . "Reused {$actualUse} KG in Entry #{$entryNo}");
+                }
+            }
+
+            if (!empty($requestedLeftovers) && \Illuminate\Support\Facades\Schema::hasTable('production_leftovers')) {
+                $hasUsedQtyCol = \Illuminate\Support\Facades\Schema::hasColumn('production_leftovers', 'used_qty');
+                $hasUsageTable = \Illuminate\Support\Facades\Schema::hasTable('production_leftover_usages');
+
+                foreach ($requestedLeftovers as $loId => $reqQty) {
+                    $lo = \App\Models\ProductionLeftover::with('product')->lockForUpdate()->findOrFail($loId);
+
+                    if (!is_all_branches() && $lo->branch_id && (int) $lo->branch_id !== (int) $currentBranchId) {
+                        throw new \Exception("Selected leftover {$lo->leftover_no} does not belong to the active branch.");
+                    }
+
+                    if ($lo->status !== \App\Models\ProductionLeftover::STATUS_AVAILABLE) {
+                        throw new \Exception("Leftover {$lo->leftover_no} is no longer available.");
+                    }
+
+                    $remaining = $lo->remainingQty();
+                    if ($reqQty > $remaining + 0.0001) {
+                        $pName = $lo->product?->item_name ?? $lo->leftover_no;
+                        $unit  = $lo->unit ?: 'KG';
+                        $remFmt = rtrim(rtrim(number_format($remaining, 3), '0'), '.');
+                        $reqFmt = rtrim(rtrim(number_format($reqQty, 3), '0'), '.');
+                        throw new \Exception("Insufficient leftover for {$pName} ({$lo->leftover_no}). Available: {$remFmt} {$unit}, requested: {$reqFmt} {$unit}.");
+                    }
+
+                    if ($hasUsedQtyCol) {
+                        $newUsed = round((float) ($lo->used_qty ?? 0) + $reqQty, 3);
+                        if ($newUsed >= (float) $lo->qty - 0.0001) {
+                            $lo->used_qty = (float) $lo->qty;
+                            $lo->status = \App\Models\ProductionLeftover::STATUS_REUSED;
+                        } else {
+                            $lo->used_qty = $newUsed;
+                        }
+                    } else {
+                        $newQty = max(0, round((float) $lo->qty - $reqQty, 3));
+                        $lo->qty = $newQty;
+                        $lo->qty_stock = $newQty;
+                        if ($newQty <= 0.0001) {
+                            $lo->status = \App\Models\ProductionLeftover::STATUS_REUSED;
+                        }
+                    }
+
+                    $lo->notes = trim(($lo->notes ? $lo->notes . ' | ' : '') . "Reused {$reqQty} KG in Entry #{$entryNo}");
                     $lo->save();
-                    $totalUsedLeftoverKg += $actualUse;
+
+                    if ($hasUsageTable) {
+                        \App\Models\ProductionLeftoverUsage::create([
+                            'production_entry_id'    => $entryId,
+                            'production_leftover_id' => $lo->id,
+                            'qty_used'               => $reqQty,
+                            'unit'                   => $lo->unit ?: 'KG',
+                            'notes'                  => "Reused in Entry #{$entryNo}",
+                            'created_by'             => Auth::id(),
+                        ]);
+                    }
+
+                    $totalUsedLeftoverKg = round($totalUsedLeftoverKg + $reqQty, 3);
                 }
             }
 
@@ -367,6 +435,11 @@ class ProductionController extends Controller
             'qty' => 'nullable|array',
             'recipe_id' => 'nullable|array',
             'batch_count' => 'nullable|array',
+            'row_leftover_id' => 'nullable|array',
+            'row_leftover_id.*' => 'nullable|integer|exists:production_leftovers,id',
+            'row_leftover_qty' => 'nullable|array',
+            'row_leftover_qty.*' => 'nullable|numeric|min:0',
+            'use_leftover_qty' => 'nullable|array',
         ], [
             'department_id.required' => 'Select the production department first. Production happens in a department, so finished goods stay there.',
         ]);

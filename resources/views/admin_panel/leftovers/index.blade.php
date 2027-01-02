@@ -114,7 +114,9 @@
                             <th>Batch</th>
                             <th>Product</th>
                             <th>Department</th>
-                            <th class="text-end">Qty</th>
+                            <th class="text-end">Total Qty</th>
+                            <th class="text-end">Used</th>
+                            <th class="text-end">Remaining</th>
                             <th>Reason</th>
                             <th>Status</th>
                             <th>Notes</th>
@@ -135,6 +137,8 @@
                                 </td>
                                 <td>{{ $row->department->name ?? '—' }}</td>
                                 <td class="text-end fw-bold">{{ rtrim(rtrim(number_format($row->qty, 3), '0'), '.') }} {{ $row->unit }}</td>
+                                <td class="text-end text-primary fw-semibold">{{ rtrim(rtrim(number_format($row->used_qty ?? 0, 3), '0'), '.') }} {{ $row->unit }}</td>
+                                <td class="text-end text-success fw-bold">{{ rtrim(rtrim(number_format($row->remainingQty(), 3), '0'), '.') }} {{ $row->unit }}</td>
                                 <td>{{ $row->reasonLabel() }}</td>
                                 <td><span class="lo-badge {{ $row->status }}">{{ $row->statusLabel() }}</span></td>
                                 <td class="small text-muted" style="max-width:220px;">{{ $row->notes ?: '—' }}</td>
@@ -152,7 +156,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="10" class="text-center py-5 text-muted">
+                                <td colspan="12" class="text-center py-5 text-muted">
                                     <i class="bi bi-inbox fs-2 d-block mb-2"></i>
                                     Abhi koi leftover entry nahi hai. Batch Routing se "Leftover" button use karein.
                                 </td>
