@@ -26,7 +26,7 @@ class CustomerController extends Controller
             ->keyBy('customer_id');
 
         foreach ($customers as $customer) {
-            $customer->closing_balance = $closingBalances[$customer->id]->closing_balance ?? 0;
+            $customer->closing_balance = $closingBalances[$customer->id]->closing_balance ?? ($customer->opening_balance ?? 0);
         }
 
         $totalClosingBalance = $customers->sum('closing_balance');

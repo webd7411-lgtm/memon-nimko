@@ -2271,12 +2271,13 @@ class SaleController extends Controller
                             $ledger->closing_balance += $net;
                             $ledger->save();
                         } else {
+                            $custOpening = (float) (\App\Models\Customer::where('id', $customer_id)->value('opening_balance') ?? 0);
                             \App\Models\CustomerLedger::create([
                                 'customer_id'      => $customer_id,
                                 'admin_or_user_id' => auth()->id(),
-                                'previous_balance' => 0,
-                                'closing_balance'  => $net,
-                                'opening_balance'  => $net,
+                                'previous_balance' => $custOpening,
+                                'closing_balance'  => $custOpening + $net,
+                                'opening_balance'  => $custOpening,
                             ]);
                         }
 
