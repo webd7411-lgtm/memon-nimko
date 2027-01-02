@@ -235,7 +235,9 @@
             line-height: 1.35;
         }
         .totals-box {
-            width: 62mm;
+            width: auto;
+            min-width: 62mm;
+            flex-shrink: 0;
             border-collapse: collapse;
             font-size: 13px;
         }
@@ -255,6 +257,7 @@
             text-align: right;
             border: 1.5px solid #000;
             min-width: 26mm;
+            white-space: nowrap;
             font-weight: 900 !important;
             -webkit-text-stroke: 0.3px #000;
             color: #000;
