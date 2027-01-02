@@ -1866,15 +1866,8 @@ class SaleController extends Controller
             // Using logic from loop: we need stock for each product
             $stocksMap = \App\Models\Stock::whereIn('product_id', $unique_product_ids)->get()->keyBy('product_id');
 
-            $processedProducts = [];
             foreach ($product_ids as $index => $product_id) {
                 $isReturnRow = !empty($is_returns[$index]) && (string) $is_returns[$index] === '1';
-                $rawVarId = $variant_ids[$index] ?? '';
-                $dedupeKey = $product_id . '_' . $rawVarId . '_' . ($isReturnRow ? 'ret' : 'sale');
-                if (in_array($dedupeKey, $processedProducts)) {
-                    continue;
-                }
-                $processedProducts[] = $dedupeKey;
                 
                 $qty   = isset($quantities[$index]) ? floatval($quantities[$index]) : 0;
                 $price = isset($prices[$index]) ? floatval($prices[$index]) : 0;

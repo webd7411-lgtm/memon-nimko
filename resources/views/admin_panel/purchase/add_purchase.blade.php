@@ -193,7 +193,7 @@ select.pp-fld { appearance: none; background-image: url("data:image/svg+xml,%3Cs
 /* ═══════ SEARCH ═══════ */
 .pp-srch {
   position: relative;
-  z-index: 1050;
+  z-index: 20;
 }
 
 .pp-srch .srch-icon {
@@ -210,7 +210,7 @@ select.pp-fld { appearance: none; background-image: url("data:image/svg+xml,%3Cs
 
 #ppResults {
   position: absolute; top: calc(100% + 6px); left: 0; right: 0;
-  z-index: 99999; background: var(--p-surface);
+  z-index: 30; background: var(--p-surface);
   border: 1px solid var(--p-border);
   border-radius: var(--p-radius-sm);
   max-height: 400px; overflow-y: auto;
@@ -413,6 +413,33 @@ select.pp-fld { appearance: none; background-image: url("data:image/svg+xml,%3Cs
 .pp-sum .sm-inp:focus {
   border-color: var(--p-accent);
   box-shadow: 0 0 0 3px rgba(43,127,255,.1);
+}
+
+.disc-toggle {
+  display: inline-flex;
+  background: #e2e8f0;
+  border-radius: 6px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.disc-tbtn {
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-size: .66rem;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 4px;
+  cursor: pointer;
+  line-height: 1.4;
+  transition: all .15s ease;
+}
+
+.disc-tbtn.active {
+  background: var(--p-accent);
+  color: #fff;
+  box-shadow: 0 1px 3px rgba(43,127,255,.25);
 }
 
 /* ═══════ BUTTONS ═══════ */
@@ -876,8 +903,15 @@ select.pp-fld { appearance: none; background-image: url("data:image/svg+xml,%3Cs
                 <input type="hidden" name="net_amount" id="netHid" value="0.00">
               </div>
               <div class="col-6 col-md-3 order-md-2">
-                <div class="sm-lbl">Discount</div>
-                <input type="number" step="0.01" name="discount" id="discFld" class="sm-inp" value="0" placeholder="0.00">
+                <div class="sm-lbl d-flex align-items-center justify-content-between">
+                  <span>Discount <span id="discAmtHint" class="text-primary fw-bold" style="font-size:.66rem;text-transform:none;display:none;"></span></span>
+                  <div class="disc-toggle" role="group" aria-label="Discount Type">
+                    <button type="button" class="disc-tbtn active" id="discTypePkr" data-type="pkr">PKR</button>
+                    <button type="button" class="disc-tbtn" id="discTypePct" data-type="pct">%</button>
+                  </div>
+                </div>
+                <input type="number" step="0.01" min="0" id="discFld" class="sm-inp" value="0" placeholder="0.00">
+                <input type="hidden" name="discount" id="discHid" value="0">
               </div>
               <div class="col-6 col-md-3 order-md-3">
                 <div class="sm-lbl">Extra Cost</div>
@@ -1267,13 +1301,28 @@ $(document).ready(function() {
   }
 
   let af = null;
+  let discMode = 'pkr';
   function updS() {
     if (af) cancelAnimationFrame(af);
     af = requestAnimationFrame(function() {
       let sub = items.reduce(function(s, it) { return s + it.lt; }, 0);
-      let d = parseFloat($('#discFld').val()) || 0, e = parseFloat($('#extFld').val()) || 0, n = Math.max(0, sub - d + e);
+      let rawDisc = Math.max(0, parseFloat($('#discFld').val()) || 0);
+      let d = 0;
+      if (discMode === 'pct') {
+        if (rawDisc > 100) {
+          rawDisc = 100;
+          $('#discFld').val('100');
+        }
+        d = (sub * rawDisc) / 100;
+        $('#discAmtHint').text('(= Rs. ' + d.toFixed(2) + ')').show();
+      } else {
+        d = rawDisc;
+        $('#discAmtHint').hide().text('');
+      }
+      let e = parseFloat($('#extFld').val()) || 0, n = Math.max(0, sub - d + e);
       let p = parseFloat($('#paidFld').val()) || 0;
       let due = Math.max(0, n - p);
+      $('#discHid').val(d.toFixed(2));
       $('#subDsp').text(sub.toFixed(2));
       $('#netDsp').text(n.toFixed(2));
       $('#netHid').val(n.toFixed(2));
@@ -1281,6 +1330,18 @@ $(document).ready(function() {
       $('#dueHid').val(due.toFixed(2));
     });
   }
+
+  $('#discTypePkr, #discTypePct').on('click', function() {
+    discMode = $(this).data('type');
+    $('.disc-tbtn').removeClass('active');
+    $(this).addClass('active');
+    if (discMode === 'pct') {
+      $('#discFld').attr('max', '100').attr('placeholder', '0%');
+    } else {
+      $('#discFld').removeAttr('max').attr('placeholder', '0.00');
+    }
+    updS();
+  });
 
   $('#discFld, #extFld, #paidFld').on('input', updS);
 
