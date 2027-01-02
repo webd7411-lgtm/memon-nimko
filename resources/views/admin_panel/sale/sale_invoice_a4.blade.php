@@ -41,7 +41,24 @@
         }
         .bill-brand-col {
             text-align: center;
-            padding: 0 36mm 0 10mm;
+            padding: 0 36mm 0 22mm;
+        }
+        .bill-logo-left {
+            position: absolute;
+            top: 0;
+            left: 0;
+            max-width: 20mm;
+            max-height: 16mm;
+            display: flex;
+            align-items: center;
+            justify-content: flex-start;
+        }
+        .bill-logo-left img {
+            max-width: 20mm;
+            max-height: 16mm;
+            width: auto;
+            height: auto;
+            object-fit: contain;
         }
         .bill-brand {
             font-size: 24px;
@@ -382,6 +399,7 @@
         ?? \App\Models\Branch::first();
 
     $shopTitle = shop_name() ?: sys_setting('software_name', 'ProWave Technologies');
+    $logoUrl = (function_exists('receipt_logo_url') && receipt_logo_url()) ? receipt_logo_url() : null;
     $branchAddress = !empty($receiptBranch?->address) ? $receiptBranch->address : '';
     $rawPhone = !empty($receiptBranch?->number) ? $receiptBranch->number : (!empty($receiptBranch?->phone) ? $receiptBranch->phone : '');
     $branchPhone = preg_replace('/^Phone:\s*/i', '', $rawPhone);
@@ -461,8 +479,13 @@
 @endphp
 <div class="a4-page-wrapper {{ !$isLastPage ? 'page-break' : '' }}">
 <div class="invoice-half-portrait">
-    <!-- Top Header: Brand + Address + Phone Centered, Date/Time/Big Invoice # Right -->
+    <!-- Top Header: Logo Left, Brand + Address + Phone Centered, Date/Time/Big Invoice # Right -->
     <div class="bill-top-bar">
+        @if($logoUrl)
+        <div class="bill-logo-left">
+            <img src="{{ $logoUrl }}" alt="{{ $shopTitle }}">
+        </div>
+        @endif
         <div class="bill-brand-col">
             <h1 class="bill-brand">{{ $shopTitle }}</h1>
             <div class="bill-type">
