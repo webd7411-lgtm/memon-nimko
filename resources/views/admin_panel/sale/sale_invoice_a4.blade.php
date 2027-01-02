@@ -189,6 +189,36 @@
             padding: 4px 5px;
             border: 1.5px solid #000;
         }
+        .table-bill td.col-code {
+            white-space: nowrap;
+            font-size: 12px;
+            font-weight: 900;
+        }
+        .invoice-half-portrait.is-continued-page .table-bill {
+            flex: 1 1 auto !important;
+        }
+        .invoice-half-portrait.is-continued-page .table-bill th {
+            font-size: 14px;
+            padding: 5px 5px;
+        }
+        .invoice-half-portrait.is-continued-page .table-bill td {
+            font-size: 15.5px;
+            padding: 5px 5px;
+            line-height: 1.25;
+        }
+        .invoice-half-portrait.is-continued-page .table-bill td.col-code {
+            font-size: 13.5px;
+        }
+        .continued-footer {
+            margin-top: 4px;
+            padding-top: 2px;
+            border-top: 1px solid #94a3b8;
+            text-align: right;
+            font-size: 10px;
+            font-weight: 800;
+            color: #000;
+            line-height: 1.1;
+        }
 
         .totals-wrap {
             display: flex;
@@ -383,6 +413,18 @@
                 color: #000 !important;
                 padding: 2.5px 3px !important;
             }
+            body.print-a4-half .invoice-half-portrait.is-continued-page .table-bill th {
+                font-size: 11.5px !important;
+                padding: 3px 3px !important;
+            }
+            body.print-a4-half .invoice-half-portrait.is-continued-page .table-bill td {
+                font-size: 12.5px !important;
+                padding: 3px 3px !important;
+                line-height: 1.2 !important;
+            }
+            body.print-a4-half .invoice-half-portrait.is-continued-page .table-bill td.col-code {
+                font-size: 11px !important;
+            }
         }
     </style>
     <style id="dynamicPageRule">
@@ -478,7 +520,7 @@
     $isLastPage = ($pageIdx === $totalPages - 1);
 @endphp
 <div class="a4-page-wrapper {{ !$isLastPage ? 'page-break' : '' }}">
-<div class="invoice-half-portrait">
+<div class="invoice-half-portrait {{ !$isLastPage ? 'is-continued-page' : '' }}">
     <!-- Top Header: Logo Left, Brand + Address + Phone Centered, Date/Time/Big Invoice # Right -->
     <div class="bill-top-bar">
         @if($logoUrl)
@@ -548,7 +590,7 @@
             @endphp
             <tr>
                 <td class="text-center">{{ $idx + 1 }}</td>
-                <td class="text-center" style="white-space: nowrap; font-size: 12px; font-weight: 900;">{{ $item['item_code'] ?: '-' }}</td>
+                <td class="text-center col-code">{{ $item['item_code'] ?: '-' }}</td>
                 <td>
                     {{ $item['item_name'] }}
                     @if($qty < 0)
@@ -654,7 +696,7 @@
         </div>
     </div>
     @else
-    <div style="margin-top: auto; padding-top: 6px; text-align: right; font-size: 11px; font-weight: 800; color: #000;">
+    <div class="continued-footer">
         Page {{ $pageIdx + 1 }} of {{ $totalPages }} &mdash; Continued on next page...
     </div>
     @endif
