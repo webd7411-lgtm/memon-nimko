@@ -2280,15 +2280,15 @@ class SaleController extends Controller
                             ]);
                         }
 
-                        // If partial payment (udhar), also record what was paid in customer_payments
-                        // so that the closing balance reduces by amount paid
-                        if ($paidAmount > 0 && $paidAmount < $net) {
+                        // Record payment (partial, full, or including previous balance recovery) in customer_payments
+                        // so that the closing balance reduces by the full amount paid
+                        if ($paidAmount > 0) {
                             $lastCp = DB::table('customer_payments')->latest('id')->first();
                             $nextNo = 'REC-' . str_pad(($lastCp ? $lastCp->id + 1 : 1), 4, '0', STR_PAD_LEFT);
                             $payData = [
                                 'customer_id'      => $customer_id,
                                 'admin_or_user_id' => auth()->id(),
-                                'payment_date'     => now()->toDateString(),
+                                'payment_date'     => $request->sale_date ?: now()->toDateString(),
                                 'amount'           => $paidAmount,
                                 'cash'             => floatval($request->cash ?? 0),
                                 'card'             => floatval($request->card ?? 0),
@@ -2304,40 +2304,11 @@ class SaleController extends Controller
                             }
                             DB::table('customer_payments')->insert($payData);
 
-                            // Reduce ledger by what was paid
+                            // Reduce ledger by full amount paid
                             $ledger2 = \App\Models\CustomerLedger::where('customer_id', $customer_id)->latest('id')->first();
                             if ($ledger2) {
                                 $ledger2->previous_balance = $ledger2->closing_balance;
                                 $ledger2->closing_balance -= $paidAmount;
-                                $ledger2->save();
-                            }
-                        } elseif ($paidAmount >= $net && $net > 0) {
-                            // Full payment — record in customer_payments too (reduces balance back to 0)
-                            $lastCp = DB::table('customer_payments')->latest('id')->first();
-                            $nextNo = 'REC-' . str_pad(($lastCp ? $lastCp->id + 1 : 1), 4, '0', STR_PAD_LEFT);
-                            $payData = [
-                                'customer_id'      => $customer_id,
-                                'admin_or_user_id' => auth()->id(),
-                                'payment_date'     => now()->toDateString(),
-                                'amount'           => $net,
-                                'cash'             => floatval($request->cash ?? 0),
-                                'card'             => floatval($request->card ?? 0),
-                                'card_account_id'  => $model->card_account_id ?: null,
-                                'payment_method'   => ($request->cash > 0 && $request->card > 0 ? 'Split' : ($request->card > 0 ? 'Card' : 'Cash')),
-                                'note'             => 'Paid on Sale (' . ($model->invoice_no ?? '') . ')',
-                                'branch_id'        => active_branch_id(),
-                                'created_at'       => now(),
-                                'updated_at'       => now(),
-                            ];
-                            if (\Illuminate\Support\Facades\Schema::hasColumn('customer_payments', 'received_no')) {
-                                $payData['received_no'] = $nextNo;
-                            }
-                            DB::table('customer_payments')->insert($payData);
-
-                            $ledger2 = \App\Models\CustomerLedger::where('customer_id', $customer_id)->latest('id')->first();
-                            if ($ledger2) {
-                                $ledger2->previous_balance = $ledger2->closing_balance;
-                                $ledger2->closing_balance -= $net;
                                 $ledger2->save();
                             }
                         }
@@ -2371,14 +2342,15 @@ class SaleController extends Controller
 
                 if ($request->ajax() || $request->wantsJson()) {
                     return response()->json([
-                        'success'        => true,
-                        'message'        => $action === 'save_token' ? 'Order Saved.' : 'Sale completed successfully.',
-                        'sale_id'        => $model->id,
-                        'invoice_no'     => $model->invoice_no,
-                        'invoice_url'    => $invoiceUrl,
-                        'receipt_url'    => $receiptUrl,
-                        'is_distributor' => $isDistributor,
-                        'redirect_to'    => $returnTo,
+                        'success'          => true,
+                        'message'          => $action === 'save_token' ? 'Order Saved.' : 'Sale completed successfully.',
+                        'sale_id'          => $model->id,
+                        'invoice_no'       => $model->invoice_no,
+                        'invoice_url'      => $invoiceUrl,
+                        'receipt_url'      => $receiptUrl,
+                        'is_distributor'   => $isDistributor,
+                        'customer_balance' => $this->resolveCustomerBalance($rawCust),
+                        'redirect_to'      => $returnTo,
                     ]);
                 }
                 $invoiceUrl = route('sales.invoice', $model->id) . '?return_to=' . urlencode($returnTo) . '&autoprint=1&mode=' . $printMode;
@@ -4684,14 +4656,15 @@ class SaleController extends Controller
 
             if ($request->ajax() || $request->wantsJson()) {
                 return response()->json([
-                    'success'        => true,
-                    'message'        => 'Sale [' . $sale->invoice_no . '] updated successfully.',
-                    'sale_id'        => $sale->id,
-                    'invoice_no'     => $sale->invoice_no,
-                    'invoice_url'    => $invoiceUrl,
-                    'receipt_url'    => $receiptUrl,
-                    'is_distributor' => $isDistributor,
-                    'redirect_to'    => route('sale.screen'),
+                    'success'          => true,
+                    'message'          => 'Sale [' . $sale->invoice_no . '] updated successfully.',
+                    'sale_id'          => $sale->id,
+                    'invoice_no'       => $sale->invoice_no,
+                    'invoice_url'      => $invoiceUrl,
+                    'receipt_url'      => $receiptUrl,
+                    'is_distributor'   => $isDistributor,
+                    'customer_balance' => $this->resolveCustomerBalance($rawCust),
+                    'redirect_to'      => route('sale.screen'),
                 ]);
             }
 
@@ -4713,6 +4686,30 @@ class SaleController extends Controller
         }
     }
 
+
+    private function resolveCustomerBalance(?string $rawCust): float
+    {
+        $rawCust = (string) ($rawCust ?? '');
+        if ($rawCust === '' || $rawCust === 'Walk-in Customer' || str_starts_with($rawCust, 'officer_')) {
+            return 0.0;
+        }
+        if (str_starts_with($rawCust, 'dist_') || str_starts_with($rawCust, 'booker_')) {
+            $id = (int) str_replace(['dist_', 'booker_'], '', $rawCust);
+            $dist = \App\Models\Distributor::find($id);
+            return $dist ? (float) ($dist->current_balance ?? 0) : 0.0;
+        }
+        if (str_starts_with($rawCust, 'dc_')) {
+            $id = (int) str_replace('dc_', '', $rawCust);
+            $dc = \App\Models\DistributorCustomer::find($id);
+            return $dc ? (float) ($dc->current_balance ?? 0) : 0.0;
+        }
+        $ledger = CustomerLedger::where('customer_id', $rawCust)->latest('id')->first();
+        if ($ledger) {
+            return (float) ($ledger->closing_balance ?? 0);
+        }
+        $cust = Customer::find($rawCust);
+        return $cust ? (float) ($cust->opening_balance ?? 0) : 0.0;
+    }
 
     public function saledc($id)
     {

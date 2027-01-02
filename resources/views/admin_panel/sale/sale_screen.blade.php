@@ -2628,12 +2628,17 @@ $(document).ready(function() {
         $('#inputTotalItems').val(itemCount);
         $('#inputTotalPieces').val(totalQty);
 
-        // Auto-update first payment input if untouched
+        // Auto-update first payment input if untouched (only auto-fill for Walk-in Customer; Credit/Customer defaults to 0.00)
         const $firstPmInput = $('#paymentMethodsContainer .pm-amount-input').first();
+        const $selectedCustForPm = $('#customerSelect').find(':selected');
+        const custValForPm = $('#customerSelect').val();
+        const custTypeForPm = $selectedCustForPm.data('type') || 'walkin';
+        const isWalkinForPm = !custValForPm || custValForPm === 'Walk-in Customer' || custTypeForPm === 'walkin';
+
         if (netTotal < 0 && $('#paymentMethodsContainer .ss-pm-row').length === 1) {
             $firstPmInput.val('0.00');
         } else if ($('#paymentMethodsContainer .ss-pm-row').length === 1 && ($firstPmInput.data('user-edited') !== true)) {
-            $firstPmInput.val(Math.max(0, netTotal).toFixed(2));
+            $firstPmInput.val(isWalkinForPm ? Math.max(0, netTotal).toFixed(2) : '0.00');
         }
 
         recalculatePayments(netTotal);
@@ -3559,6 +3564,15 @@ $(document).ready(function() {
     }
 
     $('#customerSelect').on('change', function() {
+        const $firstPmInput = $('#paymentMethodsContainer .pm-amount-input').first();
+        if ($('#paymentMethodsContainer .ss-pm-row').length === 1 && $firstPmInput.data('user-edited') !== true) {
+            const $sel = $(this).find(':selected');
+            const cVal = $(this).val();
+            const cType = $sel.data('type') || 'walkin';
+            const isWalkin = !cVal || cVal === 'Walk-in Customer' || cType === 'walkin';
+            const netTotal = parseFloat($('#inputTotalNet').val()) || 0;
+            $firstPmInput.val(isWalkin ? Math.max(0, netTotal).toFixed(2) : '0.00');
+        }
         updateCustomerBadge();
         applyCustomerPolicy();
     });
@@ -3873,6 +3887,9 @@ $(document).ready(function() {
         });
         $blankRows.find('input, select').prop('disabled', true);
 
+        // Sync hidden payment fields right before serializing
+        recalculatePayments();
+
         const formData = $(this).serialize();
 
         // Immediately re-enable so table remains fully editable and intact
@@ -3891,6 +3908,14 @@ $(document).ready(function() {
                 $submitBtn.prop('disabled', false).html('<i class="fas fa-save me-2"></i> Save & Complete (F9)');
                 if (resp.success) {
                     playBeep(1200, 0.2);
+
+                    if (resp.customer_balance !== undefined && resp.customer_balance !== null) {
+                        const $selOpt = $('#customerSelect').find(':selected');
+                        if ($selOpt.length && $selOpt.val() && $selOpt.val() !== 'Walk-in Customer') {
+                            $selOpt.data('balance', parseFloat(resp.customer_balance) || 0)
+                                   .attr('data-balance', parseFloat(resp.customer_balance) || 0);
+                        }
+                    }
 
                     const netTotal = $('#summaryNetTotal').text();
                     const change = $('#summaryChangeAmount').text();
@@ -4000,7 +4025,8 @@ $(document).ready(function() {
         @if(isset($sale))
             $('#remarksInput').val(@json($sale->reference ?? ''));
             $('#extraDiscountInput').val({{ (float)($sale->total_extradiscount ?? 0) }});
-            $('#paymentMethodsContainer .pm-amount-input').first().val({{ (float)($sale->cash ?? 0) }});
+            $('#paymentMethodsContainer .pm-amount-input').first().val({{ (float)($sale->cash ?? 0) }}).data('user-edited', true);
+            recalculatePayments();
         @endif
     }
 

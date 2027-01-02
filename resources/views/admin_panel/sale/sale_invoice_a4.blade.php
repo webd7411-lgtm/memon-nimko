@@ -140,31 +140,35 @@
         }
         .table-bill th {
             background: #e2e8f0;
-            color: #000;
-            font-size: 12px;
-            font-weight: 900;
-            padding: 3px 4px;
+            color: #000 !important;
+            font-size: 13px;
+            font-weight: 900 !important;
+            -webkit-text-stroke: 0.45px #000;
+            padding: 3.5px 4px;
             border: 1.5px solid #000;
             white-space: nowrap;
         }
         .table-bill td {
             padding: 3px 4px;
-            font-size: 13px;
-            font-weight: 800;
+            font-size: 14px;
+            font-weight: 900 !important;
+            -webkit-text-stroke: 0.4px #000;
             line-height: 1.2;
-            border: 1px solid #334155;
+            border: 1.5px solid #000;
             vertical-align: middle;
             overflow: hidden;
             word-wrap: break-word;
-            color: #000;
+            color: #000 !important;
         }
         .table-bill tbody tr:nth-child(even) {
             background-color: #f8fafc;
         }
         .table-bill tfoot td {
             background: #e2e8f0;
-            font-weight: 800;
-            font-size: 13px;
+            color: #000 !important;
+            font-weight: 900 !important;
+            -webkit-text-stroke: 0.45px #000;
+            font-size: 14px;
             padding: 4px 5px;
             border: 1.5px solid #000;
         }
@@ -194,7 +198,8 @@
         }
         .totals-box td.lbl {
             text-align: right;
-            font-weight: 800;
+            font-weight: 900 !important;
+            -webkit-text-stroke: 0.3px #000;
             color: #000;
             padding-right: 6px;
             white-space: nowrap;
@@ -203,14 +208,16 @@
             text-align: right;
             border: 1.5px solid #000;
             min-width: 26mm;
-            font-weight: 800;
+            font-weight: 900 !important;
+            -webkit-text-stroke: 0.3px #000;
             color: #000;
             background: #fff;
         }
         .totals-box tr.row-highlight td.val {
             background: #f1f5f9;
-            font-size: 13.5px;
-            font-weight: 900;
+            font-size: 14px;
+            font-weight: 900 !important;
+            -webkit-text-stroke: 0.35px #000;
         }
 
         /* Signatures pinned to bottom */
@@ -282,32 +289,38 @@
                 print-color-adjust: exact !important;
             }
 
-            .invoice-half-portrait.page-break {
+            .a4-page-wrapper.page-break {
                 page-break-after: always !important;
                 break-after: page !important;
             }
             /* A4 Half (Prints in top 210x148mm of A4 Portrait so Epson L3250 on A4 prints without scaling/auto-rotating) */
             body.print-a4-half {
                 width: 210mm !important;
-                height: 297mm !important;
+                height: auto !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                overflow: visible !important;
+            }
+            body.print-a4-half .a4-page-wrapper {
+                position: relative !important;
+                width: 210mm !important;
+                height: 296mm !important;
                 margin: 0 !important;
                 padding: 0 !important;
                 overflow: hidden !important;
+                page-break-inside: avoid !important;
+                break-inside: avoid !important;
             }
-            body.print-a4-half.multi-page {
-                height: auto !important;
-                overflow: visible !important;
-            }
-            body.print-a4-half.multi-page .invoice-half-portrait {
-                position: relative !important;
-                margin-bottom: 0 !important;
-            }
-            body.print-a4-half.multi-page .invoice-half-portrait.page-break {
+            body.print-a4-half .a4-page-wrapper.page-break {
                 page-break-after: always !important;
                 break-after: page !important;
             }
+            body.print-a4-half .a4-page-wrapper:last-of-type {
+                page-break-after: avoid !important;
+                break-after: avoid !important;
+            }
             body.print-a4-half .invoice-half-portrait {
-                position: fixed !important;
+                position: absolute !important;
                 top: 0 !important;
                 left: 0 !important;
                 width: 148mm !important;
@@ -320,8 +333,6 @@
                 transform-origin: top left !important;
                 transform: translateY(148mm) rotate(-90deg) !important;
                 box-sizing: border-box !important;
-                page-break-after: avoid !important;
-                break-inside: avoid !important;
             }
             body.print-a4-half .bill-top-bar {
                 margin-top: 0 !important;
@@ -334,19 +345,25 @@
                 padding-bottom: 0 !important;
             }
             body.print-a4-half .table-bill th {
-                font-size: 10px !important;
+                font-size: 11px !important;
                 font-weight: 900 !important;
+                -webkit-text-stroke: 0.45px #000 !important;
+                color: #000 !important;
                 padding: 2.5px 3px !important;
             }
             body.print-a4-half .table-bill td {
-                font-size: 10.5px !important;
-                font-weight: 800 !important;
+                font-size: 11.5px !important;
+                font-weight: 900 !important;
+                -webkit-text-stroke: 0.4px #000 !important;
+                color: #000 !important;
                 padding: 2px 3px !important;
                 line-height: 1.15 !important;
             }
             body.print-a4-half .table-bill tfoot td {
-                font-size: 10.5px !important;
+                font-size: 11.5px !important;
                 font-weight: 900 !important;
+                -webkit-text-stroke: 0.45px #000 !important;
+                color: #000 !important;
                 padding: 2.5px 3px !important;
             }
         }
@@ -442,7 +459,8 @@
 @php
     $isLastPage = ($pageIdx === $totalPages - 1);
 @endphp
-<div class="invoice-half-portrait {{ !$isLastPage ? 'page-break' : '' }}">
+<div class="a4-page-wrapper {{ !$isLastPage ? 'page-break' : '' }}">
+<div class="invoice-half-portrait">
     <!-- Top Header: Brand + Address + Phone Centered, Date/Time/Big Invoice # Right -->
     <div class="bill-top-bar">
         <div class="bill-brand-col">
@@ -507,7 +525,7 @@
             @endphp
             <tr>
                 <td class="text-center">{{ $idx + 1 }}</td>
-                <td class="text-center" style="white-space: nowrap; font-size: 11px;">{{ $item['item_code'] ?: '-' }}</td>
+                <td class="text-center" style="white-space: nowrap; font-size: 12px; font-weight: 900;">{{ $item['item_code'] ?: '-' }}</td>
                 <td>
                     {{ $item['item_name'] }}
                     @if($qty < 0)
@@ -554,14 +572,18 @@
             <div style="margin-top: 2px;">Please check goods before leaving. Claims within 24 hrs.</div>
         </div>
         <table class="totals-box">
+            @php
+                $displayPrevBal = $hasCustomerAccount ? $prevCustBal : 0;
+                $displayTotBal  = $hasCustomerAccount ? $totalCustBal : $remainingBal;
+            @endphp
             @if($extraDisc > 0)
             <tr>
                 <td class="lbl">Gross:</td>
-                <td class="val">{{ number_format($grossTotal, 2) }}</td>
+                <td class="val">{{ number_format($grossTotal, 0) }}</td>
             </tr>
             <tr>
-                <td class="lbl">Disc:</td>
-                <td class="val">-{{ number_format($extraDisc, 2) }}</td>
+                <td class="lbl">Discount:</td>
+                <td class="val">-{{ number_format($extraDisc, 0) }}</td>
             </tr>
             @endif
             <tr>
@@ -569,34 +591,25 @@
                 <td class="val" style="color: #b91c1c;">{{ $invReturnCost > 0 ? '-' . number_format($invReturnCost, 0) : '0' }}</td>
             </tr>
             <tr class="row-highlight">
-                <td class="lbl">Net:</td>
+                <td class="lbl">Net Amount:</td>
                 <td class="val">{{ number_format($netAmount, 0) }}</td>
             </tr>
             <tr>
-                <td class="lbl">Cash:</td>
-                <td class="val">{{ $cashPaid > 0 ? number_format($cashPaid, 0) : '' }}</td>
-            </tr>
-            @if($cardPaid > 0)
-            <tr>
-                <td class="lbl">Bank:</td>
-                <td class="val">{{ number_format($cardPaid, 0) }}</td>
-            </tr>
-            @endif
-            @php
-                $displayPrevBal = $hasCustomerAccount ? $prevCustBal : 0;
-                $displayNewBal  = $hasCustomerAccount ? $billNewBal : $remainingBal;
-                $displayTotBal  = $hasCustomerAccount ? $totalCustBal : $remainingBal;
-            @endphp
-            <tr>
-                <td class="lbl">Prev Bal:</td>
+                <td class="lbl">Previous Balance:</td>
                 <td class="val">{{ number_format($displayPrevBal, 0) }}</td>
             </tr>
             <tr>
-                <td class="lbl">New Bal:</td>
-                <td class="val">{{ number_format($displayNewBal, 0) }}</td>
+                <td class="lbl">Received Amount:</td>
+                <td class="val">{{ number_format($totalPaid, 0) }}</td>
             </tr>
+            @if($cardPaid > 0 && $cashPaid > 0)
+            <tr>
+                <td class="lbl" style="font-size: 11px;">(Cash / Bank):</td>
+                <td class="val" style="font-size: 11px;">{{ number_format($cashPaid, 0) }} / {{ number_format($cardPaid, 0) }}</td>
+            </tr>
+            @endif
             <tr class="row-highlight">
-                <td class="lbl">Total Bal:</td>
+                <td class="lbl">Balance:</td>
                 <td class="val">{{ number_format($displayTotBal, 0) }}</td>
             </tr>
         </table>
@@ -622,6 +635,7 @@
         Page {{ $pageIdx + 1 }} of {{ $totalPages }} &mdash; Continued on next page...
     </div>
     @endif
+</div>
 </div>
 @endforeach
 
